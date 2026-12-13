@@ -32,9 +32,10 @@ impl<E> RequestReport<E> {
         self.panel.is_ok()
             && self.vcom.is_ok()
             && self.pwrup.is_ok()
-            && self.after.as_ref().is_ok_and(|s| {
-                controlled(s) && (s.port0.input | s.port0.output) & SUPPRESSED == 0
-            })
+            && self
+                .after
+                .as_ref()
+                .is_ok_and(|s| controlled(s) && (s.port0.input | s.port0.output) & SUPPRESSED == 0)
     }
 }
 
