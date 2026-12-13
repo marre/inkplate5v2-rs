@@ -3,7 +3,7 @@
 //! Inspection and restricted output-latch containment primitives.
 //!
 //! The board owns the shared I2C bus. This module does not cache expander
-//! registers or change pin directions. Reading input registers
+//! registers. Reading input registers
 //! can acknowledge expander interrupts, so this must remain coordinated with
 //! any future expander interrupt consumer.
 
@@ -310,3 +310,5 @@ mod containment;
 mod discharge;
 
 mod recovery;
+
+mod cold_start;
