@@ -1,0 +1,55 @@
+# Inkplate 5 Gen 2 resource map
+
+Scope: stock jumper configuration, hardware design V1.1.0 at [7450a321](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/tree/7450a321c3beac884dd3053d08eb61ed80828e30/CAD/V1.1.0). Cross-checked vendor pin/jumper documentation, schematic net labels (MCU, CTRL & COMS, SD & RTC), MIT MicroPython board configuration and validated EPDPi baseline. This is a resource ownership inventory, not a full electrical schematic audit. Confirm actual PCB revision/jumpers before powered testing.
+
+## ESP32 resources
+
+| Resource | Function | v0.1 ownership |
+| --- | --- | --- |
+| I2S1 + DMA_I2S1 | Parallel source data transport | BSP |
+| GPIO0 | Source clock, also boot strap/programming circuit | BSP during display operation; release physical drive on shutdown |
+| GPIO2 | LE | BSP |
+| GPIO32 / GPIO33 | CKV / SPH | BSP |
+| GPIO4,5,18,19,23,25,26,27 | D0 through D7 respectively | BSP |
+| I2C0, GPIO21/22 | SDA/SCL shared board bus, Qwiic | BSP, one owner; validated display configuration 400 kHz |
+| GPIO12/13/14/15 | SD signals (default CS GPIO15, JP3) | Not consumed yet; reserved board wiring |
+| GPIO34 | Expander interrupt (JP6 default) | Not consumed yet |
+| GPIO35 | Battery ADC | Not consumed yet |
+| GPIO36 | Wake button | Not consumed yet |
+| GPIO39 | RTC INT/CLKOUT (JP2) | Not consumed yet |
+| UART0 / GPIO1,3 | Programming/serial | Application/bootloader |
+| Radio, timers, remaining non-reserved peripheral tokens | Application | Not consumed by BSP |
+| Flash/PSRAM-associated pins | Module internal | Never treat as general-purpose free pins |
+
+Pins not consumed are not necessarily physically free. Document reserved connections; never configure other board pins incidentally. DMA storage must reside in appropriate internal memory; image can reside in PSRAM.
+
+## Shared I2C and expander
+
+PCAL6416A address 0x20; TPS65186 address 0x48. RTC is also on the bus (PCF85063A per hardware design; confirm address and exact revision before exposing RTC access). Qwiic is external access to the board bus. Verify timing compatibility for any additional device before changing the validated bus speed.
+
+| Expander pin | Function | Policy |
+| --- | --- | --- |
+| P0.0 | OE | Display only |
+| P0.1 | GMODE | Display only |
+| P0.2 | SPV | Display only |
+| P0.3 | PMIC WAKEUP | Display only |
+| P0.4 | PMIC PWRUP | Display only |
+| P0.5 | VCOM control | Display only; preserve calibration |
+| P0.6 | Not used by validated display path | Preserve; confirm wiring before access |
+| P0.7 | PGOOD input | Display read/verification only |
+| P1.0 | GPIO0 clock gate | Display only |
+| P1.1 | Battery voltage divider enable (JP8) | Reserved, preserve |
+| P1.2 | SD power switch (JP7) | Reserved, preserve |
+| P1.3–P1.7 | Unconnected expansion GPIOs | Preserve, future API |
+
+Centralize expander register reads/modifications with masks; never overwrite other peripherals' state even during failure cleanup. No independent clients with conflicting cached register values. A board-wide reset of expander settings is not equivalent to a safe display preflight. Existing validated driver preserves unrelated bits; test this behavior explicitly.
+
+## Sources
+
+- [Vendor GPIO table](https://docs.soldered.com/inkplate/5v2/hardware/free-gpio/) and [jumper settings](https://docs.soldered.com/inkplate/5v2/hardware/jumpers/).
+- [Hardware design](https://docs.soldered.com/inkplate/5v2/hardware/design/): ED052TC4, 8 physical shades; stated operating range 0–50 °C is panel specification, not validation of our fixed waveform over that range.
+- [MIT MicroPython board configuration](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/board_config.c).
+- [Validated reference PR](https://github.com/marre/epdpi/pull/5), baseline 22a495983d5052c9d03289d4d4eb15dc0f379b89; pin and I2C settings in bring-up firmware; expander masks in power module.
+- [esp-hal 1.2.0 classic ESP32 I2S parallel documentation](https://docs.espressif.com/projects/rust/esp-hal/1.2.0/esp32/esp_hal/i2s/parallel/index.html).
+
+Open: verify P0.6 and RTC address against exact assembled board; verify alternate jumper configurations if supported later; review reset/brownout hardware behavior and actual low-power state. No SD/battery/RTC/expansion support implied by this map.
