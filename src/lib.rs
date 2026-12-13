@@ -9,4 +9,10 @@
 
 pub mod framebuffer;
 
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod resources;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
+
 pub use framebuffer::{BufferError, FRAME_BYTES, Frame, Framebuffer, HEIGHT, ROW_BYTES, WIDTH};

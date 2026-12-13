@@ -39,3 +39,7 @@ The three I2S transport files in the EPDPi fork at 22a495983d5052c9d03289d4d4eb1
 ## Portable framebuffer
 
 New Apache-2.0 implementation from the documented image contract in docs/api.md, using the public embedded-graphics-core 0.4.1 interfaces ([documentation and dual MIT/Apache-2.0 license](https://docs.rs/crate/embedded-graphics-core/0.4.1)). No EPDPi framebuffer implementation or tests imported. Transitive dependency audit remains a release gate.
+
+## Typed resource binding
+
+New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses the pinned esp-hal revision 7d89defe15b838fd0171f168c84c5d684748b65a as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
