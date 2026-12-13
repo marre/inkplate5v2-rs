@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Checked bias-only power-up. OE remains low throughout.
+//! Checked bias ramp and separate panel-output activation.
 //!
 //! The integration layer must establish the powered direct-pin idle state
 //! before calling this module, supervise the ramp, and quiesce the transport
@@ -18,6 +18,8 @@ const WAKE: u8 = 0x08;
 const SCAN_MODE: u8 = 0x06;
 const REQUEST: u8 = 0x10;
 const VCOM: u8 = 0x20;
+const OE: u8 = 0x01;
+const BIASED: u8 = WAKE | SCAN_MODE | REQUEST | VCOM;
 const READY_PG: u8 = 0xfa;
 const RAIL_ENABLES: u8 = 0x3f;
 const STARTUP_MS: u64 = 500;
@@ -97,7 +99,10 @@ fn check_deadline<E>(start: u64, now: u64) -> Result<(), Error<E>> {
 /// Check the biased state with OE still low. Read expander state before
 /// and after PMIC status so stale or inconsistent indicators fail closed.
 pub(crate) fn verify_bias<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
-    let expected = WAKE | SCAN_MODE | REQUEST | VCOM;
+    verify_live(bus, BIASED)
+}
+
+fn verify_live<I: I2c>(bus: &mut I, expected: u8) -> Result<(), Error<I::Error>> {
     let before = snapshot(bus, expected)?;
     let pg = read(bus, PG)?;
     let enable = read(bus, ENABLE)?;
@@ -111,6 +116,21 @@ pub(crate) fn verify_bias<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
         return Err(Error::RailsLost { pg, enable });
     }
     Ok(())
+}
+
+/// Enable OE only after a fresh successful bias check. The owning controller
+/// must have established direct-pin idle levels and must quiesce/recover on
+/// any error, including an uncertain OE write.
+pub(crate) fn enable_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
+    verify_bias(bus)?;
+    transition(bus, BIASED, BIASED | OE, true)?;
+    verify_output(bus)
+}
+
+/// Verify the complete powered state before every frame. A cached successful
+/// ramp is not proof that the rails or controls remain valid.
+pub(crate) fn verify_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
+    verify_live(bus, BIASED | OE)
 }
 
 /// Request bias only after verified refresh logic and direct-pin idle

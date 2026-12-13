@@ -95,3 +95,7 @@ Original Apache-2.0 extension of logic activation. Set and verify the display cl
 ## Bias-only ramp
 
 New Apache-2.0 implementation of the board's documented power-up requirements: gate enabled and logic supply verified first; direct pads must be established in powered idle by the future integration layer. Assert GMODE/SPV, then PWRUP, poll both PG indicators within a 500 ms budget, check TPS65186 fault status, allow a 1 ms guard, assert VCOM_CTRL and verify the biased state after another 1 ms guard. OE stays low. Register semantics from TI TPS65186 documentation, operational ordering and timing from hardware-validated baseline requirements, and MIT MicroPython TPS65186 driver. No VCOM register programming or EEPROM writes. On any failure, the owning integration layer must treat the state as potentially energized and quiesce transport before recovery; this private module cannot be used as a standalone public power-up API. No restricted source imported. Hardware voltage and timing validation remains outstanding.
+
+## Panel output and frame-boundary power checks
+
+Original Apache-2.0 extension of the bias state verifier. Require fresh verified rails, controls and fault status before asserting OE; verify the resulting driven state again. Reuse the same digital checks before each frame, as required by the validated baseline. Keep unrelated bits unchanged. Failures are not evidence of shutdown: the future owning controller must latch a fault, quiesce transport and run recovery. No new PMIC writes, public power entry point, or hardware execution.
