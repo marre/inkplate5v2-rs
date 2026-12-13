@@ -87,3 +87,7 @@ Original Apache-2.0 composition of the cold-start preparation contract and indep
 ## Logic-only activation
 
 Original Apache-2.0 code composed with the guarded wake and recovery primitives. Volatile rail-order values E4/1B corroborated by the MIT MicroPython [TPS65186 driver](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/shared/drivers/tps65186.py); preserve factory delay registers and VCOM calibration, reject unexpected VCOM mode bits, and verify sequencer readback. The 3.3 V switch is requested with ENABLE=0x20 only after fresh digital standby checks. One millisecond guard and fresh digital verification follow. Preserve primary and recovery outcomes on failure. The clock gate remains off for this isolated logic-only stage; normal refresh clock-gate handling is not yet integrated. No PWRUP/VCOM/OE assertion, HV requests, EEPROM writes, hardware execution, or restricted code import.
+
+## Refresh logic boundary
+
+Original Apache-2.0 extension of logic activation. Set and verify the display clock gate with all direct pads detached before WAKEUP and logic supply activation, matching the validated baseline's order. Diagnostic mode keeps the gate off. The gate is checked at each logic boundary; failures retain recovery results. High voltage, direct pin idle establishment and OE remain outside this change. No physical hardware tests.
