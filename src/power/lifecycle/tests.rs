@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use super::*;
+use core::cell::Cell;
+use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Event {
+    Idle,
+    Scan,
+    Stop,
+}
+
+struct Scan<'a> {
+    event: &'a Cell<Option<Event>>,
+    fail_idle: bool,
+    fail_stop: bool,
+}
+
+impl ScanControl for Scan<'_> {
+    type Error = ErrorKind;
+
+    fn establish_idle(&mut self) -> Result<(), Self::Error> {
+        self.event.set(Some(Event::Idle));
+        if self.fail_idle {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn quiesce(&mut self) -> Result<(), Self::Error> {
+        self.event.set(Some(Event::Stop));
+        if self.fail_stop {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+struct Bus<'a> {
+    event: &'a Cell<Option<Event>>,
+    out: u8,
+    gate: u8,
+    regs: [u8; 16],
+    writes: usize,
+    fail_read: bool,
+    lose_pg: bool,
+}
+
+impl<'a> Bus<'a> {
+    fn new(event: &'a Cell<Option<Event>>) -> Self {
+        Self {
+            event,
+            out: 0xc0,
+            gate: 0xfe,
+            regs: [0; 16],
+            writes: 0,
+            fail_read: false,
+            lose_pg: false,
+        }
+    }
+
+    fn pg(&self) -> bool {
+        self.out & 0x10 != 0 && !self.lose_pg
+    }
+}
+
+impl ErrorType for Bus<'_> {
+    type Error = ErrorKind;
+}
+
+impl I2c for Bus<'_> {
+    fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), Self::Error> {
+        match operations {
+            [Operation::Write(pointer), Operation::Read(data)] => {
+                if self.fail_read {
+                    return Err(ErrorKind::Other);
+                }
+                assert_eq!(pointer.len(), 1);
+                assert_eq!(data.len(), 1);
+                data[0] = match (address, pointer[0]) {
+                    (0x20, 0) => (self.out & 0x7f) | if self.pg() { 0x80 } else { 0 },
+                    (0x20, 2) => self.out,
+                    (0x20, 1 | 3) => self.gate,
+                    (0x20, 6) => 0x80,
+                    (0x20, 7) => 0xfe,
+                    (0x20, 4 | 5 | 0x44 | 0x45) => 0,
+                    (0x48, 0x0f) => {
+                        assert_ne!(self.out & 8, 0);
+                        if self.pg() { 0xfa } else { 0 }
+                    }
+                    (0x48, 1) if self.out & 0x10 != 0 => 0x3f,
+                    (0x48, register) => {
+                        assert_ne!(self.out & 8, 0);
+                        self.regs[usize::from(register)]
+                    }
+                    _ => panic!("unexpected register read"),
+                };
+            }
+            [Operation::Write(data)] => {
+                assert_eq!(data.len(), 2);
+                self.writes += 1;
+                match (address, data[0]) {
+                    (0x20, 2) => {
+                        if data[1] & !self.out & 0x10 != 0 {
+                            assert_eq!(self.event.get(), Some(Event::Idle));
+                        }
+                        if self.out & !data[1] & 0x10 != 0 {
+                            assert_eq!(self.event.get(), Some(Event::Stop));
+                        }
+                        self.out = data[1];
+                    }
+                    (0x20, 3) => self.gate = data[1],
+                    (0x48, register @ (1 | 9 | 11)) => {
+                        assert_eq!(self.out & 0x3f, 8);
+                        self.regs[usize::from(register)] = data[1];
+                    }
+                    _ => panic!("unexpected register write"),
+                }
+            }
+            _ => panic!("unexpected transaction"),
+        }
+        Ok(())
+    }
+}
+
+struct Delay<'a>(&'a Cell<u64>);
+
+impl DelayNs for Delay<'_> {
+    fn delay_ns(&mut self, ns: u32) {
+        self.0.set(self.0.get() + u64::from(ns / 1_000_000));
+    }
+}
+
+fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
+    Controller::new(
+        Bus::new(event),
+        Scan {
+            event,
+            fail_idle: false,
+            fail_stop: false,
+        },
+    )
+}
+
+#[test]
+fn normal_cycle_is_repeatable_and_checks_each_frame() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    assert_eq!(c.state(), State::Idle);
+    for _ in 0..2 {
+        assert!(c.start(&mut delay, || time.get()).is_ok());
+        assert_eq!(c.state(), State::On);
+        assert!(
+            c.frame(&mut delay, || time.get(), |scan| {
+                scan.event.set(Some(Event::Scan));
+                Ok(())
+            })
+            .is_ok()
+        );
+        assert!(c.finish(&mut delay, || time.get()).is_ok());
+        assert_eq!(event.get(), Some(Event::Stop));
+        assert_eq!(c.state(), State::Idle);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+    }
+}
+
+#[test]
+fn invalid_transition_never_touches_hardware() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    assert!(matches!(
+        c.start(&mut Delay(&time), || time.get()),
+        Err(OperationError::InvalidState(State::Uninitialized))
+    ));
+    assert!(matches!(
+        c.frame(&mut Delay(&time), || time.get(), |_| panic!("unexpected scan")),
+        Err(OperationError::InvalidState(State::Uninitialized))
+    ));
+    assert_eq!(c.bus.writes, 0);
+}
+
+#[test]
+fn failed_initialization_retains_resources_and_blocks_restart() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    c.bus.fail_read = true;
+    assert!(matches!(
+        c.initialize(&mut Delay(&time), || time.get()),
+        Err(InitError::Inspect(ErrorKind::Other))
+    ));
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.writes, 0);
+    assert!(matches!(
+        c.start(&mut Delay(&time), || time.get()),
+        Err(OperationError::InvalidState(State::Faulted))
+    ));
+}
+
+#[test]
+fn failed_idle_setup_is_contained_without_bias() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.scan.fail_idle = true;
+    match c.start(&mut delay, || time.get()) {
+        Err(OperationError::Transport { cleanup, .. }) => assert!(cleanup.verified()),
+        _ => panic!("expected failed transport setup"),
+    }
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(event.get(), Some(Event::Stop));
+}
+
+#[test]
+fn lost_power_prevents_frame_and_faults_even_after_cleanup() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    assert!(c.start(&mut delay, || time.get()).is_ok());
+    c.bus.lose_pg = true;
+    match c.frame(&mut delay, || time.get(), |_| panic!("unexpected scan")) {
+        Err(OperationError::Bias { cleanup, .. }) => assert!(cleanup.verified()),
+        _ => panic!("expected failed live verification"),
+    }
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+}
+
+#[test]
+fn scan_failure_and_failed_stop_are_both_retained() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    assert!(c.start(&mut delay, || time.get()).is_ok());
+    c.scan.fail_stop = true;
+    match c.frame(&mut delay, || time.get(), |_| Err(ErrorKind::Other)) {
+        Err(OperationError::Transport { primary, cleanup }) => {
+            assert_eq!(primary, ErrorKind::Other);
+            assert_eq!(cleanup.transport, Err(ErrorKind::Other));
+            assert!(!cleanup.verified());
+        }
+        _ => panic!("expected failed scan"),
+    }
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+}

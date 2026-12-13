@@ -99,3 +99,7 @@ New Apache-2.0 implementation of the board's documented power-up requirements: g
 ## Panel output and frame-boundary power checks
 
 Original Apache-2.0 extension of the bias state verifier. Require fresh verified rails, controls and fault status before asserting OE; verify the resulting driven state again. Reuse the same digital checks before each frame, as required by the validated baseline. Keep unrelated bits unchanged. Failures are not evidence of shutdown: the future owning controller must latch a fault, quiesce transport and run recovery. No new PMIC writes, public power entry point, or hardware execution.
+
+## Owning power lifecycle
+
+Original Apache-2.0 composition of the independently implemented power stages. Controller owns I2C and the internal scan-control implementation and latches Faulted before hardware operations. Normal cycles progress Uninitialized -> Idle -> On -> Idle only after successful verification. Retained active power is contained without automatic rearm. Establish direct idle after logic, suppress OE/GMODE before quiescing transport, then attempt PMIC shutdown even after errors. Keep primary and cleanup errors; faulted resources remain owned. No public raw bus/transport access, no Drop-based cleanup, no target implementation or hardware execution. The scan contract is private and will be validated against the real transport; explicit reinitialization after a fault remains to be designed.

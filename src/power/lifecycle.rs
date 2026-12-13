@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Internal ownership and sequencing boundary for power and scan control.
+//! No target transport or public board constructor is provided here.
+
+use super::{
+    Control, LatchError, Observation, bias, cold_start, containment, deassert_latch, inspect,
+    logic, recovery, standby,
+};
+use embedded_hal::{delay::DelayNs, i2c::I2c};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum State {
+    Uninitialized,
+    Idle,
+    On,
+    Faulted,
+}
+
+/// Internal contract, not an extensible public hardware abstraction.
+/// Construction must leave direct pads detached and DMA stopped.
+/// Establish powered idle levels only after verified logic activation.
+/// Quiesce must attempt both DMA stop and pad detachment even on error.
+pub(crate) trait ScanControl {
+    type Error;
+
+    fn establish_idle(&mut self) -> Result<(), Self::Error>;
+    fn quiesce(&mut self) -> Result<(), Self::Error>;
+}
+
+pub(crate) enum SuppressError<I> {
+    Inspect(I),
+    Untrusted,
+    Latch(LatchError<I>),
+}
+
+pub(crate) struct Cleanup<I, T> {
+    pub(crate) suppress: Result<(), SuppressError<I>>,
+    pub(crate) transport: Result<(), T>,
+    pub(crate) power: Result<recovery::RecoveryReport<I>, containment::StartError<I>>,
+}
+
+impl<I, T> Cleanup<I, T> {
+    pub(crate) fn verified(&self) -> bool {
+        self.suppress.is_ok()
+            && self.transport.is_ok()
+            && self
+                .power
+                .as_ref()
+                .is_ok_and(recovery::RecoveryReport::digital_shutdown_verified)
+    }
+}
+
+pub(crate) enum InitError<I> {
+    InvalidState(State),
+    Inspect(I),
+    RetainedPower(Result<recovery::RecoveryReport<I>, containment::StartError<I>>),
+    Unreliable,
+    Prepare(cold_start::Error<I>),
+    Standby(standby::Error<I>),
+    StandbyUnverified(standby::Report<I>),
+}
+
+pub(crate) enum OperationError<I, T> {
+    InvalidState(State),
+    Logic(logic::EnableError<I>),
+    Transport {
+        primary: T,
+        cleanup: Cleanup<I, T>,
+    },
+    Bias {
+        primary: bias::Error<I>,
+        cleanup: Cleanup<I, T>,
+    },
+    Shutdown(Cleanup<I, T>),
+}
+
+/// Keeps both resources even when initialization, activation or cleanup
+/// fails. No resource-release method and no fallible hardware work in Drop.
+pub(crate) struct Controller<I, T> {
+    bus: I,
+    scan: T,
+    state: State,
+}
+
+impl<I: I2c, T: ScanControl> Controller<I, T> {
+    /// Caller supplies a stopped, detached transport. Does not touch hardware.
+    pub(crate) fn new(bus: I, scan: T) -> Self {
+        Self {
+            bus,
+            scan,
+            state: State::Uninitialized,
+        }
+    }
+
+    pub(crate) fn state(&self) -> State {
+        self.state
+    }
+
+    /// Retained active power is contained but never treated as a successful
+    /// initialization. Untrusted pin configuration is left untouched.
+    pub(crate) fn initialize<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<(), InitError<I::Error>> {
+        if self.state != State::Uninitialized {
+            return Err(InitError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        match inspect(&mut self.bus)
+            .map_err(InitError::Inspect)?
+            .observation()
+        {
+            Observation::Unreliable => return Err(InitError::Unreliable),
+            Observation::PossiblyActive => {
+                return Err(InitError::RetainedPower(recovery::recover(
+                    &mut self.bus,
+                    delay,
+                    now_ms,
+                )));
+            }
+            Observation::InactiveCandidate => {}
+        }
+        cold_start::prepare(&mut self.bus).map_err(InitError::Prepare)?;
+        let report = standby::verify(&mut self.bus, delay).map_err(InitError::Standby)?;
+        if !report.digital_standby_verified() {
+            return Err(InitError::StandbyUnverified(report));
+        }
+        self.state = State::Idle;
+        Ok(())
+    }
+
+    /// Start a complete powered scan cycle. The low-level logic activation
+    /// already owns its cleanup on failure while the pads are detached.
+    pub(crate) fn start<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        if self.state != State::Idle {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+            .map_err(OperationError::Logic)?;
+        if let Err(primary) = self.scan.establish_idle() {
+            return Err(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let power = bias::ramp(&mut self.bus, delay, &mut now_ms)
+            .and_then(|()| bias::enable_output(&mut self.bus));
+        if let Err(primary) = power {
+            return Err(OperationError::Bias {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        self.state = State::On;
+        Ok(())
+    }
+
+    /// Internal frame execution boundary. No mutable bus or scan access is
+    /// exposed elsewhere. The future frame engine supplies the actual
+    /// bounded transport operation here.
+    pub(crate) fn frame<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        send: impl FnOnce(&mut T) -> Result<(), T::Error>,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        if self.state != State::On {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        if let Err(primary) = bias::verify_output(&mut self.bus) {
+            return Err(OperationError::Bias {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = send(&mut self.scan) {
+            return Err(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        self.state = State::On;
+        Ok(())
+    }
+
+    /// Normal shutdown can return to Idle only after all stages succeed.
+    pub(crate) fn finish<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        if self.state != State::On {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(OperationError::Shutdown(cleanup));
+        }
+        self.state = State::Idle;
+        Ok(())
+    }
+
+    /// Recovery is explicit and never rearms a faulted controller.
+    /// No blind writes on an uninitialized or unknown retained board.
+    pub(crate) fn recover<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<Cleanup<I::Error, T::Error>, OperationError<I::Error, T::Error>> {
+        if self.state != State::On && self.state != State::Faulted {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        // Only a known control configuration may be modified. The
+        // recovery helper checks it independently before its own writes.
+        Ok(self.cleanup(delay, now_ms))
+    }
+
+    fn cleanup<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Cleanup<I::Error, T::Error> {
+        self.state = State::Faulted;
+        // Suppress OE/GMODE before changing direct pins. Retain all errors
+        // and attempt later stages even if an earlier stage fails.
+        let suppress = match inspect(&mut self.bus) {
+            Ok(s)
+                if s.observation() != Observation::Unreliable
+                    && s.port0.direction & (super::DISPLAY0 | super::PGOOD) == super::PGOOD =>
+            {
+                deassert_latch(&mut self.bus, Control::QuiesceSignals)
+                    .map_err(SuppressError::Latch)
+            }
+            Ok(_) => Err(SuppressError::Untrusted),
+            Err(error) => Err(SuppressError::Inspect(error)),
+        };
+        let transport = self.scan.quiesce();
+        let power = recovery::recover(&mut self.bus, delay, now_ms);
+        Cleanup {
+            suppress,
+            transport,
+            power,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
