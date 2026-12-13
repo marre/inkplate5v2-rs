@@ -9,3 +9,4 @@ readme = "README.md"
 publish = false
 
 [dependencies]
+embedded-graphics-core = { version = "0.4.1", default-features = false }

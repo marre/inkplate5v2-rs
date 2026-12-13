@@ -1,4 +1,6 @@
-# API contract (design, not yet implemented)
+# API contract
+
+Portable image API implemented; board and display operations remain design proposals.
 
 ## Application example
 
@@ -20,7 +22,7 @@ The board constructor must not consume unused peripherals. Do not embed esp-hal 
 - Packed Gray4; high nibble is left pixel, low nibble is right pixel, 0 black and 15 white. Adjacent pairs map to the eight supported physical shades. This is a logical input layout, not DMA ordering.
 - Frame<'a> is a checked immutable borrowed slice; Framebuffer<'a> is a checked mutable borrowed slice and implements embedded_graphics_core DrawTarget<Color = Gray4, Error = Infallible> and OriginDimensions. No rotation or dirty tracking in v0.1.
 - Constructors reject incorrect lengths, do not allocate and do not silently initialize or truncate existing image data. Explicit fill/clear sets pixels. Clipped drawing is infallible; raw slice access preserves length.
-- Framebuffer::as_frame borrows immutably without copying; Frame::from_bytes allows direct refresh of correctly formatted downloaded images. Frame::as_bytes and Framebuffer::as_bytes/as_bytes_mut expose the documented layout.
+- Framebuffer::as_frame borrows immutably without copying; Frame::from_bytes allows direct refresh of correctly formatted downloaded images. Frame::as_bytes and Framebuffer::as_bytes/as_bytes_mut expose the documented layout. Pixel access uses embedded-graphics Point and Gray4; out-of-bounds reads return None, writes clip. Framebuffer::fill sets every logical pixel.
 - Test exact length, row edges, nibble preservation, clipping, color mapping, fill, and zero-copy borrow behavior on host.
 
 ## Display lifecycle
