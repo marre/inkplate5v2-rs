@@ -7,3 +7,4 @@ Read docs/architecture.md, docs/roadmap.md, and docs/provenance.md before changi
 - Implement and test pure logic on the host. Preserve fault latching, bounded waits, verified off-state and exclusive peripheral ownership. Do not weaken safety checks to improve speed.
 - Never claim hardware validation from host tests. No panel power until explicit operator authorization and staged validation. No VCOM calibration/EEPROM writes.
 - Keep changes small and reviewable. Report exact test outcomes and hardware evidence. No optimization during initial equivalence validation.
+- Do not depend on upstream HAL changes or acceptance of external contributions. Use the validated unmodified esp-hal revision and isolate I2S-specific register access; revisit upstream integration after a working BSP. Do not bypass shared HAL clock management.

@@ -30,7 +30,7 @@ The project aims to distribute its original code under Apache-2.0. Compatible th
 - Destination: src/waveform/inkplate5v2.rs (MIT). Values unchanged, C initializer converted to Rust. The rest of the original project remains Apache-2.0.
 - Verification: 72 of 72 values match the Arduino table after transposition. A host test guards the pinned phase-major byte sequence.
 - Provenance limitation: this official MIT distribution does not establish independent authorship of the waveform or ultimate E Ink rights. The maintainer selected this permissively distributed source; seek clarification if contrary rights information emerges.
-- No waveform encoder or powered hardware path is included yet.
+- A portable logical encoder is implemented; no powered hardware path is included yet.
 
 ## I2S transport reuse audit
 
@@ -43,3 +43,7 @@ New Apache-2.0 implementation from the documented image contract in docs/api.md,
 ## Typed resource binding
 
 New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses the pinned esp-hal revision 7d89defe15b838fd0171f168c84c5d684748b65a as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
+
+## Logical row encoder
+
+New Apache-2.0 code from the native image layout and imported MIT phase table. Each four logical pixels becomes one drive byte, leftmost pixel in bits 7:6. Physical scan direction, FIFO lane permutations and padding remain a separate transport responsibility. Exhaustive host tests cover every logical four-pixel combination in all nine phases. No restricted EPDPi encoder code imported; logical tests alone do not prove physical DMA ordering or optical behavior.

@@ -6,7 +6,7 @@
 // See LICENSES/Inkplate-micropython-MIT.txt.
 
 //! Eight physical shades, nine phases, indexed [phase][shade].
-//! This module is not wired into the driver until the encoder is implemented.
+//! Used by the portable grayscale row encoder.
 
 pub const GRAYSCALE_WAVEFORM: [[u8; 8]; 9] = [
     [0, 1, 0, 0, 1, 0, 1, 0],

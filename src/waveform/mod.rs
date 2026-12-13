@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Logical grayscale encoding, independent of ESP32 FIFO ordering.
+
+mod inkplate5v2;
+
+use crate::{ROW_BYTES, WIDTH};
+use inkplate5v2::GRAYSCALE_WAVEFORM;
+
+pub(crate) const PHASES: usize = GRAYSCALE_WAVEFORM.len();
+pub(crate) const DRIVE_ROW_BYTES: usize = WIDTH / 4;
+
+/// Precomputed mapping from two Gray4 pixels to two 2-bit drive codes.
+/// The physical shade is the upper three bits of each logical Gray4 level.
+pub(crate) struct GrayPhase {
+    pairs: [u8; 256],
+}
+
+impl GrayPhase {
+    pub(crate) fn new(phase: usize) -> Option<Self> {
+        let codes = GRAYSCALE_WAVEFORM.get(phase)?;
+        let pairs = core::array::from_fn(|byte| {
+            let left = codes[byte >> 5];
+            let right = codes[(byte >> 1) & 7];
+            (left << 2) | right
+        });
+        Some(Self { pairs })
+    }
+
+    /// Convert one native image row into logical, left-to-right drive bytes.
+    ///
+    /// Within each output byte, the leftmost pixel occupies bits 7:6.
+    /// This is deliberately not the I2S DMA buffer layout. Physical scan
+    /// direction, FIFO ordering and 16 padding bytes are transport concerns.
+    pub(crate) fn encode(&self, source: &[u8; ROW_BYTES], destination: &mut [u8; DRIVE_ROW_BYTES]) {
+        for (pair, output) in source.as_chunks::<2>().0.iter().zip(destination.iter_mut()) {
+            *output = (self.pairs[usize::from(pair[0])] << 4) | self.pairs[usize::from(pair[1])];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_phases() {
+        assert!(GrayPhase::new(PHASES).is_none());
+        assert!(GrayPhase::new(usize::MAX).is_none());
+    }
+
+    #[test]
+    fn exhaustive_logical_quad_mapping() {
+        let mut row = [0; ROW_BYTES];
+        let mut encoded = [0; DRIVE_ROW_BYTES];
+        for (phase, codes) in GRAYSCALE_WAVEFORM.iter().enumerate() {
+            let encoder = GrayPhase::new(phase).unwrap();
+            // Exercise every possible four-pixel combination, batching into rows.
+            for start in (0..65536_usize).step_by(DRIVE_ROW_BYTES) {
+                let count = (65536 - start).min(DRIVE_ROW_BYTES);
+                for (i, pair) in row
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .take(count)
+                    .enumerate()
+                {
+                    let value = (start + i) as u16;
+                    pair.copy_from_slice(&value.to_be_bytes());
+                }
+                encoder.encode(&row, &mut encoded);
+                for (i, &actual) in encoded.iter().take(count).enumerate() {
+                    let value = start + i;
+                    let mut expected = 0;
+                    for shift in [12, 8, 4, 0] {
+                        let logical = (value >> shift) & 15;
+                        expected = (expected << 2) | codes[logical / 2];
+                    }
+                    assert_eq!(actual, expected, "phase {phase}, pixels {value:04x}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn white_and_final_phase_are_skip() {
+        let mut encoded = [0xff; DRIVE_ROW_BYTES];
+        for phase in 0..PHASES {
+            GrayPhase::new(phase)
+                .unwrap()
+                .encode(&[0xff; ROW_BYTES], &mut encoded);
+            assert_eq!(encoded, [0; DRIVE_ROW_BYTES]);
+        }
+        GrayPhase::new(PHASES - 1)
+            .unwrap()
+            .encode(&[0x01; ROW_BYTES], &mut encoded);
+        assert_eq!(encoded, [0; DRIVE_ROW_BYTES]);
+    }
+}

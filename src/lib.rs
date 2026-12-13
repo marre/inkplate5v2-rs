@@ -16,3 +16,7 @@ pub mod resources;
 pub use resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
 
 pub use framebuffer::{BufferError, FRAME_BYTES, Frame, Framebuffer, HEIGHT, ROW_BYTES, WIDTH};
+
+// Internal pure encoder; hardware integration will consume it in a later PR.
+#[allow(dead_code)]
+mod waveform;
