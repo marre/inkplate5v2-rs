@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Read-only inspection of the display's PCAL6416A control signals.
+//! Inspection and restricted output-latch containment primitives.
 //!
 //! The board owns the shared I2C bus. This module does not cache expander
-//! registers or write output/configuration values. Reading input registers
+//! registers or change pin directions. Reading input registers
 //! can acknowledge expander interrupts, so this must remain coordinated with
 //! any future expander interrupt consumer.
 
@@ -105,6 +105,69 @@ pub(crate) fn inspect<I: I2c>(bus: &mut I) -> Result<Snapshot, I::Error> {
         },
     })
 }
+
+/// Display-owned output signals only. PGOOD, battery, SD and expansion pins
+/// cannot be selected by this helper.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Control {
+    Oe,
+    Gmode,
+    Spv,
+    Wakeup,
+    Pwrup,
+    Vcom,
+    ClockGate,
+}
+
+impl Control {
+    const fn latch(self) -> (u8, u8) {
+        match self {
+            Self::Oe => (0x02, 0x01),
+            Self::Gmode => (0x02, 0x02),
+            Self::Spv => (0x02, 0x04),
+            Self::Wakeup => (0x02, 0x08),
+            Self::Pwrup => (0x02, 0x10),
+            Self::Vcom => (0x02, 0x20),
+            Self::ClockGate => (0x03, CLOCK_GATE),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LatchError<E> {
+    InitialRead(E),
+    Write(E),
+    VerifyRead(E),
+    Mismatch { expected: u8, actual: u8 },
+}
+
+/// Clear a single display-owned output latch, preserving every other bit.
+///
+/// This does not change direction or assert a signal. It requires exclusive
+/// shared-bus ownership. A successful readback proves only the latch value,
+/// not the pad level or rail voltage. This is not a shutdown sequence:
+/// the future recovery controller must choose the safe ordering and handle
+/// uncertain writes, timing, PMIC state and verification.
+pub(crate) fn deassert_latch<I: I2c>(
+    bus: &mut I,
+    control: Control,
+) -> Result<(), LatchError<I::Error>> {
+    let (register, mask) = control.latch();
+    let before = read_register(bus, register).map_err(LatchError::InitialRead)?;
+    let expected = before & !mask;
+    if expected != before {
+        bus.write(EXPANDER_ADDRESS, &[register, expected])
+            .map_err(LatchError::Write)?;
+    }
+    let actual = read_register(bus, register).map_err(LatchError::VerifyRead)?;
+    if actual != expected {
+        return Err(LatchError::Mismatch { expected, actual });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod latch_tests;
 
 #[cfg(test)]
 mod tests {
