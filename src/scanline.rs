@@ -60,7 +60,7 @@ mod tests {
                 let mut dma = [0xff; DMA_ROW_BYTES];
                 pack_gray_row(&logical, &mut dma);
                 let mut count = 0;
-                for (word_index, word) in dma.chunks_exact(4).enumerate() {
+                for (word_index, word) in dma.as_chunks::<4>().0.iter().enumerate() {
                     for (lane, &memory_index) in [2, 3, 0, 1].iter().enumerate() {
                         let byte = word[memory_index];
                         for p in 0..4 {
