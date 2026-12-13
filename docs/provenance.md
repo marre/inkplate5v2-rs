@@ -59,3 +59,7 @@ The official MIT MicroPython [boards/inkplate5/inkplate5.py](https://github.com/
 ## Power inspection
 
 Original Apache-2.0 implementation of a conservative, read-only expander snapshot. PCAL6416A register semantics from [NXP PCAL6416A datasheet](https://www.nxp.com/docs/en/data-sheet/PCAL6416A.pdf), sections 7.4.1–7.4.6, and the MIT MicroPython [pcal6416a.py](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/shared/drivers/pcal6416a.py). Pin masks from docs/board-resources.md. PGOOD low is not proof of absent rail voltage; see [TI TPS65186 documentation](https://www.ti.com/product/TPS65186). Input reads may acknowledge expander interrupts. No data-register writes, PMIC wakeup, recovery or scan authorization. Uses embedded-hal 1.0.0 (MIT/Apache-2.0); dependency audit remains a release gate. No EPDPi power code imported.
+
+## Restricted expander latch updates
+
+New Apache-2.0 implementation from the documented PCAL6416A output register semantics and board pin map. The primitive clears exactly one named display output latch using fresh read/modify/write/readback, never writes unrelated bits intentionally, never changes direction, and cannot assert a latch. A failed write may have taken effect; errors do not establish safe hardware state. Tests exhaust every starting byte for each of the seven controls and inject bus/verification failures. This is not yet a recovery sequence; no call from board initialization, no PMIC or high-voltage activation, and no EPDPi code imported.
