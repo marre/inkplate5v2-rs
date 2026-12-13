@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Read-only verification of the PMIC's digital discharge indicators.
+//!
+//! TI TPS65186 SLVSB04A, sections 8.3.2, 8.6.2 and 8.6.13.
+//! This is not a measurement of rail voltage or a permission to rearm.
+
+use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect};
+use embedded_hal::{delay::DelayNs, i2c::I2c};
+
+const ADDRESS: u8 = 0x48;
+const ENABLE: u8 = 0x01;
+const PG: u8 = 0x0f;
+const V3P3: u8 = 0x20;
+const WAKEUP: u8 = 0x08;
+
+// Maximum programmed strobe delay: 6 + 3 * 48 * 16 = 2310 ms.
+// Add the 50 ms VN interval and margin. Do not rely on cached factory
+// settings following a processor reset.
+const BUDGET_MS: u64 = 2500;
+const POLL_MS: u32 = 5;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct RailStatus {
+    pub(crate) enable: u8,
+    pub(crate) pg: u8,
+    pub(crate) pin_high: bool,
+}
+
+impl RailStatus {
+    pub(crate) fn inactive_candidate(self) -> bool {
+        self.enable & !V3P3 == 0 && self.pg == 0 && !self.pin_high
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Error<E> {
+    Bus(E),
+    UntrustedControl,
+    ClockRegressed,
+    Timeout,
+}
+
+fn awake_with_controls_low(s: &Snapshot) -> bool {
+    s.observation() != Observation::Unreliable
+        && s.port0.direction & (DISPLAY0 | PGOOD) == PGOOD
+        && s.port0.input & DISPLAY0 == WAKEUP
+        && s.port0.output & DISPLAY0 == WAKEUP
+}
+
+fn read<I: I2c>(bus: &mut I, register: u8) -> Result<u8, Error<I::Error>> {
+    let mut value = [0];
+    bus.write_read(ADDRESS, &[register], &mut value)
+        .map_err(Error::Bus)?;
+    Ok(value[0])
+}
+
+/// Sample only an already-awake PMIC with all other display controls low.
+/// Inspect before and after the PMIC reads. Never assert WAKEUP or write
+/// ENABLE here, even if a failed transaction makes the state uncertain.
+pub(crate) fn sample<I: I2c>(bus: &mut I) -> Result<RailStatus, Error<I::Error>> {
+    let before = inspect(bus).map_err(Error::Bus)?;
+    if !awake_with_controls_low(&before) {
+        return Err(Error::UntrustedControl);
+    }
+    let pg = read(bus, PG)?;
+    let enable = read(bus, ENABLE)?;
+    let after = inspect(bus).map_err(Error::Bus)?;
+    if !awake_with_controls_low(&after) {
+        return Err(Error::UntrustedControl);
+    }
+    Ok(RailStatus {
+        enable,
+        pg,
+        pin_high: (before.port0.input | after.port0.input) & PGOOD != 0,
+    })
+}
+
+fn elapsed<E>(start: u64, now: u64) -> Result<u64, Error<E>> {
+    now.checked_sub(start).ok_or(Error::ClockRegressed)
+}
+
+/// Poll after the shutdown request, with a monotonic millisecond clock.
+///
+/// The finite iteration limit also prevents endless polling if the clock
+/// stalls. The I2C driver must independently bound each bus transaction;
+/// an elapsed-time check cannot interrupt an in-flight transaction.
+/// The caller still owes settling, fresh verification, logic-supply off,
+/// PMIC sleep and final control checks. Prior errors remain faults.
+pub(crate) fn wait<I: I2c, D: DelayNs>(
+    bus: &mut I,
+    delay: &mut D,
+    mut now_ms: impl FnMut() -> u64,
+) -> Result<RailStatus, Error<I::Error>> {
+    let start = now_ms();
+    for _ in 0..(BUDGET_MS / u64::from(POLL_MS)) {
+        // Also provides the minimum wake-to-I2C guard on the first sample.
+        delay.delay_ms(POLL_MS);
+        if elapsed(start, now_ms())? >= BUDGET_MS {
+            return Err(Error::Timeout);
+        }
+        let status = sample(bus)?;
+        if elapsed(start, now_ms())? >= BUDGET_MS {
+            return Err(Error::Timeout);
+        }
+        if status.inactive_candidate() {
+            return Ok(status);
+        }
+    }
+    Err(Error::Timeout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+
+    struct Bus {
+        controls: u8,
+        pg: u8,
+        enable: u8,
+        pin_high: bool,
+        pmic_reads: usize,
+        fail_pmic: bool,
+        lose_wake: bool,
+    }
+
+    impl Bus {
+        fn new() -> Self {
+            Self {
+                controls: WAKEUP,
+                pg: 0,
+                enable: V3P3,
+                pin_high: false,
+                pmic_reads: 0,
+                fail_pmic: false,
+                lose_wake: false,
+            }
+        }
+    }
+
+    impl ErrorType for Bus {
+        type Error = ErrorKind;
+    }
+
+    impl I2c for Bus {
+        fn transaction(
+            &mut self,
+            address: u8,
+            operations: &mut [Operation<'_>],
+        ) -> Result<(), Self::Error> {
+            let [Operation::Write(pointer), Operation::Read(data)] = operations else {
+                panic!("unexpected register data write");
+            };
+            assert_eq!(pointer.len(), 1);
+            assert_eq!(data.len(), 1);
+            data[0] = match (address, pointer[0]) {
+                (0x20, 0) => self.controls | if self.pin_high { PGOOD } else { 0 },
+                (0x20, 2) => self.controls,
+                (0x20, 6) => PGOOD,
+                (0x20, 1 | 3 | 4 | 5 | 7 | 0x44 | 0x45) => 0,
+                (ADDRESS, register) => {
+                    self.pmic_reads += 1;
+                    if self.fail_pmic {
+                        return Err(ErrorKind::Other);
+                    }
+                    if self.lose_wake {
+                        self.controls = 0;
+                    }
+                    match register {
+                        PG => self.pg,
+                        ENABLE => self.enable,
+                        _ => panic!("unexpected PMIC register"),
+                    }
+                }
+                _ => panic!("unexpected register"),
+            };
+            Ok(())
+        }
+    }
+
+    struct Delay;
+
+    impl DelayNs for Delay {
+        fn delay_ns(&mut self, ns: u32) {
+            assert_eq!(ns, POLL_MS * 1_000_000);
+        }
+    }
+
+    #[test]
+    fn all_enable_bits_except_logic_supply_block_inactive_candidate() {
+        for enable in 0..=u8::MAX {
+            let mut bus = Bus::new();
+            bus.enable = enable;
+            assert_eq!(
+                sample(&mut bus).unwrap().inactive_candidate(),
+                enable == 0 || enable == V3P3
+            );
+        }
+    }
+
+    #[test]
+    fn both_power_good_indicators_must_be_low() {
+        let mut bus = Bus::new();
+        bus.pg = 1;
+        assert!(!sample(&mut bus).unwrap().inactive_candidate());
+        bus.pg = 0;
+        bus.pin_high = true;
+        assert!(!sample(&mut bus).unwrap().inactive_candidate());
+        bus.pin_high = false;
+        assert!(sample(&mut bus).unwrap().inactive_candidate());
+    }
+
+    #[test]
+    fn never_access_sleeping_or_active_control_configuration() {
+        for controls in [0, WAKEUP | 0x10, WAKEUP | 0x20, WAKEUP | 1] {
+            let mut bus = Bus::new();
+            bus.controls = controls;
+            assert_eq!(sample(&mut bus), Err(Error::UntrustedControl));
+            assert_eq!(bus.pmic_reads, 0);
+        }
+    }
+
+    #[test]
+    fn failed_bus_or_lost_wake_cannot_confirm_discharge() {
+        let mut bus = Bus::new();
+        bus.fail_pmic = true;
+        assert_eq!(sample(&mut bus), Err(Error::Bus(ErrorKind::Other)));
+        bus.fail_pmic = false;
+        bus.lose_wake = true;
+        assert_eq!(sample(&mut bus), Err(Error::UntrustedControl));
+    }
+
+    #[test]
+    fn polling_is_bounded_even_if_clock_stalls() {
+        let mut bus = Bus::new();
+        bus.enable = 0xff;
+        assert_eq!(wait(&mut bus, &mut Delay, || 0), Err(Error::Timeout));
+        assert_eq!(bus.pmic_reads, 1000);
+    }
+
+    #[test]
+    fn candidate_after_deadline_is_not_accepted() {
+        let mut bus = Bus::new();
+        let mut times = [0, 5, BUDGET_MS].into_iter();
+        assert_eq!(
+            wait(&mut bus, &mut Delay, || times.next().unwrap()),
+            Err(Error::Timeout)
+        );
+        assert_eq!(bus.pmic_reads, 2);
+    }
+
+    #[test]
+    fn successful_poll_and_regressing_clock() {
+        let mut bus = Bus::new();
+        assert!(
+            wait(&mut bus, &mut Delay, || 10)
+                .unwrap()
+                .inactive_candidate()
+        );
+        let mut times = [10, 9].into_iter();
+        assert_eq!(
+            wait(&mut bus, &mut Delay, || times.next().unwrap()),
+            Err(Error::ClockRegressed)
+        );
+    }
+}
