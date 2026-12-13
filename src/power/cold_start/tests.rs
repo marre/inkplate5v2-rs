@@ -100,10 +100,7 @@ impl I2c for Bus {
 fn reset_latches_are_cleared_before_directions_change() {
     let mut bus = Bus::reset();
     assert!(prepared(&prepare(&mut bus).unwrap()));
-    assert_eq!(
-        bus.writes,
-        [(2, 0xc0), (3, 0xfe), (6, 0xc0), (7, 0xfe)]
-    );
+    assert_eq!(bus.writes, [(2, 0xc0), (3, 0xfe), (6, 0xc0), (7, 0xfe)]);
     assert_eq!(bus.count, 4);
 }
 
