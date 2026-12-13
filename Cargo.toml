@@ -10,3 +10,10 @@ publish = false
 
 [dependencies]
 embedded-graphics-core = { version = "0.4.1", default-features = false }
+
+[features]
+default = []
+esp32 = ["dep:esp-hal"]
+
+[target.'cfg(target_arch = "xtensa")'.dependencies]
+esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "7d89defe15b838fd0171f168c84c5d684748b65a", optional = true, features = ["esp32", "unstable"] }

@@ -8,13 +8,27 @@ Portable image API implemented; board and display operations remain design propo
 let p = esp_hal::init(Default::default());
 // Construct BoardResources from only the required fields of p.
 // Allocate DMA-capable internal storage and a PSRAM image separately.
-let mut board = Inkplate5V2::new(resources, dma)?;
+let mut board = Inkplate5V2::new(resources)?;
 let mut fb = Framebuffer::new(image_bytes)?;
 image.draw(&mut fb)?;
 board.display().refresh(fb.as_frame())?;
 ```
 
 The board constructor must not consume unused peripherals. Do not embed esp-hal initialization or allocation. Accept typed board resources, not arbitrary GPIO numbers or a preconfigured I2S driver whose configuration cannot be checked. Own I2C0 and the expander; later external I2C access should borrow the same owner and cannot bypass reserved addresses or register coordination. Do not lock in a public raw I2C accessor yet.
+
+## Resource binding prototype
+
+The target-only `esp32` feature exposes `BoardResources<'d>`, holding exactly the typed pin, I2C0, I2S1 and DMA channel tokens needed by the initial BSP plus a caller-supplied `DmaTxBuf`. The prototype bundles the DMA buffer with the resources rather than supplying it as a separate constructor argument. This is provisional.
+
+`BoardResources::validate(&self)` rejects buffers with capacity below 336 bytes (320 drive bytes + 16 trailing clocks), without consuming resources or touching GPIO/I2C/I2S. The HAL buffer constructor remains responsible for DMA memory and descriptors. On failure, the caller retains all tokens and can replace the buffer. No `Inkplate5V2` constructor or hardware operation exists yet.
+
+The target compile probe verifies partial moves from esp-hal Peripherals, leaving TIMG0 available to the caller. The host build keeps the image API portable. Check the target API with:
+
+```sh
+cargo +esp check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+The next hardware integration must retain the validated ordering: configure only the I2C bus first, inspect/contain retained power, and do not enable display pads or configure live I2S outputs before preflight. The existing transport uses disconnected HAL pin placeholders and owns GPIO routing separately; do not replace this with an eager TxEightBits constructor. A consuming HAL constructor can fail after consuming a token; the eventual initialization error/recovery design must account for partially constructed state rather than promise recovery of all original tokens. Do not equate this capacity-only validation with board readiness.
 
 ## Image contract
 
