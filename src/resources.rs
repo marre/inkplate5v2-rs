@@ -85,7 +85,10 @@ impl core::error::Error for DmaCapacityError {}
 fn ownership_compile_probe(
     p: esp_hal::peripherals::Peripherals,
     dma_buffer: DmaTxBuf,
-) -> (BoardResources<'static>, esp_hal::peripherals::TIMG0<'static>) {
+) -> (
+    BoardResources<'static>,
+    esp_hal::peripherals::TIMG0<'static>,
+) {
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
