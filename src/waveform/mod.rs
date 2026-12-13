@@ -33,7 +33,7 @@ impl GrayPhase {
     /// This is deliberately not the I2S DMA buffer layout. Physical scan
     /// direction, FIFO ordering and 16 padding bytes are transport concerns.
     pub(crate) fn encode(&self, source: &[u8; ROW_BYTES], destination: &mut [u8; DRIVE_ROW_BYTES]) {
-        for (pair, output) in source.chunks_exact(2).zip(destination.iter_mut()) {
+        for (pair, output) in source.as_chunks::<2>().0.iter().zip(destination.iter_mut()) {
             *output = (self.pairs[usize::from(pair[0])] << 4) | self.pairs[usize::from(pair[1])];
         }
     }
@@ -58,7 +58,7 @@ mod tests {
             // Exercise every possible four-pixel combination, batching into rows.
             for start in (0..65536_usize).step_by(DRIVE_ROW_BYTES) {
                 let count = (65536 - start).min(DRIVE_ROW_BYTES);
-                for (i, pair) in row.chunks_exact_mut(2).take(count).enumerate() {
+                for (i, pair) in row.as_chunks_mut::<2>().0.iter_mut().take(count).enumerate() {
                     let value = (start + i) as u16;
                     pair.copy_from_slice(&value.to_be_bytes());
                 }
