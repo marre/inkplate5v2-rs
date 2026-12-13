@@ -1,6 +1,6 @@
 # inkplate5v2-rs
 
-Native `no_std` Rust driver for the Soldered Inkplate 5 Gen 2 e-paper display, powered by esp-hal and embedded-graphics.
+Native `no_std` Rust board support package (BSP) for Soldered Inkplate 5 Gen 2, powered by esp-hal and embedded-graphics. The first release supports the display only.
 
 **Status: planning / pre-alpha. No functional display driver yet. Do not energize the panel using this repository.**
 
@@ -11,11 +11,11 @@ Native `no_std` Rust driver for the Soldered Inkplate 5 Gen 2 e-paper display, p
 - Automatic checked power-up and shutdown; no application-facing waveform or rail controls.
 - Stock esp-hal with narrowly isolated I2S1 DMA hardware access if needed.
 
-Partial refresh, async operation, other panels and other boards are out of scope for the first release.
+Battery, SD card, RTC and expansion GPIO support can be added later. Partial refresh, async operation, other panels and other boards are out of scope for the first release. The application owns networking, scheduling and deep sleep.
 
 ## Development
 
-See [architecture](docs/architecture.md), [implementation roadmap](docs/roadmap.md) and [code provenance](docs/provenance.md). The existing [EPDPi fork](https://github.com/marre/epdpi/pull/5) is a hardware-validation baseline, not a source-code dependency.
+See [architecture](docs/architecture.md), [board resource map](docs/board-resources.md), [API contract](docs/api.md), [implementation roadmap](docs/roadmap.md) and [code provenance](docs/provenance.md). The existing [EPDPi fork](https://github.com/marre/epdpi/pull/5) is a hardware-validation baseline, not a source-code dependency.
 
 Run `cargo test`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` for the host-side crate. Hardware builds and tests will be added when a transport exists.
 
