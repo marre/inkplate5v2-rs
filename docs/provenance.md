@@ -35,3 +35,7 @@ The project aims to distribute its original code under Apache-2.0. Compatible th
 ## I2S transport reuse audit
 
 The three I2S transport files in the EPDPi fork at 22a495983d5052c9d03289d4d4eb15dc0f379b89 have commit history attributed to Markus Eriksson, beginning with 74c029383a for the generic classic ESP32 transport. This supports but does not conclusively establish sole copyright ownership. The direct sender explicitly credits the Arduino LGPL register sequence. Retain independently owned contributions after rights confirmation; do not mechanically import vendor-derived portions. The [MIT MicroPython I2S implementation](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c) is a candidate reference for those portions. Its TX-stop behavior differs from our validated transport; preserve observed hardware requirements and revalidate any change. No I2S code imported by this change.
+
+## Portable framebuffer
+
+New Apache-2.0 implementation from the documented image contract in docs/api.md, using the public embedded-graphics-core 0.4.1 interfaces ([documentation and dual MIT/Apache-2.0 license](https://docs.rs/crate/embedded-graphics-core/0.4.1)). No EPDPi framebuffer implementation or tests imported. Transitive dependency audit remains a release gate.

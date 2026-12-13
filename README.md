@@ -2,7 +2,7 @@
 
 Native `no_std` Rust board support package (BSP) for Soldered Inkplate 5 Gen 2, powered by esp-hal and embedded-graphics. The first release supports the display only.
 
-**Status: planning / pre-alpha. No functional display driver yet. Do not energize the panel using this repository.**
+**Status: planning / pre-alpha. Portable image types are implemented; no functional display driver yet. Do not energize the panel using this repository.**
 
 ## Scope
 
