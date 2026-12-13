@@ -47,3 +47,7 @@ New Apache-2.0 resource inventory and capacity check, derived from the documente
 ## Logical row encoder
 
 New Apache-2.0 code from the native image layout and imported MIT phase table. Each four logical pixels becomes one drive byte, leftmost pixel in bits 7:6. Physical scan direction, FIFO lane permutations and padding remain a separate transport responsibility. Exhaustive host tests cover every logical four-pixel combination in all nine phases. No restricted EPDPi encoder code imported; logical tests alone do not prove physical DMA ordering or optical behavior.
+
+## Physical grayscale row layout
+
+New Apache-2.0 packer implementing documented right-to-left pixel scan direction, FIFO half-word exchange and 16 skip bytes. Hardware behavior cross-checked against the MIT MicroPython [epd_i2s.c](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c) comments and the observed layout of the validated EPDPi baseline. Implementation uses a wire-index permutation and a two-step field reversal; no EPDPi source or test vectors imported. Tests decode simulated FIFO output independently and check each pixel position and nonzero drive code. Uniform cleaning frame padding/clock behavior is not established by this grayscale packer. Physical pad and optical tests remain mandatory.
