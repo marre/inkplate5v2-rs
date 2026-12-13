@@ -4,8 +4,8 @@
 //! Only WAKEUP may be asserted here; PWRUP and all other controls stay low.
 
 use super::{
-    Control, EXPANDER_ADDRESS, LatchError, Snapshot, cold_start, deassert_latch, discharge, inspect,
-    read_register,
+    Control, EXPANDER_ADDRESS, LatchError, Snapshot, cold_start, deassert_latch, discharge,
+    inspect, read_register,
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
