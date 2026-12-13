@@ -63,3 +63,7 @@ Original Apache-2.0 implementation of a conservative, read-only expander snapsho
 ## Restricted expander latch updates
 
 New Apache-2.0 implementation from the documented PCAL6416A output register semantics and board pin map. The primitive clears exactly one named display output latch using fresh read/modify/write/readback, never writes unrelated bits intentionally, never changes direction, and cannot assert a latch. A failed write may have taken effect; errors do not establish safe hardware state. Tests exhaust every starting byte for each of the seven controls and inject bus/verification failures. This is not yet a recovery sequence; no call from board initialization, no PMIC or high-voltage activation, and no EPDPi code imported.
+
+## Retained-power shutdown request
+
+Original Apache-2.0 first-stage containment from the documented board signal mapping, TPS65186 control sequencing and the validated baseline's functional shutdown ordering: suppress source/gate control signals together, wait 1 ms, deassert VCOM, wait 1 ms, deassert PWRUP. The guards are conservative timing requirements, not measured analogue discharge. Leave WAKEUP and clock gate unchanged pending separate PMIC discharge handling. Unknown configurations are rejected; every attempted stage retains its own error and later deassertions continue. No GPL source imported and no hardware validation claimed. The helper is private and not connected to a live board constructor.
