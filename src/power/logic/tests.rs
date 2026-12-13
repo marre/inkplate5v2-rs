@@ -13,6 +13,8 @@ struct Bus {
     ignore_order: bool,
     fail_enable: bool,
     ignore_enable: bool,
+    refresh: bool,
+    ignore_gate: bool,
 }
 
 impl Bus {
@@ -30,6 +32,8 @@ impl Bus {
             ignore_order: false,
             fail_enable: false,
             ignore_enable: false,
+            refresh: false,
+            ignore_gate: false,
         }
     }
 }
@@ -68,11 +72,16 @@ impl I2c for Bus {
                 match (address, data[0]) {
                     (0x20, 2) => {
                         assert_eq!(data[1] & !8, 0xc0);
+                        if data[1] & 8 != 0 && self.refresh {
+                            assert_eq!(self.gate & CLOCK_GATE, CLOCK_GATE);
+                        }
                         self.out = data[1];
                     }
                     (0x20, 3) => {
-                        assert_eq!(data[1], 0xfe);
-                        self.gate = data[1];
+                        assert!(data[1] == 0xfe || (self.refresh && data[1] == 0xff));
+                        if !self.ignore_gate {
+                            self.gate = data[1];
+                        }
                     }
                     (ADDRESS, UP_ORDER | DOWN_ORDER) => {
                         assert_eq!(self.out & 0x3f, 8);
@@ -82,7 +91,9 @@ impl I2c for Bus {
                     }
                     (ADDRESS, ENABLE) => {
                         assert_eq!(self.out & 0x3f, 8);
-                        assert_eq!(self.gate & CLOCK_GATE, 0);
+                        if data[1] == LOGIC_ONLY {
+                            assert_eq!(self.gate & CLOCK_GATE, u8::from(self.refresh));
+                        }
                         assert!(data[1] == 0 || data[1] == LOGIC_ONLY);
                         if data[1] == LOGIC_ONLY {
                             self.logic_writes += 1;
@@ -185,4 +196,34 @@ fn failed_or_ignored_enable_is_contained_and_never_reported_ready() {
         assert_eq!(bus.regs[usize::from(ENABLE)], 0);
         assert_eq!(bus.out, 0xc0);
     }
+}
+
+#[test]
+fn refresh_gate_is_enabled_before_wake_and_logic() {
+    let mut bus = Bus::new();
+    bus.refresh = true;
+    let clock = Cell::new(0);
+    let result = enable_for_refresh(&mut bus, &mut Delay(&clock), || clock.get());
+    assert!(matches!(result, Ok(status) if status.enable == LOGIC_ONLY));
+    assert_eq!(bus.gate, 0xff);
+    assert!(verify_refresh_logic(&mut bus).is_ok());
+}
+
+#[test]
+fn ignored_gate_write_prevents_wake_and_logic() {
+    let mut bus = Bus::new();
+    bus.refresh = true;
+    bus.ignore_gate = true;
+    let clock = Cell::new(0);
+    let result = enable_for_refresh(&mut bus, &mut Delay(&clock), || clock.get());
+    assert!(matches!(
+        result,
+        Err(EnableError::AfterWake {
+            primary: Error::GateReadback { .. },
+            ..
+        })
+    ));
+    assert_eq!(bus.out, 0xc0);
+    assert_eq!(bus.logic_writes, 0);
+    assert_eq!(bus.gate, 0xfe);
 }
