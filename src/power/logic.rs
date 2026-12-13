@@ -3,8 +3,8 @@
 //! Guarded panel logic activation, with explicit diagnostic or refresh gate mode.
 
 use super::{
-    CLOCK_GATE, EXPANDER_ADDRESS, Snapshot, cold_start, discharge, inspect, read_register, recovery,
-    standby,
+    CLOCK_GATE, EXPANDER_ADDRESS, Snapshot, cold_start, discharge, inspect, read_register,
+    recovery, standby,
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -25,7 +25,10 @@ pub(crate) enum Error<E> {
     Sample(discharge::Error<E>),
     UnexpectedRails(discharge::RailStatus),
     UnexpectedClockGate,
-    GateReadback { expected: u8, actual: u8 },
+    GateReadback {
+        expected: u8,
+        actual: u8,
+    },
     VcomMode(u8),
     SequencerReadback {
         register: u8,
