@@ -58,7 +58,13 @@ mod tests {
             // Exercise every possible four-pixel combination, batching into rows.
             for start in (0..65536_usize).step_by(DRIVE_ROW_BYTES) {
                 let count = (65536 - start).min(DRIVE_ROW_BYTES);
-                for (i, pair) in row.as_chunks_mut::<2>().0.iter_mut().take(count).enumerate() {
+                for (i, pair) in row
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .take(count)
+                    .enumerate()
+                {
                     let value = (start + i) as u16;
                     pair.copy_from_slice(&value.to_be_bytes());
                 }
