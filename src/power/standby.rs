@@ -48,21 +48,7 @@ pub(crate) fn verify<I: I2c, D: DelayNs>(
         return Err(Error::NotPrepared);
     }
 
-    let expected = before.port0.output | WAKEUP;
-    let standby = (|| {
-        bus.write(EXPANDER_ADDRESS, &[0x02, expected])
-            .map_err(Error::Bus)?;
-        let actual = read_register(bus, 0x02).map_err(Error::Bus)?;
-        if actual != expected {
-            return Err(Error::WakeReadback { expected, actual });
-        }
-        delay.delay_ms(5);
-        let status = discharge::sample(bus).map_err(Error::Sample)?;
-        if status.enable != 0 || !status.inactive_candidate() {
-            return Err(Error::UnexpectedRails(status));
-        }
-        Ok(status)
-    })();
+    let standby = wake(bus, delay, &before);
 
     let sleep = deassert_latch(bus, Control::Wakeup);
     delay.delay_ms(50);
@@ -72,6 +58,28 @@ pub(crate) fn verify<I: I2c, D: DelayNs>(
         sleep,
         after,
     })
+}
+
+/// Wake an already checked, prepared PMIC and verify zero enabled rails.
+/// The caller must handle sleep or containment even on an uncertain write.
+pub(super) fn wake<I: I2c, D: DelayNs>(
+    bus: &mut I,
+    delay: &mut D,
+    before: &Snapshot,
+) -> Result<discharge::RailStatus, Error<I::Error>> {
+    let expected = before.port0.output | WAKEUP;
+    bus.write(EXPANDER_ADDRESS, &[0x02, expected])
+        .map_err(Error::Bus)?;
+    let actual = read_register(bus, 0x02).map_err(Error::Bus)?;
+    if actual != expected {
+        return Err(Error::WakeReadback { expected, actual });
+    }
+    delay.delay_ms(5);
+    let status = discharge::sample(bus).map_err(Error::Sample)?;
+    if status.enable != 0 || !status.inactive_candidate() {
+        return Err(Error::UnexpectedRails(status));
+    }
+    Ok(status)
 }
 
 #[cfg(test)]
