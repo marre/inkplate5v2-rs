@@ -39,6 +39,10 @@ The next hardware integration must retain the validated ordering: configure only
 - Framebuffer::as_frame borrows immutably without copying; Frame::from_bytes allows direct refresh of correctly formatted downloaded images. Frame::as_bytes and Framebuffer::as_bytes/as_bytes_mut expose the documented layout. Pixel access uses embedded-graphics Point and Gray4; out-of-bounds reads return None, writes clip. Framebuffer::fill sets every logical pixel.
 - Test exact length, row edges, nibble preservation, clipping, color mapping, fill, and zero-copy borrow behavior on host.
 
+## Initial power observation
+
+The private power module reads output latches, direction, polarity, input-latch settings and input levels through the shared I2C owner. It distinguishes an inactive candidate, possibly active signals and unreliable input configuration. An inactive candidate is **not** an off-state proof or authorization to configure display GPIOs. PGOOD is a digital signal; low can also indicate a fault or partial rails. Snapshot transactions are not atomic and input-port reads may acknowledge expander interrupts. Future recovery must perform explicit containment, rail-state checks and verified shutdown. No output register writes or PMIC accesses are implemented yet.
+
 ## Display lifecycle
 
 Proposed methods: Inkplate5V2::new, board.display(), Display::refresh(Frame<'_>), Display::clear(), Display::recover(), and Display::last_refresh_stats(). Names and resource lifetimes are not frozen yet. Refresh is blocking and returns only after digital shutdown verification or an error. It cleans the entire panel before drawing, does not depend on a prior frame, and does not mutate the source. Clear is a real panel update, not merely a framebuffer fill.

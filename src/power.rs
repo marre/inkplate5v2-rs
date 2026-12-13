@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Read-only inspection of the display's PCAL6416A control signals.
+//!
+//! The board owns the shared I2C bus. This module does not cache expander
+//! registers or write output/configuration values. Reading input registers
+//! can acknowledge expander interrupts, so this must remain coordinated with
+//! any future expander interrupt consumer.
+
+use embedded_hal::i2c::I2c;
+
+const EXPANDER_ADDRESS: u8 = 0x20;
+const DISPLAY0: u8 = 0x3f;
+const PGOOD: u8 = 0x80;
+const CLOCK_GATE: u8 = 0x01;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Port {
+    input: u8,
+    output: u8,
+    direction: u8,
+    polarity: u8,
+    latch: u8,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Snapshot {
+    port0: Port,
+    port1: Port,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Observation {
+    /// Display-related digital signals appear inactive at this instant.
+    /// This does not establish that the panel is safe or ready to scan.
+    InactiveCandidate,
+    /// An asserted signal or an actively driven high latch was observed.
+    PossiblyActive,
+    /// Input interpretation is unreliable or PGOOD is configured as output.
+    Unreliable,
+}
+
+impl Snapshot {
+    pub(crate) fn observation(&self) -> Observation {
+        let p0 = self.port0;
+        let p1 = self.port1;
+
+        // Only board display signals are relevant; unrelated expander pins
+        // must not prevent a valid observation.
+        if (p0.polarity | p0.latch) & (DISPLAY0 | PGOOD) != 0
+            || (p1.polarity | p1.latch) & CLOCK_GATE != 0
+            || p0.direction & PGOOD == 0
+        {
+            return Observation::Unreliable;
+        }
+
+        // Configuration bits are 1 for inputs. An unused high output latch
+        // behind an input is not evidence that the pad is driven high.
+        if (p0.input | (p0.output & !p0.direction)) & (DISPLAY0 | PGOOD) != 0
+            || (p1.input | (p1.output & !p1.direction)) & CLOCK_GATE != 0
+        {
+            return Observation::PossiblyActive;
+        }
+
+        Observation::InactiveCandidate
+    }
+}
+
+fn read_register<I: I2c>(bus: &mut I, register: u8) -> Result<u8, I::Error> {
+    let mut value = [0];
+    bus.write_read(EXPANDER_ADDRESS, &[register], &mut value)?;
+    Ok(value[0])
+}
+
+/// Inspect configuration before reading pin levels. All transactions are
+/// register-pointer writes followed by reads, never register data writes.
+/// This is not an atomic snapshot; a caller must exclusively own the bus
+/// and recheck state during subsequent recovery and initialization.
+pub(crate) fn inspect<I: I2c>(bus: &mut I) -> Result<Snapshot, I::Error> {
+    let output0 = read_register(bus, 0x02)?;
+    let output1 = read_register(bus, 0x03)?;
+    let direction0 = read_register(bus, 0x06)?;
+    let direction1 = read_register(bus, 0x07)?;
+    let polarity0 = read_register(bus, 0x04)?;
+    let polarity1 = read_register(bus, 0x05)?;
+    let latch0 = read_register(bus, 0x44)?;
+    let latch1 = read_register(bus, 0x45)?;
+    let input0 = read_register(bus, 0x00)?;
+    let input1 = read_register(bus, 0x01)?;
+
+    Ok(Snapshot {
+        port0: Port {
+            input: input0,
+            output: output0,
+            direction: direction0,
+            polarity: polarity0,
+            latch: latch0,
+        },
+        port1: Port {
+            input: input1,
+            output: output1,
+            direction: direction1,
+            polarity: polarity1,
+            latch: latch1,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+
+    const RESET_PORT: Port = Port {
+        input: 0,
+        output: 0xff,
+        direction: 0xff,
+        polarity: 0,
+        latch: 0,
+    };
+    const IDLE: Snapshot = Snapshot {
+        port0: RESET_PORT,
+        port1: RESET_PORT,
+    };
+
+    #[test]
+    fn reset_latches_do_not_imply_active_power() {
+        assert_eq!(IDLE.observation(), Observation::InactiveCandidate);
+    }
+
+    #[test]
+    fn every_display_signal_blocks_inactive_candidate_when_asserted() {
+        for mask in [1, 2, 4, 8, 16, 32, 128] {
+            let mut s = IDLE;
+            s.port0.input = mask;
+            assert_eq!(s.observation(), Observation::PossiblyActive);
+        }
+        let mut s = IDLE;
+        s.port1.input = CLOCK_GATE;
+        assert_eq!(s.observation(), Observation::PossiblyActive);
+    }
+
+    #[test]
+    fn high_output_latch_blocks_even_if_pin_reads_low() {
+        let mut s = IDLE;
+        s.port0.direction &= !0x10;
+        assert_eq!(s.observation(), Observation::PossiblyActive);
+        s.port0.output &= !0x10;
+        assert_eq!(s.observation(), Observation::InactiveCandidate);
+        s.port1.direction &= !CLOCK_GATE;
+        assert_eq!(s.observation(), Observation::PossiblyActive);
+    }
+
+    #[test]
+    fn unreliable_input_configuration_is_not_inactive() {
+        let mut s = IDLE;
+        s.port0.direction &= !PGOOD;
+        assert_eq!(s.observation(), Observation::Unreliable);
+        s = IDLE;
+        s.port0.polarity = PGOOD;
+        assert_eq!(s.observation(), Observation::Unreliable);
+        s = IDLE;
+        s.port0.latch = PGOOD;
+        assert_eq!(s.observation(), Observation::Unreliable);
+        s = IDLE;
+        s.port1.latch = CLOCK_GATE;
+        assert_eq!(s.observation(), Observation::Unreliable);
+    }
+
+    #[test]
+    fn unrelated_board_signals_are_ignored() {
+        let s = Snapshot {
+            port0: Port {
+                input: 0x40,
+                output: 0x40,
+                direction: 0x80,
+                polarity: 0x40,
+                latch: 0x40,
+            },
+            port1: Port {
+                input: 0xfe,
+                output: 0xfe,
+                direction: 0,
+                polarity: 0xfe,
+                latch: 0xfe,
+            },
+        };
+        assert_eq!(s.observation(), Observation::InactiveCandidate);
+    }
+
+    struct Mock {
+        position: usize,
+        fail_at: Option<usize>,
+    }
+
+    impl ErrorType for Mock {
+        type Error = ErrorKind;
+    }
+
+    impl I2c for Mock {
+        fn transaction(
+            &mut self,
+            address: u8,
+            operations: &mut [Operation<'_>],
+        ) -> Result<(), Self::Error> {
+            const REGISTERS: [u8; 10] = [2, 3, 6, 7, 4, 5, 0x44, 0x45, 0, 1];
+            const VALUES: [u8; 10] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0];
+            assert_eq!(address, EXPANDER_ADDRESS);
+            let [Operation::Write(pointer), Operation::Read(value)] = operations else {
+                panic!("unexpected register data write or transaction");
+            };
+            assert_eq!(*pointer, &[REGISTERS[self.position]]);
+            assert_eq!(value.len(), 1);
+            let position = self.position;
+            self.position += 1;
+            if self.fail_at == Some(position) {
+                return Err(ErrorKind::Other);
+            }
+            value[0] = VALUES[position];
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn inspection_only_reads_and_propagates_each_bus_failure() {
+        let mut bus = Mock {
+            position: 0,
+            fail_at: None,
+        };
+        assert_eq!(inspect(&mut bus), Ok(IDLE));
+        assert_eq!(bus.position, 10);
+        for position in 0..10 {
+            let mut bus = Mock {
+                position: 0,
+                fail_at: Some(position),
+            };
+            assert_eq!(inspect(&mut bus), Err(ErrorKind::Other));
+            assert_eq!(bus.position, position + 1);
+        }
+    }
+}
