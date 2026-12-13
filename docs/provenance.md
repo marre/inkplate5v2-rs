@@ -20,6 +20,18 @@ The project aims to distribute its original code under Apache-2.0. Compatible th
 | [esp-hal](https://github.com/esp-rs/esp-hal) | Hardware dependency and documented interfaces | Audit version/license before adding |
 | [embedded-graphics](https://github.com/embedded-graphics/embedded-graphics) | Graphics interfaces | Audit version/license before adding |
 | [Soldered Inkplate Arduino library](https://github.com/SolderedElectronics/Inkplate-Arduino-library) | Hardware reference only | No code/table import authorized |
+| [Soldered Inkplate MicroPython](https://github.com/SolderedElectronics/Inkplate-micropython/tree/7496fca35f6ccce1acccb6efdf4bce5a15e42df9) | Waveform data; candidate hardware reference | MIT; waveform imported with original license notice |
 | ED052TC4, TPS65186, PCAL6416A documentation | Electrical and protocol requirements | Identify exact document revisions during implementation |
 
-No third-party driver source, waveform table or runtime dependency is included in the initial scaffold.
+## Imported waveform
+
+- Source: [board_config.c, wave_3b_inkplate5v2](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/board_config.c#L193).
+- License: [MIT](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/LICENSE); complete notice retained in LICENSES/Inkplate-micropython-MIT.txt.
+- Destination: src/waveform/inkplate5v2.rs (MIT). Values unchanged, C initializer converted to Rust. The rest of the original project remains Apache-2.0.
+- Verification: 72 of 72 values match the Arduino table after transposition. A host test guards the pinned phase-major byte sequence.
+- Provenance limitation: this official MIT distribution does not establish independent authorship of the waveform or ultimate E Ink rights. The maintainer selected this permissively distributed source; seek clarification if contrary rights information emerges.
+- No waveform encoder or powered hardware path is included yet.
+
+## I2S transport reuse audit
+
+The three I2S transport files in the EPDPi fork at 22a495983d5052c9d03289d4d4eb15dc0f379b89 have commit history attributed to Markus Eriksson, beginning with 74c029383a for the generic classic ESP32 transport. This supports but does not conclusively establish sole copyright ownership. The direct sender explicitly credits the Arduino LGPL register sequence. Retain independently owned contributions after rights confirmation; do not mechanically import vendor-derived portions. The [MIT MicroPython I2S implementation](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c) is a candidate reference for those portions. Its TX-stop behavior differs from our validated transport; preserve observed hardware requirements and revalidate any change. No I2S code imported by this change.
