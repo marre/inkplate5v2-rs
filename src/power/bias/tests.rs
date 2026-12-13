@@ -14,6 +14,7 @@ struct Bus {
     fault: u8,
     lose_on_vcom: bool,
     fail_request: bool,
+    missing_enable: u8,
     fail_oe: bool,
     lose_on_oe: bool,
     allow_oe: bool,
@@ -31,6 +32,7 @@ impl Bus {
             fault: 0,
             lose_on_vcom: false,
             fail_request: false,
+            missing_enable: 0,
             fail_oe: false,
             lose_on_oe: false,
             allow_oe: false,
@@ -81,7 +83,7 @@ impl I2c for Bus {
                     }
                     (ADDRESS, ENABLE) => {
                         if self.ramped() {
-                            RAIL_ENABLES
+                            RAIL_ENABLES & !self.missing_enable
                         } else {
                             0x20
                         }
@@ -254,4 +256,21 @@ fn live_checks_detect_lost_gate_control_or_power() {
     bus.out &= !OE;
     assert_eq!(verify_output(&mut bus), Err(Error::ControlMismatch));
     assert_eq!(bus.count, 4);
+}
+
+#[test]
+fn missing_logic_or_bias_enable_blocks_vcom_even_with_both_pg_good() {
+    for bit in [0x20, 0x08, 0x04, 0x02, 0x01] {
+        let mut bus = Bus::new();
+        bus.missing_enable = bit;
+        assert_eq!(
+            run(&mut bus),
+            Err(Error::RailsLost {
+                pg: READY_PG,
+                enable: RAIL_ENABLES & !bit,
+            })
+        );
+        assert_eq!(bus.count, 2);
+        assert_eq!(bus.out & VCOM, 0);
+    }
 }
