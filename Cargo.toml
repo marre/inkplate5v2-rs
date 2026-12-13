@@ -1,0 +1,11 @@
+[package]
+name = "inkplate5v2"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Native no_std Rust driver for Inkplate 5 Gen 2"
+repository = "https://github.com/marre/inkplate5v2-rs"
+readme = "README.md"
+publish = false
+
+[dependencies]
