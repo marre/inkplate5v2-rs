@@ -21,6 +21,8 @@ const VCOM: u8 = 0x20;
 const OE: u8 = 0x01;
 const BIASED: u8 = WAKE | SCAN_MODE | REQUEST | VCOM;
 const READY_PG: u8 = 0xfa;
+// V3P3 plus the four source/gate rails, excluding VCOM itself.
+const PRE_VCOM_ENABLES: u8 = 0x2f;
 const RAIL_ENABLES: u8 = 0x3f;
 const STARTUP_MS: u64 = 500;
 
@@ -162,6 +164,13 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
             let settled = snapshot(bus, requested)?;
             if settled.port0.input & PGOOD == 0 || read(bus, PG)? != READY_PG {
                 return Err(Error::ControlMismatch);
+            }
+            let enable = read(bus, ENABLE)?;
+            if enable & PRE_VCOM_ENABLES != PRE_VCOM_ENABLES {
+                return Err(Error::RailsLost {
+                    pg: READY_PG,
+                    enable,
+                });
             }
             faults(bus)?;
             check_deadline(start, now_ms())?;
