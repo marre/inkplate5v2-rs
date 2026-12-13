@@ -28,3 +28,7 @@ mod scanline;
 // Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]
 mod refresh_plan;
+
+// Internal board power observation, not yet connected to the constructor.
+#[allow(dead_code)]
+mod power;
