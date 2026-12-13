@@ -44,7 +44,7 @@ fn low_latches(s: &Snapshot) -> bool {
         && s.port1.output & CLOCK_GATE == 0
 }
 
-fn prepared(s: &Snapshot) -> bool {
+pub(super) fn prepared(s: &Snapshot) -> bool {
     low_latches(s)
         && s.port0.direction & (DISPLAY0 | PGOOD) == PGOOD
         && s.port1.direction & CLOCK_GATE == 0

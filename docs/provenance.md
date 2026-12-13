@@ -79,3 +79,7 @@ New Apache-2.0 composition of the independently implemented shutdown request, PM
 ## Inactive cold-start control preparation
 
 Original Apache-2.0 implementation based on PCAL6416A register semantics and the board resource map. Refuse active/unreliable observations; clear display-owned output latches on both ports, read back and re-inspect before changing directions, then verify driven-low control pins and PGOOD input. Preserve other output/direction bits, never assert WAKEUP or any other control. Failure injection covers every bus transaction including writes that may have reached the device. This is not a verified PMIC standby state; further guarded wake/standby inspection is required. No restricted source imported or hardware testing claimed.
+
+## Guarded PMIC standby inspection
+
+Original Apache-2.0 composition of the cold-start preparation contract and independently implemented PMIC sampling. With fresh verified low driven controls and gate, assert only WAKEUP, check the full output latch, allow the 5 ms wake guard and require PG=0, PGOOD low and ENABLE=0. Always attempt WAKEUP deassertion after any attempted assertion, then allow 50 ms and verify the prepared state. Preserve both the primary and cleanup outcomes. No PMIC register data writes, logic supply enablement or PWRUP assertion. Timing requirements from TI TPS65186 documentation and validated baseline behavior; no GPL source imported. Hardware validation and constructor fault-state ownership integration remain necessary.
