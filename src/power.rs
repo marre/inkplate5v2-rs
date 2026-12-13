@@ -110,6 +110,7 @@ pub(crate) fn inspect<I: I2c>(bus: &mut I) -> Result<Snapshot, I::Error> {
 /// cannot be selected by this helper.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Control {
+    PanelSignals,
     Oe,
     Gmode,
     Spv,
@@ -122,6 +123,7 @@ pub(crate) enum Control {
 impl Control {
     const fn latch(self) -> (u8, u8) {
         match self {
+            Self::PanelSignals => (0x02, 0x07),
             Self::Oe => (0x02, 0x01),
             Self::Gmode => (0x02, 0x02),
             Self::Spv => (0x02, 0x04),
@@ -141,7 +143,7 @@ pub(crate) enum LatchError<E> {
     Mismatch { expected: u8, actual: u8 },
 }
 
-/// Clear a single display-owned output latch, preserving every other bit.
+/// Clear the selected display-owned output latch(s), preserving other bits.
 ///
 /// This does not change direction or assert a signal. It requires exclusive
 /// shared-bus ownership. A successful readback proves only the latch value,
@@ -302,3 +304,5 @@ mod tests {
         }
     }
 }
+
+mod containment;
