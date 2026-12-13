@@ -24,3 +24,7 @@ mod waveform;
 // Pure scanline packing; the target transport will consume it later.
 #[allow(dead_code)]
 mod scanline;
+
+// Fixed full-refresh plan, consumed by the future display engine.
+#[allow(dead_code)]
+mod refresh_plan;
