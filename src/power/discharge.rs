@@ -39,6 +39,9 @@ pub(crate) enum Error<E> {
     UntrustedControl,
     ClockRegressed,
     Timeout,
+    RailsNotInactive(RailStatus),
+    LogicWrite(E),
+    LogicOffUnverified(RailStatus),
 }
 
 fn awake_with_controls_low(s: &Snapshot) -> bool {
@@ -108,6 +111,34 @@ pub(crate) fn wait<I: I2c, D: DelayNs>(
         }
     }
     Err(Error::Timeout)
+}
+
+/// Keep the panel logic supply present for the validated baseline's
+/// 500 ms settling interval, and recheck all digital indicators before
+/// clearing ENABLE. Never clear individual HV bits or wake the PMIC.
+/// The caller must still attempt the final sleep and gate-off steps.
+pub(crate) fn settle_and_disable_logic<I: I2c, D: DelayNs>(
+    bus: &mut I,
+    delay: &mut D,
+) -> Result<(), Error<I::Error>> {
+    let before = sample(bus)?;
+    if !before.inactive_candidate() {
+        return Err(Error::RailsNotInactive(before));
+    }
+    delay.delay_ms(500);
+    let settled = sample(bus)?;
+    if !settled.inactive_candidate() {
+        return Err(Error::RailsNotInactive(settled));
+    }
+    if settled.enable == V3P3 {
+        bus.write(ADDRESS, &[ENABLE, 0])
+            .map_err(Error::LogicWrite)?;
+    }
+    let off = sample(bus)?;
+    if off.enable != 0 || !off.inactive_candidate() {
+        return Err(Error::LogicOffUnverified(off));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -308,3 +308,5 @@ mod tests {
 mod containment;
 
 mod discharge;
+
+mod recovery;
