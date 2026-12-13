@@ -14,6 +14,7 @@ struct Bus {
     fault: u8,
     lose_on_vcom: bool,
     fail_request: bool,
+    missing_enable: u8,
 }
 
 impl Bus {
@@ -28,6 +29,7 @@ impl Bus {
             fault: 0,
             lose_on_vcom: false,
             fail_request: false,
+            missing_enable: 0,
         }
     }
 
@@ -73,7 +75,7 @@ impl I2c for Bus {
                     }
                     (ADDRESS, ENABLE) => {
                         if self.ramped() {
-                            RAIL_ENABLES
+                            RAIL_ENABLES & !self.missing_enable
                         } else {
                             0x20
                         }
@@ -177,4 +179,21 @@ fn stalled_clock_cannot_poll_forever() {
     let time = Cell::new(0);
     assert_eq!(ramp(&mut bus, &mut Delay(&time), || 0), Err(Error::Timeout));
     assert_eq!(time.get(), STARTUP_MS);
+}
+
+#[test]
+fn missing_logic_or_bias_enable_blocks_vcom_even_with_both_pg_good() {
+    for bit in [0x20, 0x08, 0x04, 0x02, 0x01] {
+        let mut bus = Bus::new();
+        bus.missing_enable = bit;
+        assert_eq!(
+            run(&mut bus),
+            Err(Error::RailsLost {
+                pg: READY_PG,
+                enable: RAIL_ENABLES & !bit,
+            })
+        );
+        assert_eq!(bus.count, 2);
+        assert_eq!(bus.out & VCOM, 0);
+    }
 }
