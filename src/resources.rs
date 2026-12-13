@@ -15,10 +15,8 @@ use esp_hal::{
     },
 };
 
-use crate::WIDTH;
-
 /// One row of two-bit drive codes and the 16 trailing source clocks.
-pub const DMA_ROW_BYTES: usize = WIDTH / 4 + 16;
+pub const DMA_ROW_BYTES: usize = crate::scanline::DMA_ROW_BYTES;
 
 /// Exclusive tokens for the display and shared board I2C bus.
 ///

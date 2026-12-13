@@ -20,3 +20,7 @@ pub use framebuffer::{BufferError, FRAME_BYTES, Frame, Framebuffer, HEIGHT, ROW_
 // Internal pure encoder; hardware integration will consume it in a later PR.
 #[allow(dead_code)]
 mod waveform;
+
+// Pure scanline packing; the target transport will consume it later.
+#[allow(dead_code)]
+mod scanline;
