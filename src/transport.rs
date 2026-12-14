@@ -249,3 +249,6 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
         self.active()?.send_staged().map_err(ScanError::Transfer)
     }
 }
+
+#[cfg(feature = "demo")]
+pub(crate) mod probe;

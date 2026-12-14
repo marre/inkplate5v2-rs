@@ -20,6 +20,7 @@ struct Scan<'a> {
     starts: usize,
     stops: usize,
     fail_row: Option<usize>,
+    bad_count_row: Option<usize>,
 }
 
 impl ScanControl for Scan<'_> {
@@ -61,6 +62,27 @@ impl FrameScan for Scan<'_> {
         } else {
             Ok(())
         }
+    }
+}
+
+impl diagnostic::DiagnosticScan for Scan<'_> {
+    type Probe = ();
+
+    fn attach_probe(&mut self, _: &mut ()) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn measured_row(
+        &mut self,
+        _: &mut (),
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+    ) -> Result<diagnostic::PadCounts, Self::Error> {
+        self.send_row(row)?;
+        let mut counts = diagnostic::EXPECTED;
+        if self.bad_count_row == Some(self.rows) {
+            counts.sph_low -= 1;
+        }
+        Ok(counts)
     }
 }
 
@@ -179,6 +201,7 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             starts: 0,
             stops: 0,
             fail_row: None,
+            bad_count_row: None,
         },
     )
 }
@@ -395,7 +418,9 @@ fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
     let mut delay = Delay(&time);
     assert!(c.initialize(&mut delay, || time.get()).is_ok());
     c.bus.forbid_bias = true;
-    assert!(c.logic_check(&mut delay, || time.get()).is_ok());
+    let report = c.logic_check(&mut (), &mut delay, || time.get()).unwrap();
+    assert_eq!(report.rows, 32);
+    assert_eq!(report.counts, diagnostic::EXPECTED);
     assert_eq!(c.scan.rows, 32);
     assert_eq!(c.scan.starts, 1);
     assert_eq!(c.scan.stops, 1);
@@ -413,7 +438,7 @@ fn logic_demo_failure_retains_cleanup_and_never_rearms() {
     assert!(c.initialize(&mut delay, || time.get()).is_ok());
     c.bus.forbid_bias = true;
     c.scan.fail_row = Some(3);
-    match c.logic_check(&mut delay, || time.get()) {
+    match c.logic_check(&mut (), &mut delay, || time.get()) {
         Err(diagnostic::Error::Row {
             index: 2, cleanup, ..
         }) => assert!(cleanup.verified()),
@@ -422,6 +447,30 @@ fn logic_demo_failure_retains_cleanup_and_never_rearms() {
     assert_eq!(c.scan.rows, 3);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Faulted);
-    assert!(c.logic_check(&mut delay, || time.get()).is_err());
+    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
     assert_eq!(c.scan.rows, 3);
+}
+
+#[test]
+fn wrong_pad_count_stops_diagnostic_and_preserves_evidence() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.scan.bad_count_row = Some(5);
+    match c.logic_check(&mut (), &mut delay, || time.get()) {
+        Err(diagnostic::Error::Counts {
+            index: 4,
+            actual,
+            cleanup,
+        }) => {
+            assert_eq!(actual.sph_low, 319);
+            assert!(cleanup.verified());
+        }
+        _ => panic!("expected pad count mismatch"),
+    }
+    assert_eq!(c.scan.rows, 5);
+    assert_eq!(c.state(), State::Faulted);
 }

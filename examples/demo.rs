@@ -15,7 +15,7 @@ use esp_hal::{
     uart::{Config, Uart},
 };
 use inkplate5v2::{
-    BoardResources, BoardState, DMA_ROW_BYTES, FRAME_BYTES, Framebuffer, Inkplate5V2,
+    BoardResources, BoardState, DMA_ROW_BYTES, FRAME_BYTES, Framebuffer, Inkplate5V2, PadCounters,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -71,6 +71,7 @@ fn main() -> ! {
         d6: p.GPIO26,
         d7: p.GPIO27,
     };
+    let mut counters = PadCounters::new(p.PCNT0_UNIT0, p.PCNT0_UNIT1, p.PCNT0_UNIT2);
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -118,7 +119,7 @@ fn main() -> ! {
                         }
                         b"ARM LOGIC CHECK" if board.state() == BoardState::Idle => {
                             let start = Instant::now();
-                            let result = board.display().logic_check();
+                            let result = board.display().logic_check(&mut counters);
                             logic_passed = result.is_ok();
                             let _ = writeln!(
                                 serial,
@@ -129,7 +130,7 @@ fn main() -> ! {
                             if logic_passed {
                                 let _ = writeln!(
                                     serial,
-                                    "32 rows; bias never requested; digital shutdown verified"
+                                    "32 rows; counts match; bias never requested; digital shutdown verified"
                                 );
                                 let _ = writeln!(
                                     serial,
