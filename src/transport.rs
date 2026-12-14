@@ -159,6 +159,9 @@ mod pins;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScanError {
+    Configuration(registers::ConfigError),
+    Capacity(DmaCapacityError),
+    NotPrepared,
     Route(pins::RouteError),
     Stage(registers::TransferError),
     Transfer(registers::FailedTransfer),
@@ -184,5 +187,63 @@ impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
     fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
         self.stage(row).map_err(ScanError::Stage)?;
         self.send_staged().map_err(ScanError::Transfer)
+    }
+}
+
+pub(crate) struct ScanSlot<'d> {
+    pending: Option<PendingScan<'d>>,
+    active: Option<DetachedScan<'d>>,
+}
+
+impl<'d> ScanSlot<'d> {
+    pub(crate) fn new(pending: PendingScan<'d>) -> Self {
+        Self {
+            pending: Some(pending),
+            active: None,
+        }
+    }
+
+    fn active(&mut self) -> Result<&mut DetachedScan<'d>, ScanError> {
+        self.active.as_mut().ok_or(ScanError::NotPrepared)
+    }
+}
+
+impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
+    type Error = ScanError;
+
+    fn prepare(&mut self) -> Result<(), Self::Error> {
+        let pending = self.pending.take().ok_or(ScanError::NotPrepared)?;
+        match pending.initialize_detached() {
+            Ok(scan) => self.active = Some(scan),
+            Err((pending, error)) => {
+                self.pending = Some(pending);
+                return Err(ScanError::Capacity(error));
+            }
+        }
+        self.active()?
+            .configure_scan_profile()
+            .map_err(ScanError::Configuration)
+    }
+
+    fn establish_idle(&mut self) -> Result<(), Self::Error> {
+        self.active()?.route_powered_idle().map_err(ScanError::Route)
+    }
+
+    fn quiesce(&mut self) -> Result<(), Self::Error> {
+        match self.active.as_mut() {
+            Some(scan) => scan.quiesce().map_err(ScanError::Route),
+            None => Ok(()), // Pending tokens have never configured the pads.
+        }
+    }
+}
+
+impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
+    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
+        self.active()?.direct_step(step).map_err(ScanError::Route)
+    }
+
+    fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
+        self.active()?.stage(row).map_err(ScanError::Stage)?;
+        self.active()?.send_staged().map_err(ScanError::Transfer)
     }
 }

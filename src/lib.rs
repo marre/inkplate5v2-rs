@@ -4,13 +4,19 @@
 
 //! Inkplate 5 Gen 2 board support package.
 //!
-//! The portable image types are available on the host. Board initialization and
-//! display refresh are not implemented yet.
+//! The portable image types are available on the host. The target-only board API provides checked
+//! initialization and blocking full refresh.
 
 pub mod framebuffer;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod resources;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+mod board;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use board::{BoardInitError, BoardState, Display, Inkplate5V2, RecoveryOutcome, RefreshFailure};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
