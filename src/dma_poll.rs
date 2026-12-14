@@ -7,6 +7,32 @@ pub(crate) enum PollError {
     Descriptor,
     Timeout,
     ClockRegressed,
+    DmaUnconfirmed,
+}
+
+/// A TX idle indication alone says nothing about DMA ownership.
+pub(crate) fn stopped(dma_pending: bool, tx_started: bool, tx_idle: bool) -> Result<bool, PollError> {
+    if tx_started || !tx_idle {
+        Ok(false)
+    } else if dma_pending {
+        Err(PollError::DmaUnconfirmed)
+    } else {
+        Ok(true)
+    }
+}
+
+/// A finite TX descriptor list must finish without descriptor errors,
+/// and the transmitter must independently drain.
+pub(crate) fn completed(
+    total_eof: bool,
+    tx_idle: bool,
+    descriptor_error: bool,
+) -> Result<bool, PollError> {
+    if descriptor_error {
+        Err(PollError::Descriptor)
+    } else {
+        Ok(total_eof && tx_idle)
+    }
 }
 
 // Check the clock periodically, not between every FIFO status read. The
@@ -43,6 +69,33 @@ pub(crate) fn wait(
 mod tests {
     use super::*;
     use core::cell::Cell;
+
+    #[test]
+    fn idle_without_a_started_dma_is_valid_but_not_after_an_uncertain_transfer() {
+        for started in [false, true] {
+            for idle in [false, true] {
+                assert_eq!(stopped(false, started, idle), Ok(!started && idle));
+                assert_eq!(
+                    stopped(true, started, idle),
+                    if !started && idle {
+                        Err(PollError::DmaUnconfirmed)
+                    } else {
+                        Ok(false)
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn completion_requires_both_eof_and_idle_and_rejects_descriptor_error() {
+        for eof in [false, true] {
+            for idle in [false, true] {
+                assert_eq!(completed(eof, idle, false), Ok(eof && idle));
+                assert_eq!(completed(eof, idle, true), Err(PollError::Descriptor));
+            }
+        }
+    }
 
     #[test]
     fn completion_and_descriptor_error_are_distinct() {
