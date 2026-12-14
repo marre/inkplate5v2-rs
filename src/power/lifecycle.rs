@@ -236,8 +236,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
                 if s.observation() != Observation::Unreliable
                     && s.port0.direction & (super::DISPLAY0 | super::PGOOD) == super::PGOOD =>
             {
-                deassert_latch(&mut self.bus, Control::QuiesceSignals)
-                    .map_err(SuppressError::Latch)
+                deassert_latch(&mut self.bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
             }
             Ok(_) => Err(SuppressError::Untrusted),
             Err(error) => Err(SuppressError::Inspect(error)),

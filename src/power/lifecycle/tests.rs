@@ -161,10 +161,14 @@ fn normal_cycle_is_repeatable_and_checks_each_frame() {
         assert!(c.start(&mut delay, || time.get()).is_ok());
         assert_eq!(c.state(), State::On);
         assert!(
-            c.frame(&mut delay, || time.get(), |scan| {
-                scan.event.set(Some(Event::Scan));
-                Ok(())
-            })
+            c.frame(
+                &mut delay,
+                || time.get(),
+                |scan| {
+                    scan.event.set(Some(Event::Scan));
+                    Ok(())
+                }
+            )
             .is_ok()
         );
         assert!(c.finish(&mut delay, || time.get()).is_ok());
@@ -185,7 +189,11 @@ fn invalid_transition_never_touches_hardware() {
         Err(OperationError::InvalidState(State::Uninitialized))
     ));
     assert!(matches!(
-        c.frame(&mut Delay(&time), || time.get(), |_| panic!("unexpected scan")),
+        c.frame(
+            &mut Delay(&time),
+            || time.get(),
+            |_| panic!("unexpected scan")
+        ),
         Err(OperationError::InvalidState(State::Uninitialized))
     ));
     assert_eq!(c.bus.writes, 0);
