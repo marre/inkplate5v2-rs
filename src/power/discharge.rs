@@ -196,7 +196,11 @@ mod tests {
                 (0x20, 6) => PGOOD,
                 (0x20, 1 | 3 | 4 | 5 | 7 | 0x44 | 0x45) => 0,
                 (0x20, 0x46) => {
-                    if self.pull_enabled { PGOOD } else { 0 }
+                    if self.pull_enabled {
+                        PGOOD
+                    } else {
+                        0
+                    }
                 }
                 (0x20, 0x48) => PGOOD,
                 (ADDRESS, register) => {
