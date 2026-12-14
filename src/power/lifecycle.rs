@@ -313,5 +313,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
     }
 }
 
+pub(crate) mod refresh;
+
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use super::refresh::{DeadlineReason, RefreshError};
 use super::*;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
@@ -15,12 +16,17 @@ struct Scan<'a> {
     event: &'a Cell<Option<Event>>,
     fail_idle: bool,
     fail_stop: bool,
+    rows: usize,
+    starts: usize,
+    stops: usize,
+    fail_row: Option<usize>,
 }
 
 impl ScanControl for Scan<'_> {
     type Error = ErrorKind;
 
     fn establish_idle(&mut self) -> Result<(), Self::Error> {
+        self.starts += 1;
         self.event.set(Some(Event::Idle));
         if self.fail_idle {
             Err(ErrorKind::Other)
@@ -30,8 +36,27 @@ impl ScanControl for Scan<'_> {
     }
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {
+        self.stops += 1;
         self.event.set(Some(Event::Stop));
         if self.fail_stop {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl FrameScan for Scan<'_> {
+    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
+        assert!(!matches!(step, crate::timing::Step::Spv(_)));
+        Ok(())
+    }
+
+    fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error> {
+        assert_eq!(&row[320..], &[0; 16]);
+        self.rows += 1;
+        self.event.set(Some(Event::Scan));
+        if self.fail_row == Some(self.rows) {
             Err(ErrorKind::Other)
         } else {
             Ok(())
@@ -145,6 +170,10 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             event,
             fail_idle: false,
             fail_stop: false,
+            rows: 0,
+            starts: 0,
+            stops: 0,
+            fail_row: None,
         },
     )
 }
@@ -271,4 +300,84 @@ fn scan_failure_and_failed_stop_are_both_retained() {
     assert_eq!(c.state(), State::Faulted);
     assert_eq!(c.bus.out, 0xc0);
     assert_eq!(c.bus.gate, 0xfe);
+}
+
+#[test]
+fn full_refresh_is_one_power_cycle_and_all_frames() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    let bytes = [0xff; crate::FRAME_BYTES];
+    let frame = crate::Frame::from_bytes(&bytes).unwrap();
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    assert!(c.refresh(frame, &mut delay, || time.get()).is_ok());
+    assert_eq!(c.scan.rows, 58 * 720);
+    assert_eq!(c.scan.starts, 1);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Idle);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+}
+
+#[test]
+fn refresh_failure_reports_frame_and_preserves_cleanup() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    let bytes = [0xff; crate::FRAME_BYTES];
+    let frame = crate::Frame::from_bytes(&bytes).unwrap();
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.scan.fail_row = Some(721);
+    match c.refresh(frame, &mut delay, || time.get()) {
+        Err(RefreshError::Frame {
+            index: 1,
+            step: crate::refresh_plan::FrameStep::Uniform(0x55),
+            primary: OperationError::Frame { cleanup, .. },
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected second frame failure"),
+    }
+    assert_eq!(c.scan.rows, 721);
+    assert_eq!(c.scan.starts, 1);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(matches!(
+        c.refresh(frame, &mut delay, || time.get()),
+        Err(RefreshError::Start(OperationError::InvalidState(
+            State::Faulted
+        )))
+    ));
+    assert_eq!(c.scan.rows, 721);
+    assert_eq!(c.scan.starts, 1);
+}
+
+#[test]
+fn refresh_deadline_contains_before_the_next_frame() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let queries = Cell::new(0u64);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    let bytes = [0xff; crate::FRAME_BYTES];
+    let frame = crate::Frame::from_bytes(&bytes).unwrap();
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    let result = c.refresh(frame, &mut delay, || {
+        queries.set(queries.get() + 1);
+        time.get() + queries.get() / 2
+    });
+    match result {
+        Err(RefreshError::Deadline {
+            completed,
+            reason: DeadlineReason::Timeout,
+            cleanup,
+        }) => {
+            assert!(completed > 0 && completed < 58);
+            assert_eq!(c.scan.rows, completed * 720);
+            assert!(cleanup.verified());
+        }
+        _ => panic!("expected refresh deadline"),
+    }
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
 }
