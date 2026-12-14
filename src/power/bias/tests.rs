@@ -7,7 +7,7 @@ use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 struct Bus {
     out: u8,
     gate: u8,
-    writes: [u8; 3],
+    writes: [u8; 4],
     count: usize,
     pg_ready: bool,
     pin_ready: bool,
@@ -15,6 +15,9 @@ struct Bus {
     lose_on_vcom: bool,
     fail_request: bool,
     missing_enable: u8,
+    fail_oe: bool,
+    lose_on_oe: bool,
+    allow_oe: bool,
 }
 
 impl Bus {
@@ -22,7 +25,7 @@ impl Bus {
         Self {
             out: 0xc8,
             gate: 0xff,
-            writes: [0; 3],
+            writes: [0; 4],
             count: 0,
             pg_ready: true,
             pin_ready: true,
@@ -30,11 +33,16 @@ impl Bus {
             lose_on_vcom: false,
             fail_request: false,
             missing_enable: 0,
+            fail_oe: false,
+            lose_on_oe: false,
+            allow_oe: false,
         }
     }
 
     fn ramped(&self) -> bool {
-        self.out & REQUEST != 0 && !(self.lose_on_vcom && self.out & VCOM != 0)
+        self.out & REQUEST != 0
+            && !(self.lose_on_vcom && self.out & VCOM != 0)
+            && !(self.lose_on_oe && self.out & OE != 0)
     }
 }
 
@@ -90,11 +98,15 @@ impl I2c for Bus {
                 assert_eq!(data.len(), 2);
                 assert_eq!(data[0], 2);
                 assert_eq!(data[1] & !DISPLAY0, 0xc0);
-                assert_eq!(data[1] & 1, 0, "OE must remain disabled");
+                if !self.allow_oe {
+                    assert_eq!(data[1] & OE, 0, "OE must remain disabled");
+                }
                 self.writes[self.count] = data[1];
                 self.count += 1;
                 self.out = data[1];
-                if self.fail_request && self.out & REQUEST != 0 {
+                if (self.fail_request && self.out & REQUEST != 0)
+                    || (self.fail_oe && self.out & OE != 0)
+                {
                     return Err(ErrorKind::Other);
                 }
             }
@@ -122,7 +134,7 @@ fn run(bus: &mut Bus) -> Result<(), Error<ErrorKind>> {
 fn bias_ramp_leaves_oe_low() {
     let mut bus = Bus::new();
     assert_eq!(run(&mut bus), Ok(()));
-    assert_eq!(bus.writes, [0xce, 0xde, 0xfe]);
+    assert_eq!(bus.writes, [0xce, 0xde, 0xfe, 0]);
     assert_eq!(verify_bias(&mut bus), Ok(()));
 }
 
@@ -179,6 +191,71 @@ fn stalled_clock_cannot_poll_forever() {
     let time = Cell::new(0);
     assert_eq!(ramp(&mut bus, &mut Delay(&time), || 0), Err(Error::Timeout));
     assert_eq!(time.get(), STARTUP_MS);
+}
+
+#[test]
+fn output_activation_requires_verified_bias() {
+    let mut bus = Bus::new();
+    bus.allow_oe = true;
+    assert_eq!(enable_output(&mut bus), Err(Error::ControlMismatch));
+    assert_eq!(bus.count, 0);
+    assert_eq!(run(&mut bus), Ok(()));
+    assert_eq!(enable_output(&mut bus), Ok(()));
+    assert_eq!(bus.writes, [0xce, 0xde, 0xfe, 0xff]);
+    assert_eq!(verify_output(&mut bus), Ok(()));
+}
+
+#[test]
+fn loss_of_good_before_oe_prevents_write() {
+    let mut bus = Bus::new();
+    assert_eq!(run(&mut bus), Ok(()));
+    bus.pg_ready = false;
+    assert!(matches!(
+        enable_output(&mut bus),
+        Err(Error::RailsLost { .. })
+    ));
+    assert_eq!(bus.count, 3);
+    assert_eq!(bus.out & OE, 0);
+}
+
+#[test]
+fn uncertain_output_write_and_post_write_rail_loss_fail_closed() {
+    for uncertain in [false, true] {
+        let mut bus = Bus::new();
+        assert_eq!(run(&mut bus), Ok(()));
+        bus.allow_oe = true;
+        bus.fail_oe = uncertain;
+        bus.lose_on_oe = !uncertain;
+        assert!(enable_output(&mut bus).is_err());
+        assert_ne!(bus.out & OE, 0);
+        assert_eq!(bus.count, 4);
+    }
+}
+
+#[test]
+fn live_checks_detect_lost_gate_control_or_power() {
+    let mut bus = Bus::new();
+    assert_eq!(run(&mut bus), Ok(()));
+    bus.allow_oe = true;
+    assert_eq!(enable_output(&mut bus), Ok(()));
+    bus.gate = 0xfe;
+    assert_eq!(verify_output(&mut bus), Err(Error::ControlMismatch));
+    bus.gate = 0xff;
+    bus.pin_ready = false;
+    assert!(matches!(
+        verify_output(&mut bus),
+        Err(Error::RailsLost { .. })
+    ));
+    bus.pin_ready = true;
+    bus.fault = 0x04;
+    assert_eq!(
+        verify_output(&mut bus),
+        Err(Error::Fault { int1: 4, int2: 0 })
+    );
+    bus.fault = 0;
+    bus.out &= !OE;
+    assert_eq!(verify_output(&mut bus), Err(Error::ControlMismatch));
+    assert_eq!(bus.count, 4);
 }
 
 #[test]
