@@ -3,7 +3,7 @@
 //! Local I2S1 register access. Never writes the shared clock tree.
 //! GPIO routing is handled separately by the owning scan transport.
 
-use super::{DetachedScan, TransferState};
+use super::{DetachedScan, Pins, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
 use crate::scan_profile::{PROFILE, Register, clock_matches};
 use core::sync::atomic::{Ordering, fence};
@@ -128,6 +128,32 @@ fn request_link_stop() {
         w.outlink_stop().set_bit();
         w.outlink_start().clear_bit()
     });
+}
+
+/// Keep the TX_START-to-SPH edge path in instruction RAM to avoid flash
+/// instruction-cache stalls in the short trailing-clock window. The caller
+/// still requires normal cache access for the rest of the transfer.
+#[esp_hal::ram]
+fn start_and_release(pins: &mut Pins<'_>) -> Result<(), PollError> {
+    let regs = I2S1::regs();
+    let start = now_us();
+    pins.begin_row();
+    regs.conf().modify(|_, w| w.tx_start().set_bit());
+
+    wait_edge(
+        start,
+        ROW_TIMEOUT_US,
+        now_us,
+        || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                Err(PollError::Descriptor)
+            } else {
+                Ok(raw.out_total_eof().bit_is_set())
+            }
+        },
+        || pins.release_source_start(),
+    )
 }
 
 /// Read-only failure evidence; status can change after the deadline.
@@ -262,28 +288,9 @@ impl DetachedScan<'_> {
         })
         .map_err(TransferError::Poll)?;
         esp_hal::delay::Delay::new().delay_micros(1);
-        self.pins.begin_row();
-        let start = now_us();
-        regs.conf().modify(|_, w| w.tx_start().set_bit());
-
         // EOF is a descriptor event, not an idle-transmitter indication.
-        // Release SPH at observation, before reading the deadline clock.
-        // The 16 trailing clocks leave very little time for software.
-        wait_edge(
-            start,
-            ROW_TIMEOUT_US,
-            now_us,
-            || {
-                let raw = regs.int_raw().read();
-                if raw.out_dscr_err().bit_is_set() {
-                    Err(PollError::Descriptor)
-                } else {
-                    Ok(raw.out_total_eof().bit_is_set())
-                }
-            },
-            || self.pins.release_source_start(),
-        )
-        .map_err(TransferError::Poll)?;
+        // The short trailing-clock window requires a prompt SPH release.
+        start_and_release(&mut self.pins).map_err(TransferError::Poll)?;
         // TX_IDLE may initially be high after TX_START. Preserve the
         // HAL-derived guard before testing idle, not before the SPH edge.
         esp_hal::delay::Delay::new().delay_micros(1);
