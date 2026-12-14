@@ -257,7 +257,15 @@ fn main() -> ! {
                             );
                             if let Ok(profile) = result {
                                 let _ = writeln!(serial, "Digital shutdown verified");
-                                let _ = writeln!(serial, "Profile (us): total={} power_up={} scan={} shutdown={} valid={}", profile.total_us, profile.power_up_us, profile.scan_us, profile.shutdown_us, profile.valid);
+                                let _ = writeln!(
+                                    serial,
+                                    "Profile (us): total={} power_up={} scan={} shutdown={} valid={}",
+                                    profile.total_us,
+                                    profile.power_up_us,
+                                    profile.scan_us,
+                                    profile.shutdown_us,
+                                    profile.valid
+                                );
                                 let _ = writeln!(serial, "Uniform: {:?}", profile.uniform);
                                 let _ = writeln!(serial, "Image: {:?}", profile.image);
                             } else {
