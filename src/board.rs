@@ -154,7 +154,7 @@ pub struct Display<'a, 'd> {
     board: &'a mut Inkplate5V2<'d>,
 }
 
-impl Display<'_, '_> {
+impl<'d> Display<'_, 'd> {
     /// Blocking full refresh; returns success only after checked shutdown.
     /// Calling this method explicitly authorizes panel power-up. Applications
     /// must first validate the board and supply an appropriate watchdog policy.
@@ -170,13 +170,16 @@ impl Display<'_, '_> {
     /// Demo-only fixed logic test. Does not request bias or enable OE.
     /// Success is digital evidence, not physical pad-timing verification.
     #[cfg(feature = "demo")]
-    pub fn logic_check(&mut self) -> Result<(), LogicCheckFailure> {
+    pub fn logic_check(
+        &mut self,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::LogicCheckReport, LogicCheckFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
-        controller
-            .logic_check(&mut Delay::new(), now_ms)
-            .map_err(|error| LogicCheckFailure(Some(error)))
+        let result = controller.logic_check(counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| LogicCheckFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.
