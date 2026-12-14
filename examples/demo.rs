@@ -78,7 +78,13 @@ fn main() -> ! {
         );
     }
     watchdog.feed();
-    let mut counters = PadCounters::new(p.PCNT0_UNIT0, p.PCNT0_UNIT1, p.PCNT0_UNIT2);
+    let mut counters = PadCounters::new(
+        p.PCNT0_UNIT0,
+        p.PCNT0_UNIT1,
+        p.PCNT0_UNIT2,
+        p.PCNT0_UNIT3,
+        p.PCNT0_UNIT4,
+    );
     let psram = Psram::new(p.PSRAM, Default::default());
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
@@ -103,7 +109,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM LOGIC CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -138,6 +144,45 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        b"ARM TIMING CHECK" if board.state() == BoardState::Idle => {
+                            watchdog.feed();
+                            logic_passed = false;
+                            let start = Instant::now();
+                            let result = board.display().timing_check(&mut counters);
+                            match result {
+                                Ok(report) => {
+                                    for sample in report.samples {
+                                        let _ = writeln!(
+                                            serial,
+                                            "guard={} pattern={:02x} CL={} SPH-low={} LE={} D0-high={} D1-high={}",
+                                            sample.guard_periods,
+                                            sample.pattern,
+                                            sample.counts.cl,
+                                            sample.counts.sph_low,
+                                            sample.counts.le,
+                                            sample.d0_high,
+                                            sample.d1_high
+                                        );
+                                    }
+                                    let _ = writeln!(
+                                        serial,
+                                        "Timing characterization complete; digital shutdown verified; no refresh authorized"
+                                    );
+                                }
+                                Err(error) => {
+                                    let _ = writeln!(serial, "Timing check failed: {error:?}");
+                                }
+                            }
+                            let _ = writeln!(
+                                serial,
+                                "Timing check: {} us; state={:?}",
+                                start.elapsed().as_micros(),
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
                         }
                         b"ARM LOGIC CHECK" if board.state() == BoardState::Idle => {
                             watchdog.feed();
