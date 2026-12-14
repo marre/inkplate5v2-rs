@@ -12,7 +12,7 @@ pub mod framebuffer;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::LogicCheckFailure;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts};
+pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use transport::probe::PadCounters;
 
