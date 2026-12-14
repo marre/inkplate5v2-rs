@@ -696,10 +696,15 @@ fn refresh_profile_groups_frames_and_preserves_normal_scan() {
     let bytes = [0xff; crate::FRAME_BYTES];
     let frame = crate::Frame::from_bytes(&bytes).unwrap();
     c.initialize(&mut delay, || time.get()).unwrap();
-    c.refresh_observed(frame, &mut delay, || time.get(), |event| {
-        ticks.set(ticks.get() + 10);
-        profile.record(event, ticks.get());
-    })
+    c.refresh_observed(
+        frame,
+        &mut delay,
+        || time.get(),
+        |event| {
+            ticks.set(ticks.get() + 10);
+            profile.record(event, ticks.get());
+        },
+    )
     .unwrap();
     let p = profile.finish();
     assert!(p.valid);
