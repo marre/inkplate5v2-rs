@@ -237,7 +237,28 @@ impl DetachedScan<'_> {
         &mut self,
         guard_periods: u32,
     ) -> Result<(), FailedTransfer> {
-        if self.state != TransferState::Staged || !self.routed || guard_periods > 12 {
+        self.send_row_with_guard(guard_periods, false)
+    }
+
+    /// Repeat only the last successfully completed immutable row. No
+    /// buffer fill or burst-layout reconfiguration is needed. The HAL
+    /// still prepares descriptors and the peripheral completes a fresh
+    /// finite transfer, including all normal stop/reset/idle checks.
+    pub(super) fn send_repeated(&mut self) -> Result<(), FailedTransfer> {
+        self.send_row_with_guard(1, true)
+    }
+
+    fn send_row_with_guard(
+        &mut self,
+        guard_periods: u32,
+        repeat: bool,
+    ) -> Result<(), FailedTransfer> {
+        let required = if repeat {
+            TransferState::Completed
+        } else {
+            TransferState::Staged
+        };
+        if self.state != required || self.dma_pending || !self.routed || guard_periods > 12 {
             self.state = TransferState::Faulted;
             return Err(FailedTransfer {
                 primary: TransferError::InvalidState,
@@ -245,10 +266,10 @@ impl DetachedScan<'_> {
             });
         }
         self.state = TransferState::Faulted;
-        match self.transfer(guard_periods) {
+        match self.transfer(guard_periods, repeat) {
             Ok(()) => {
                 self.pins.latch_row();
-                self.state = TransferState::Ready;
+                self.state = TransferState::Completed;
                 Ok(())
             }
             Err(primary) => Err(FailedTransfer {
@@ -258,14 +279,16 @@ impl DetachedScan<'_> {
         }
     }
 
-    fn transfer(&mut self, guard_periods: u32) -> Result<(), TransferError> {
+    fn transfer(&mut self, guard_periods: u32, repeat: bool) -> Result<(), TransferError> {
         self.stop().map_err(TransferError::Stop)?;
         reset_stopped();
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
-        self.buffer
-            .set_burst_config(BurstConfig::Enabled)
-            .map_err(|_| TransferError::BurstConfiguration)?;
+        if !repeat {
+            self.buffer
+                .set_burst_config(BurstConfig::Enabled)
+                .map_err(|_| TransferError::BurstConfiguration)?;
+        }
         let descriptor = self.buffer.prepare().start as usize;
         // The link register stores the low 20 bits of a DRAM descriptor
         // address. Refuse truncation of an unexpected address.

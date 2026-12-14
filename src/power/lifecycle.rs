@@ -34,10 +34,11 @@ pub(crate) trait ScanControl {
     fn quiesce(&mut self) -> Result<(), Self::Error>;
 }
 
-/// Only these two scan operations are exposed at the frame boundary.
+/// Only these scan operations are exposed at the frame boundary.
 pub(crate) trait FrameScan: ScanControl {
     fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error>;
     fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error>;
+    fn repeat_row(&mut self) -> Result<(), Self::Error>;
 }
 
 #[derive(Debug)]
@@ -264,6 +265,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             }
             Event::Timing(step) => self.scan.direct_step(step).map_err(FrameIoError::Transport),
             Event::Row(row) => self.scan.send_row(row).map_err(FrameIoError::Transport),
+            Event::RepeatRow => self.scan.repeat_row().map_err(FrameIoError::Transport),
         });
         if let Err(primary) = result {
             return Err(OperationError::Frame {

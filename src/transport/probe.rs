@@ -149,13 +149,18 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
         guard_periods: u32,
+        repeat: bool,
     ) -> Result<TimingSample, Self::Error> {
         let scan = self.active()?;
         probe.begin_row();
-        let result = scan.stage(row).map_err(ScanError::Stage).and_then(|()| {
-            scan.send_staged_with_guard(guard_periods)
-                .map_err(ScanError::Transfer)
-        });
+        let result = if repeat {
+            scan.send_repeated().map_err(ScanError::Transfer)
+        } else {
+            scan.stage(row).map_err(ScanError::Stage).and_then(|()| {
+                scan.send_staged_with_guard(guard_periods)
+                    .map_err(ScanError::Transfer)
+            })
+        };
         // Pause even on error, retaining the original transport failure.
         let sample = probe.end_row(row[0], guard_periods);
         result.map(|()| sample)

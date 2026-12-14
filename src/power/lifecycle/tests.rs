@@ -17,6 +17,8 @@ struct Scan<'a> {
     fail_idle: bool,
     fail_stop: bool,
     rows: usize,
+    repeats: usize,
+    last_row: Option<[u8; crate::scanline::DMA_ROW_BYTES]>,
     starts: usize,
     stops: usize,
     fail_row: Option<usize>,
@@ -27,6 +29,7 @@ impl ScanControl for Scan<'_> {
     type Error = ErrorKind;
 
     fn establish_idle(&mut self) -> Result<(), Self::Error> {
+        self.last_row = None;
         self.starts += 1;
         self.event.set(Some(Event::Idle));
         if self.fail_idle {
@@ -37,6 +40,7 @@ impl ScanControl for Scan<'_> {
     }
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {
+        self.last_row = None;
         self.stops += 1;
         self.event.set(Some(Event::Stop));
         if self.fail_stop {
@@ -55,6 +59,7 @@ impl FrameScan for Scan<'_> {
 
     fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error> {
         assert_eq!(&row[320..], &[0; 16]);
+        self.last_row = Some(*row);
         self.rows += 1;
         self.event.set(Some(Event::Scan));
         if self.fail_row == Some(self.rows) {
@@ -62,6 +67,11 @@ impl FrameScan for Scan<'_> {
         } else {
             Ok(())
         }
+    }
+    fn repeat_row(&mut self) -> Result<(), Self::Error> {
+        let row = self.last_row.expect("repeat requires an earlier row");
+        self.repeats += 1;
+        self.send_row(&row)
     }
 }
 
@@ -77,8 +87,14 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
         _: &mut (),
         row: &[u8; crate::scanline::DMA_ROW_BYTES],
         guard_periods: u32,
+        repeat: bool,
     ) -> Result<diagnostic::TimingSample, Self::Error> {
-        self.send_row(row)?;
+        if repeat {
+            assert_eq!(self.last_row.as_ref(), Some(row));
+            self.repeat_row()?;
+        } else {
+            self.send_row(row)?;
+        }
         let mut counts = diagnostic::EXPECTED;
         if self.bad_count_row == Some(self.rows) {
             counts.sph_low -= 1;
@@ -240,6 +256,8 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             fail_idle: false,
             fail_stop: false,
             rows: 0,
+            repeats: 0,
+            last_row: None,
             starts: 0,
             stops: 0,
             fail_row: None,
@@ -383,6 +401,7 @@ fn full_refresh_is_one_power_cycle_and_all_frames() {
     assert!(c.initialize(&mut delay, || time.get()).is_ok());
     assert!(c.refresh(frame, &mut delay, || time.get()).is_ok());
     assert_eq!(c.scan.rows, 58 * 720);
+    assert_eq!(c.scan.repeats, 49 * 719);
     assert_eq!(c.scan.starts, 1);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Idle);
@@ -464,6 +483,7 @@ fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
     assert_eq!(report.rows, 32);
     assert_eq!(report.counts, diagnostic::EXPECTED);
     assert_eq!(c.scan.rows, 32);
+    assert_eq!(c.scan.repeats, 16);
     assert_eq!(c.scan.starts, 1);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Idle);
@@ -541,6 +561,7 @@ fn timing_sweep_records_all_guards_and_never_qualifies_power() {
         }
     }
     assert_eq!(c.scan.rows, 32);
+    assert_eq!(c.scan.repeats, 0);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.bus.out, 0xc0);
     assert_eq!(c.bus.gate, 0xfe);
@@ -635,4 +656,29 @@ fn bias_check_failed_stop_preserves_fault_and_cleanup() {
     assert_eq!(c.state(), State::Faulted);
     assert_eq!(c.bus.out, 0xc0);
     assert_eq!(c.bus.gate, 0xfe);
+}
+
+#[test]
+fn repeated_row_failure_aborts_frame_and_contains() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    let bytes = [0xff; crate::FRAME_BYTES];
+    let frame = crate::Frame::from_bytes(&bytes).unwrap();
+    c.initialize(&mut delay, || time.get()).unwrap();
+    c.scan.fail_row = Some(2);
+    match c.refresh(frame, &mut delay, || time.get()) {
+        Err(RefreshError::Frame {
+            index: 0,
+            primary: OperationError::Frame { cleanup, .. },
+            ..
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected failed repeated row"),
+    }
+    assert_eq!(c.scan.rows, 2);
+    assert_eq!(c.scan.repeats, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.refresh(frame, &mut delay, || time.get()).is_err());
+    assert_eq!(c.scan.rows, 2);
 }

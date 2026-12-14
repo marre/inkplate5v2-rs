@@ -86,6 +86,8 @@ enum TransferState {
     Unconfigured,
     Ready,
     Staged,
+    // Last finite row completed, its immutable DMA bytes remain available.
+    Completed,
     Faulted,
 }
 
@@ -146,7 +148,12 @@ impl DetachedScan<'_> {
         &mut self,
         packed: &[u8; DMA_ROW_BYTES],
     ) -> Result<(), registers::TransferError> {
-        if self.dma_pending || !matches!(self.state, TransferState::Ready | TransferState::Staged) {
+        if self.dma_pending
+            || !matches!(
+                self.state,
+                TransferState::Ready | TransferState::Staged | TransferState::Completed
+            )
+        {
             return Err(registers::TransferError::InvalidState);
         }
         self.buffer.fill(packed);
@@ -191,6 +198,10 @@ impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
     fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
         self.stage(row).map_err(ScanError::Stage)?;
         self.send_staged().map_err(ScanError::Transfer)
+    }
+
+    fn repeat_row(&mut self) -> Result<(), Self::Error> {
+        self.send_repeated().map_err(ScanError::Transfer)
     }
 }
 
@@ -251,6 +262,10 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
     fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
         self.active()?.stage(row).map_err(ScanError::Stage)?;
         self.active()?.send_staged().map_err(ScanError::Transfer)
+    }
+
+    fn repeat_row(&mut self) -> Result<(), Self::Error> {
+        self.active()?.send_repeated().map_err(ScanError::Transfer)
     }
 }
 
