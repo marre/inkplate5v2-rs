@@ -89,6 +89,8 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
 struct Bus<'a> {
     event: &'a Cell<Option<Event>>,
     out: u8,
+    pull_enable: u8,
+    pull_select: u8,
     gate: u8,
     regs: [u8; 16],
     writes: usize,
@@ -102,6 +104,8 @@ impl<'a> Bus<'a> {
         Self {
             event,
             out: 0xc0,
+            pull_enable: 0x55,
+            pull_select: 0x2a,
             gate: 0xfe,
             regs: [0; 16],
             writes: 0,
@@ -139,6 +143,8 @@ impl I2c for Bus<'_> {
                     (0x20, 1 | 3) => self.gate,
                     (0x20, 6) => 0x80,
                     (0x20, 7) => 0xfe,
+                    (0x20, 0x46) => self.pull_enable,
+                    (0x20, 0x48) => self.pull_select,
                     (0x20, 4 | 5 | 0x44 | 0x45) => 0,
                     (0x48, 0x0f) => {
                         assert_ne!(self.out & 8, 0);
@@ -156,11 +162,21 @@ impl I2c for Bus<'_> {
                 assert_eq!(data.len(), 2);
                 self.writes += 1;
                 match (address, data[0]) {
+                    (0x20, 0x46 | 0x48) => {
+                        let target = if data[0] == 0x46 {
+                            &mut self.pull_enable
+                        } else {
+                            &mut self.pull_select
+                        };
+                        assert_eq!(*target & 0x7f, data[1] & 0x7f);
+                        *target = data[1];
+                    }
                     (0x20, 2) => {
                         if self.forbid_bias {
                             assert_eq!(data[1] & 0x37, 0, "logic test asserted panel controls");
                         }
                         if data[1] & !self.out & 0x10 != 0 {
+                            assert_eq!(self.pull_enable & self.pull_select & 0x80, 0x80);
                             assert_eq!(self.event.get(), Some(Event::Idle));
                         }
                         if self.out & !data[1] & 0x10 != 0 {

@@ -6,6 +6,8 @@ use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
 struct Bus {
     out: u8,
+    pull_enable: u8,
+    pull_select: u8,
     gate: u8,
     regs: [u8; 16],
     writes: usize,
@@ -25,6 +27,8 @@ impl Bus {
         regs[usize::from(DOWN_DELAY)] = 0x5a;
         Self {
             out: 0xc0,
+            pull_enable: 0x55,
+            pull_select: 0x2a,
             gate: 0xfe,
             regs,
             writes: 0,
@@ -58,6 +62,8 @@ impl I2c for Bus {
                     (0x20, 2) => self.out,
                     (0x20, 6) => 0x80,
                     (0x20, 7) => 0xfe,
+                    (0x20, 0x46) => self.pull_enable,
+                    (0x20, 0x48) => self.pull_select,
                     (0x20, 4 | 5 | 0x44 | 0x45) => 0,
                     (ADDRESS, register) => {
                         assert_eq!(self.out & 0x3f, 8);
@@ -70,6 +76,15 @@ impl I2c for Bus {
                 assert_eq!(data.len(), 2);
                 self.writes += 1;
                 match (address, data[0]) {
+                    (0x20, 0x46 | 0x48) => {
+                        let target = if data[0] == 0x46 {
+                            &mut self.pull_enable
+                        } else {
+                            &mut self.pull_select
+                        };
+                        assert_eq!(*target & 0x7f, data[1] & 0x7f);
+                        *target = data[1];
+                    }
                     (0x20, 2) => {
                         assert_eq!(data[1] & !8, 0xc0);
                         if data[1] & 8 != 0 && self.refresh {
@@ -142,6 +157,8 @@ fn logic_only_preserves_factory_values_and_leaves_scan_disabled() {
     assert_eq!(bus.regs[usize::from(UP_DELAY)], 0xa5);
     assert_eq!(bus.regs[usize::from(DOWN_DELAY)], 0x5a);
     assert_eq!(bus.logic_writes, 1);
+    assert_eq!(bus.pull_enable, 0xd5);
+    assert_eq!(bus.pull_select, 0xaa);
 }
 
 #[test]

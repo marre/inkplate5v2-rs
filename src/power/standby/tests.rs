@@ -5,6 +5,8 @@ use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
 struct Bus {
     out: u8,
+    pull_enable: u8,
+    pull_select: u8,
     gate: u8,
     enable: u8,
     pg: u8,
@@ -20,6 +22,8 @@ impl Bus {
     fn new() -> Self {
         Self {
             out: 0xc0,
+            pull_enable: 0x55,
+            pull_select: 0x2a,
             gate: 0xfe,
             enable: 0,
             pg: 0,
@@ -53,6 +57,8 @@ impl I2c for Bus {
                     (0x20, 1 | 3) => self.gate,
                     (0x20, 6) => 0x80,
                     (0x20, 7) => 0xfe,
+                    (0x20, 0x46) => self.pull_enable,
+                    (0x20, 0x48) => self.pull_select,
                     (0x20, 4 | 5 | 0x44 | 0x45) => 0,
                     (0x48, register) => {
                         assert_eq!(self.out & 0x3f, WAKEUP);
@@ -72,6 +78,16 @@ impl I2c for Bus {
             [Operation::Write(data)] => {
                 assert_eq!(address, 0x20);
                 assert_eq!(data.len(), 2);
+                if data[0] == 0x46 || data[0] == 0x48 {
+                    let target = if data[0] == 0x46 {
+                        &mut self.pull_enable
+                    } else {
+                        &mut self.pull_select
+                    };
+                    assert_eq!(*target & 0x7f, data[1] & 0x7f);
+                    *target = data[1];
+                    return Ok(());
+                }
                 assert_eq!(data[0], 2);
                 assert_eq!(data[1] & !WAKEUP, self.out & !WAKEUP);
                 self.writes += 1;
@@ -120,6 +136,8 @@ fn standby_returns_to_sleep_without_pmic_writes() {
     assert_eq!(bus.gate, 0xfe);
     assert_eq!(bus.writes, 2);
     assert_eq!(bus.pmic_reads, 2);
+    assert_eq!(bus.pull_enable, 0x55);
+    assert_eq!(bus.pull_select, 0xaa);
     assert_eq!(delay.guards, 3);
 }
 

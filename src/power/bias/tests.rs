@@ -7,6 +7,7 @@ use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 struct Bus {
     out: u8,
     gate: u8,
+    pull_enable: u8,
     writes: [u8; 4],
     count: usize,
     pg_ready: bool,
@@ -25,6 +26,7 @@ impl Bus {
         Self {
             out: 0xc8,
             gate: 0xff,
+            pull_enable: PGOOD,
             writes: [0; 4],
             count: 0,
             pg_ready: true,
@@ -73,6 +75,8 @@ impl I2c for Bus {
                     (0x20, 2) => self.out,
                     (0x20, 6) => PGOOD,
                     (0x20, 7) => 0xfe,
+                    (0x20, 0x46) => self.pull_enable,
+                    (0x20, 0x48) => PGOOD,
                     (0x20, 4 | 5 | 0x44 | 0x45) => 0,
                     (ADDRESS, PG) => {
                         if self.ramped() && self.pg_ready {
@@ -273,4 +277,20 @@ fn missing_logic_or_bias_enable_blocks_vcom_even_with_both_pg_good() {
         assert_eq!(bus.count, 2);
         assert_eq!(bus.out & VCOM, 0);
     }
+}
+
+#[test]
+fn unqualified_pull_blocks_bias_and_live_checks() {
+    let mut bus = Bus::new();
+    bus.pull_enable = 0;
+    assert!(matches!(run(&mut bus), Err(Error::Logic(_))));
+    assert_eq!(bus.count, 0);
+
+    bus.pull_enable = PGOOD;
+    assert_eq!(run(&mut bus), Ok(()));
+    bus.pull_enable = 0;
+    assert_eq!(
+        verify_bias(&mut bus),
+        Err(Error::Pull(pgood::Error::Unqualified))
+    );
 }
