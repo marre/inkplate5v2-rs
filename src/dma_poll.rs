@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bounded polling shared by the target DMA EOF, idle and park checks.
+//! Bounded polling shared by the target DMA EOF and idle checks.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PollError {
@@ -69,6 +69,30 @@ pub(crate) fn wait(
     Err(PollError::Timeout)
 }
 
+/// Poll a time-sensitive completion from a timestamp sampled before the
+/// hardware start. Do not read the timer between observing completion and
+/// releasing the signal. The edge must be a safe deassertion even if the
+/// deadline has expired; the final deadline check still rejects late success.
+#[inline]
+pub(crate) fn wait_edge(
+    start: u64,
+    timeout_us: u64,
+    mut now_us: impl FnMut() -> u64,
+    mut sample: impl FnMut() -> Result<bool, PollError>,
+    mut release: impl FnMut(),
+) -> Result<(), PollError> {
+    for index in 1..=POLL_LIMIT {
+        if sample()? {
+            release();
+            return deadline(start, now_us(), timeout_us);
+        }
+        if index % CLOCK_INTERVAL == 0 {
+            deadline(start, now_us(), timeout_us)?;
+        }
+    }
+    Err(PollError::Timeout)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +143,76 @@ mod tests {
         assert_eq!(
             wait(25_000, || 0, || Err(PollError::Descriptor)),
             Err(PollError::Descriptor)
+        );
+    }
+
+    #[test]
+    fn edge_precedes_timer_read_and_late_completion_is_rejected() {
+        for elapsed in [1, 25_000] {
+            let released = Cell::new(false);
+            let samples = Cell::new(0);
+            let result = wait_edge(
+                0,
+                25_000,
+                || {
+                    assert!(released.get());
+                    elapsed
+                },
+                || {
+                    samples.set(samples.get() + 1);
+                    Ok(samples.get() == 3)
+                },
+                || released.set(true),
+            );
+            assert_eq!(samples.get(), 3);
+            assert!(released.get());
+            assert_eq!(
+                result,
+                if elapsed == 25_000 {
+                    Err(PollError::Timeout)
+                } else {
+                    Ok(())
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn edge_wait_does_not_release_on_error_or_missing_completion() {
+        assert_eq!(
+            wait_edge(
+                0,
+                25_000,
+                || 0,
+                || Err(PollError::Descriptor),
+                || panic!("descriptor failure must not signal completion"),
+            ),
+            Err(PollError::Descriptor)
+        );
+        let samples = Cell::new(0);
+        assert_eq!(
+            wait_edge(
+                0,
+                25_000,
+                || 25_000,
+                || {
+                    samples.set(samples.get() + 1);
+                    Ok(false)
+                },
+                || panic!("missing completion must not release"),
+            ),
+            Err(PollError::Timeout)
+        );
+        assert_eq!(samples.get(), CLOCK_INTERVAL);
+        assert_eq!(
+            wait_edge(
+                0,
+                25_000,
+                || 0,
+                || Ok(false),
+                || panic!("stalled clock must not release"),
+            ),
+            Err(PollError::Timeout)
         );
     }
 
