@@ -98,7 +98,7 @@ impl DetachedScan<'_> {
             return Err(RouteError::InvalidState);
         }
         self.state = TransferState::Faulted;
-        registers::stop().map_err(RouteError::Stop)?;
+        self.stop().map_err(RouteError::Stop)?;
         self.pins.route();
         self.routed = true;
         self.state = TransferState::Ready;
@@ -111,7 +111,7 @@ impl DetachedScan<'_> {
     pub(crate) fn quiesce(&mut self) -> Result<(), RouteError> {
         let prior = self.state;
         self.state = TransferState::Faulted;
-        let stopped = registers::stop();
+        let stopped = self.stop();
         self.pins.detach_all();
         self.routed = false;
         stopped.map_err(RouteError::Stop)?;
