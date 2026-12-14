@@ -1,6 +1,6 @@
 # Development guide
 
-Read [AGENTS.md](../AGENTS.md) for mandatory rules, [architecture](architecture.md) for design boundaries, [API](api.md) for contracts, [board resources](board-resources.md) before touching hardware, and [provenance](provenance.md) before importing material. This guide describes how to work within those constraints.
+Read [AGENTS.md](../AGENTS.md) for mandatory rules, [architecture](architecture.md) for design boundaries, [API](api.md) for contracts, [board resources](board-resources.md) before touching hardware, and [provenance](provenance.md) before importing material. Read [ESP32 engineering guidelines](esp32-guidelines.md) before target-specific changes; they identify the primary chip references, errata and open verification items. This guide describes how to work within those constraints.
 
 ## Environment
 

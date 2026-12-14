@@ -34,6 +34,10 @@ Advance only with explicit operator authorization for the relevant stage, succes
 
 Maintain a reproducible demo/test firmware once the reviewed board API and hardware path exist. The demo is an application of the BSP, not a second driver; it should use public APIs, provide clear serial diagnostics and require explicit arming before powered tests. Keep normal boot non-energizing and preserve application ownership of unused resources. Provide native 1280 × 720 patterns with labeled gray steps, alignment marks, thin lines, black/white areas, inversion and repeated refresh. Record build/flash commands and expected output in this document when the target is implemented. No runnable demo or flashing command is promised by this guide.
 
+## Classic ESP32 evidence
+
+Follow [ESP32 engineering guidelines](esp32-guidelines.md) for silicon revision, register ordering, DMA memory, cache and multicore constraints. Resolve safety-relevant MMIO uncertainties before powered validation; record actual chip and clock evidence and application coexistence limits. Do not exercise unsupported concurrent flash/cache-off or sleep operations during powered scans.
+
 ## Evidence record
 
 For each hardware test record date/operator, exact commit and build configuration, toolchain/dependency versions, board/panel revision and jumper state, test stage/authorization, test pattern, observed digital states, measurements with units and measurement method, errors and cleanup result, and photo/trace references where available. Explicitly label missing measurements and untested behavior. Report actual refresh and scan timings separately where instrumented. Keep evidence tied to the tested revision; the separate EPDPi results are comparison data only.
