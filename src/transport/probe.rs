@@ -134,7 +134,8 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
             unit.channel1.set_input_mode(EdgeMode::Hold, EdgeMode::Hold);
         }
         for unit in [&probe.d0_high, &probe.d1_high] {
-            unit.channel0.set_ctrl_mode(CtrlMode::Disable, CtrlMode::Keep);
+            unit.channel0
+                .set_ctrl_mode(CtrlMode::Disable, CtrlMode::Keep);
         }
         probe
             .sph_low
