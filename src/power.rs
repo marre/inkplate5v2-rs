@@ -85,10 +85,7 @@ fn read_pair<I: I2c>(bus: &mut I, port0_register: u8) -> Result<[u8; 2], I::Erro
 fn test_read_registers(address: u8, pointer: &[u8], len: usize) -> impl Iterator<Item = u8> {
     assert_eq!(pointer.len(), 1);
     let first = pointer[0];
-    assert!(
-        len == 1
-            || (address == 0x20 && len == 2 && matches!(first, 0 | 2 | 4 | 6 | 0x44))
-    );
+    assert!(len == 1 || (address == 0x20 && len == 2 && matches!(first, 0 | 2 | 4 | 6 | 0x44)));
     (0..len).map(move |offset| first + offset as u8)
 }
 
