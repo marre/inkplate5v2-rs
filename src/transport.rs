@@ -81,9 +81,6 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
     pad
 }
 
-/// Holds the HAL I2S1/DMA and clock guards without connecting any physical
-/// output. The generic HAL's configuration is NOT the ED052TC4 scan
-/// configuration. There is intentionally no route or start method yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TransferState {
     Unconfigured,
@@ -92,11 +89,14 @@ enum TransferState {
     Faulted,
 }
 
+/// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
+/// Initially detached; powered routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
     parallel: I2sParallel<'d, Blocking>,
     buffer: DmaTxBuf,
     pins: Pins<'d>,
     state: TransferState,
+    routed: bool,
 }
 
 impl<'d> PendingScan<'d> {
@@ -130,6 +130,7 @@ impl<'d> PendingScan<'d> {
             buffer: self.buffer,
             pins,
             state: TransferState::Unconfigured,
+            routed: false,
         })
     }
 }
@@ -153,3 +154,5 @@ impl DetachedScan<'_> {
 // Register access is isolated in this module and requires the owned HAL guard.
 #[allow(unsafe_code)]
 mod registers;
+
+mod pins;
