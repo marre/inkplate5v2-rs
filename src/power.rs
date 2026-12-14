@@ -111,6 +111,7 @@ pub(crate) fn inspect<I: I2c>(bus: &mut I) -> Result<Snapshot, I::Error> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Control {
     PanelSignals,
+    QuiesceSignals,
     Oe,
     Gmode,
     Spv,
@@ -124,6 +125,7 @@ impl Control {
     const fn latch(self) -> (u8, u8) {
         match self {
             Self::PanelSignals => (0x02, 0x07),
+            Self::QuiesceSignals => (0x02, 0x03),
             Self::Oe => (0x02, 0x01),
             Self::Gmode => (0x02, 0x02),
             Self::Spv => (0x02, 0x04),
@@ -316,3 +318,7 @@ mod cold_start;
 mod standby;
 
 mod logic;
+
+mod bias;
+
+pub(crate) mod lifecycle;
