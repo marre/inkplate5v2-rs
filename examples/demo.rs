@@ -246,15 +246,20 @@ fn main() -> ! {
                         {
                             pattern::draw(&mut fb, &line[..len] == b"ARM DEMO INVERT");
                             let start = Instant::now();
-                            let result = board.display().refresh(fb.as_frame());
+                            let result = board.display().refresh_profiled(fb.as_frame());
+                            let elapsed = start.elapsed().as_micros();
                             let _ = writeln!(
                                 serial,
-                                "Refresh: {result:?}; {} us; state={:?}",
-                                start.elapsed().as_micros(),
+                                "Refresh: {:?}; {} us; state={:?}",
+                                result.as_ref().map(|_| ()),
+                                elapsed,
                                 board.state()
                             );
-                            if result.is_ok() {
+                            if let Ok(profile) = result {
                                 let _ = writeln!(serial, "Digital shutdown verified");
+                                let _ = writeln!(serial, "Profile (us): total={} power_up={} scan={} shutdown={} valid={}", profile.total_us, profile.power_up_us, profile.scan_us, profile.shutdown_us, profile.valid);
+                                let _ = writeln!(serial, "Uniform: {:?}", profile.uniform);
+                                let _ = writeln!(serial, "Image: {:?}", profile.image);
                             } else {
                                 let _ = writeln!(serial, "Fault; no automatic retry");
                             }
