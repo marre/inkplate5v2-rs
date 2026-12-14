@@ -71,6 +71,12 @@ impl RecoveryOutcome {
 #[allow(dead_code)]
 pub struct LogicCheckFailure(Option<crate::power::lifecycle::diagnostic::Error<Error, ScanError>>);
 
+/// Demo-only bias check error, including any attempted containment.
+#[cfg(feature = "demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct BiasCheckFailure(Option<OperationError<Error, ScanError>>);
+
 enum Owned<'d> {
     Pending(BoardResources<'d>),
     Controller(PowerController<'d>),
@@ -195,6 +201,19 @@ impl<'d> Display<'_, 'd> {
         let result = controller.timing_check(counters, &mut Delay::new(), now_ms);
         counters.disconnect();
         result.map_err(|error| LogicCheckFailure(Some(error)))
+    }
+
+    /// Explicitly authorized demo-only bias ramp and immediate shutdown.
+    /// OE stays low, no rows or frame clocks are sent, and success is
+    /// digital evidence only. Never call before staged logic validation.
+    #[cfg(feature = "demo")]
+    pub fn bias_check(&mut self) -> Result<(), BiasCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(BiasCheckFailure(None));
+        };
+        controller
+            .bias_check(&mut Delay::new(), now_ms)
+            .map_err(|error| BiasCheckFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.
