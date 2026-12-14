@@ -213,7 +213,9 @@ fn main() -> ! {
                             }
                         }
                         b"ARM BIAS CHECK"
-                            if logic_passed && !bias_passed && board.state() == BoardState::Idle =>
+                            if logic_passed
+                                && !bias_passed
+                                && board.state() == BoardState::Idle =>
                         {
                             watchdog.feed();
                             let start = Instant::now();
