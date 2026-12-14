@@ -182,6 +182,21 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }
 
+    /// Demo-only bounded timing characterization; cannot arm a refresh.
+    /// Success means verified digital shutdown, not timing acceptance.
+    #[cfg(feature = "demo")]
+    pub fn timing_check(
+        &mut self,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::TimingReport, LogicCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(LogicCheckFailure(None));
+        };
+        let result = controller.timing_check(counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| LogicCheckFailure(Some(error)))
+    }
+
     /// Attempt containment; success never clears the fault or rearms.
     /// Returns None when no I2C controller could be constructed.
     pub fn recover(&mut self) -> Option<RecoveryOutcome> {
