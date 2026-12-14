@@ -682,3 +682,44 @@ fn repeated_row_failure_aborts_frame_and_contains() {
     assert!(c.refresh(frame, &mut delay, || time.get()).is_err());
     assert_eq!(c.scan.rows, 2);
 }
+
+#[test]
+fn refresh_profile_groups_frames_and_preserves_normal_scan() {
+    use super::refresh::{ProfileCollector, ProfileEvent};
+
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let ticks = Cell::new(0);
+    let mut profile = ProfileCollector::new();
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    let bytes = [0xff; crate::FRAME_BYTES];
+    let frame = crate::Frame::from_bytes(&bytes).unwrap();
+    c.initialize(&mut delay, || time.get()).unwrap();
+    c.refresh_observed(frame, &mut delay, || time.get(), |event| {
+        ticks.set(ticks.get() + 10);
+        profile.record(event, ticks.get());
+    })
+    .unwrap();
+    let p = profile.finish();
+    assert!(p.valid);
+    for (group, count) in [(p.uniform, 49), (p.image, 9)] {
+        assert_eq!(group.frames, count);
+        assert_eq!(group.rail_before_us, count as u64 * 10);
+        assert_eq!(group.spv_us, count as u64 * 20);
+        assert_eq!(group.setup_us, count as u64 * 50);
+        assert_eq!(group.rows_us, count as u64 * 10);
+        assert_eq!(group.settle_us, count as u64 * 10);
+        assert_eq!(group.rail_after_us, count as u64 * 10);
+    }
+    assert_eq!(p.power_up_us, 10);
+    assert_eq!(p.shutdown_us, 10);
+    assert_eq!(p.total_us, p.power_up_us + p.scan_us + p.shutdown_us);
+    assert_eq!(c.scan.rows, 58 * 720);
+    assert_eq!(c.scan.repeats, 49 * 719);
+    assert_eq!(c.state(), State::Idle);
+    let mut profile = ProfileCollector::new();
+    profile.record(ProfileEvent::Begin, 10);
+    profile.record(ProfileEvent::ScanBegin, 9);
+    assert!(!profile.finish().valid);
+}
