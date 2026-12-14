@@ -207,6 +207,18 @@ impl DetachedScan<'_> {
         }
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+        // The HAL waits for FIFO readiness before starting TX. Preserve
+        // that requirement without its unbounded polling loop.
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                Err(PollError::Descriptor)
+            } else {
+                Ok(raw.tx_rempty().bit_is_set())
+            }
+        })
+        .map_err(TransferError::Poll)?;
+        esp_hal::delay::Delay::new().delay_micros(1);
         before_start();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
 
