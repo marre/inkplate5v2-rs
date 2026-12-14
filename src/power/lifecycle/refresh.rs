@@ -88,7 +88,10 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
                 FrameStep::Uniform(byte) => Source::Uniform(byte),
                 FrameStep::Image(phase) => Source::Image { frame, phase },
             };
-            observe(ProfileEvent::FrameBegin(matches!(step, FrameStep::Uniform(_))));
+            observe(ProfileEvent::FrameBegin(matches!(
+                step,
+                FrameStep::Uniform(_)
+            )));
             self.scan_frame(source, delay, &mut now_ms, &mut observe)
                 .map_err(|primary| RefreshError::Frame {
                     index,
