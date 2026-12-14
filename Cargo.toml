@@ -25,3 +25,11 @@ esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = 
 [[example]]
 name = "demo"
 required-features = ["demo"]
+
+# Match the hardware-validated release build during timing equivalence testing.
+# Downstream applications choose their own profiles and must validate timing.
+[profile.release]
+opt-level = "s"
+debug = true
+lto = "fat"
+codegen-units = 1
