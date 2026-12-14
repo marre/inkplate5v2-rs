@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Exclusive ownership of the detached classic ESP32 scan transport.
+//!
+//! The HAL keeps responsibility for peripheral and clock guards. Real
+//! panel pins are never handed to its eager parallel-output constructor.
+
+use crate::resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
+use esp_hal::{
+    Blocking,
+    dma::DmaTxBuf,
+    gpio::{AnyPin, Flex, NoPin, OutputConfig, Pin},
+    i2s::parallel::{I2sParallel, TxEightBits},
+    peripherals::{DMA_I2S1, GPIO0, GPIO2, GPIO21, GPIO22, GPIO32, GPIO33, I2C0, I2S1},
+    time::Rate,
+};
+
+pub(crate) struct BusResources<'d> {
+    pub(crate) i2c: I2C0<'d>,
+    pub(crate) sda: GPIO21<'d>,
+    pub(crate) scl: GPIO22<'d>,
+}
+
+/// Unconfigured scan resources. Merely moving the pin tokens into this
+/// owner does not configure a pad or start I2S.
+pub(crate) struct PendingScan<'d> {
+    i2s: I2S1<'d>,
+    dma_channel: DMA_I2S1<'d>,
+    buffer: DmaTxBuf,
+    data: [AnyPin<'d>; 8],
+    cl: GPIO0<'d>,
+    le: GPIO2<'d>,
+    ckv: GPIO32<'d>,
+    sph: GPIO33<'d>,
+}
+
+pub(crate) fn split<'d>(resources: BoardResources<'d>) -> (BusResources<'d>, PendingScan<'d>) {
+    let bus = BusResources {
+        i2c: resources.i2c,
+        sda: resources.sda,
+        scl: resources.scl,
+    };
+    let scan = PendingScan {
+        i2s: resources.i2s,
+        dma_channel: resources.dma_channel,
+        buffer: resources.dma_buffer,
+        data: [
+            resources.d0.degrade(),
+            resources.d1.degrade(),
+            resources.d2.degrade(),
+            resources.d3.degrade(),
+            resources.d4.degrade(),
+            resources.d5.degrade(),
+            resources.d6.degrade(),
+            resources.d7.degrade(),
+        ],
+        cl: resources.cl,
+        le: resources.le,
+        ckv: resources.ckv,
+        sph: resources.sph,
+    };
+    (bus, scan)
+}
+
+struct Pins<'d> {
+    data: [Flex<'d>; 8],
+    cl: Flex<'d>,
+    le: Flex<'d>,
+    ckv: Flex<'d>,
+    sph: Flex<'d>,
+}
+
+/// Configure a pin with its output driver and input buffer disabled, no
+/// pull, and a low software output latch. Flex::new resets its GPIO route.
+fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
+    let mut pad = Flex::new(pin);
+    pad.set_output_enable(false);
+    pad.set_low();
+    pad.apply_output_config(&OutputConfig::default());
+    pad.set_input_enable(false);
+    pad
+}
+
+/// Holds the HAL I2S1/DMA and clock guards without connecting any physical
+/// output. The generic HAL's configuration is NOT the ED052TC4 scan
+/// configuration. There is intentionally no route or start method yet.
+pub(crate) struct DetachedScan<'d> {
+    parallel: I2sParallel<'d, Blocking>,
+    buffer: DmaTxBuf,
+    pins: Pins<'d>,
+}
+
+impl<'d> PendingScan<'d> {
+    /// This is a hardware operation. Call only after the owning board has
+    /// inspected retained power and established verified digital standby.
+    /// The caller must not use a freshly allocated token as off-state proof.
+    ///
+    /// Insufficient capacity leaves every scan token with the caller,
+    /// without touching I2S or GPIO.
+    pub(crate) fn initialize_detached(self) -> Result<DetachedScan<'d>, (Self, DmaCapacityError)> {
+        let actual = self.buffer.capacity();
+        if actual < DMA_ROW_BYTES {
+            return Err((self, DmaCapacityError { actual }));
+        }
+        let pins = Pins {
+            data: self.data.map(park),
+            cl: park(self.cl),
+            le: park(self.le),
+            ckv: park(self.ckv),
+            sph: park(self.sph),
+        };
+        let parallel = I2sParallel::new(
+            self.i2s,
+            self.dma_channel,
+            Rate::from_mhz(16),
+            TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
+            NoPin,
+        );
+        Ok(DetachedScan {
+            parallel,
+            buffer: self.buffer,
+            pins,
+        })
+    }
+}
+
+impl DetachedScan<'_> {
+    /// Stage a previously packed row and set the DMA descriptor length.
+    /// This owner has no active-transfer API, so no DMA operation can
+    /// observe this mutation. The future transfer implementation must
+    /// retain that invariant, including on timeout.
+    pub(crate) fn stage(&mut self, packed: &[u8; DMA_ROW_BYTES]) {
+        self.buffer.fill(packed);
+    }
+
+    pub(crate) fn staged_len(&self) -> usize {
+        self.buffer.len()
+    }
+}
