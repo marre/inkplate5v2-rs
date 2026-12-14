@@ -104,6 +104,10 @@ struct Bus<'a> {
     fail_read: bool,
     lose_pg: bool,
     forbid_bias: bool,
+    forbid_oe: bool,
+    fail_after_pwrup: bool,
+    bias_requests: usize,
+    vcom_requests: usize,
 }
 
 impl<'a> Bus<'a> {
@@ -119,6 +123,10 @@ impl<'a> Bus<'a> {
             fail_read: false,
             lose_pg: false,
             forbid_bias: false,
+            forbid_oe: false,
+            fail_after_pwrup: false,
+            bias_requests: 0,
+            vcom_requests: 0,
         }
     }
 
@@ -182,14 +190,25 @@ impl I2c for Bus<'_> {
                         if self.forbid_bias {
                             assert_eq!(data[1] & 0x37, 0, "logic test asserted panel controls");
                         }
-                        if data[1] & !self.out & 0x10 != 0 {
+                        if self.forbid_oe {
+                            assert_eq!(data[1] & 1, 0, "bias check asserted OE");
+                        }
+                        let request = data[1] & !self.out & 0x10 != 0;
+                        if request {
+                            self.bias_requests += 1;
                             assert_eq!(self.pull_enable & self.pull_select & 0x80, 0x80);
                             assert_eq!(self.event.get(), Some(Event::Idle));
+                        }
+                        if data[1] & !self.out & 0x20 != 0 {
+                            self.vcom_requests += 1;
                         }
                         if self.out & !data[1] & 0x10 != 0 {
                             assert_eq!(self.event.get(), Some(Event::Stop));
                         }
                         self.out = data[1];
+                        if request && self.fail_after_pwrup {
+                            return Err(ErrorKind::Other);
+                        }
                     }
                     (0x20, 3) => self.gate = data[1],
                     (0x48, register @ (1 | 9 | 11)) => {
@@ -548,4 +567,72 @@ fn timing_sweep_transport_failure_stops_and_keeps_cleanup() {
     }
     assert_eq!(c.scan.rows, 6);
     assert_eq!(c.state(), State::Faulted);
+}
+
+#[test]
+fn bias_check_ramps_without_oe_or_rows_and_shuts_down() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_oe = true;
+    c.bias_check(&mut delay, || time.get()).unwrap();
+    assert_eq!(c.bus.bias_requests, 1);
+    assert_eq!(c.bus.vcom_requests, 1);
+    assert_eq!(c.scan.starts, 1);
+    assert_eq!(c.scan.rows, 0);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Idle);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+}
+
+#[test]
+fn bias_check_contains_uncertain_pwrup_write_and_blocks_restart() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_oe = true;
+    c.bus.fail_after_pwrup = true;
+    match c.bias_check(&mut delay, || time.get()) {
+        Err(OperationError::Bias { primary, cleanup }) => {
+            assert_eq!(primary, bias::Error::Bus(ErrorKind::Other));
+            assert!(cleanup.verified());
+        }
+        _ => panic!("expected failed PWRUP write"),
+    }
+    assert_eq!(c.bus.bias_requests, 1);
+    assert_eq!(c.bus.vcom_requests, 0);
+    assert_eq!(c.scan.rows, 0);
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+    assert!(c.bias_check(&mut delay, || time.get()).is_err());
+    assert!(c.start(&mut delay, || time.get()).is_err());
+    assert_eq!(c.bus.bias_requests, 1);
+}
+
+#[test]
+fn bias_check_failed_stop_preserves_fault_and_cleanup() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_oe = true;
+    c.scan.fail_stop = true;
+    match c.bias_check(&mut delay, || time.get()) {
+        Err(OperationError::Shutdown(cleanup)) => {
+            assert_eq!(cleanup.transport, Err(ErrorKind::Other));
+            assert!(cleanup.power.is_ok());
+            assert!(!cleanup.verified());
+        }
+        _ => panic!("expected failed shutdown"),
+    }
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
 }
