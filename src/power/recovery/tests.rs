@@ -6,6 +6,8 @@ use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
 struct Bus {
     out0: u8,
+    pull_enable: u8,
+    pull_select: u8,
     out1: u8,
     direction0: u8,
     enable: u8,
@@ -25,6 +27,8 @@ impl Bus {
     fn active() -> Self {
         Self {
             out0: 0xff,
+            pull_enable: 0x55,
+            pull_select: 0x2a,
             out1: 0xff,
             direction0: PGOOD,
             enable: 0x20,
@@ -70,6 +74,8 @@ impl I2c for Bus {
                     (0x20, 1 | 3) => self.out1,
                     (0x20, 2) => self.out0,
                     (0x20, 6) => self.direction0,
+                    (0x20, 0x46) => self.pull_enable,
+                    (0x20, 0x48) => self.pull_select,
                     (0x20, 4 | 5 | 7 | 0x44 | 0x45) => 0,
                     (0x48, 0x0f) => {
                         assert_ne!(self.out0 & 8, 0);
@@ -90,6 +96,15 @@ impl I2c for Bus {
             [Operation::Write(data)] => {
                 assert_eq!(data.len(), 2);
                 match (address, data[0]) {
+                    (0x20, 0x46 | 0x48) => {
+                        let target = if data[0] == 0x46 {
+                            &mut self.pull_enable
+                        } else {
+                            &mut self.pull_select
+                        };
+                        assert_eq!(*target & 0x7f, data[1] & 0x7f);
+                        *target = data[1];
+                    }
                     (0x20, 2) => {
                         assert_eq!(data[1] & !self.out0, 0);
                         self.record(data[1]);
@@ -163,6 +178,8 @@ fn complete_recovery_preserves_unrelated_pins() {
     assert_eq!(bus.out0, 0xc0);
     assert_eq!(bus.out1, 0xfe);
     assert_eq!(bus.enable, 0);
+    assert_eq!(bus.pull_enable, 0x55);
+    assert_eq!(bus.pull_select, 0xaa);
 }
 
 #[test]

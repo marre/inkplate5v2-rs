@@ -5,7 +5,7 @@
 //! TI TPS65186 SLVSB04A, sections 8.3.2, 8.6.2 and 8.6.13.
 //! This is not a measurement of rail voltage or a permission to rearm.
 
-use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect};
+use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect, pgood};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -37,6 +37,7 @@ impl RailStatus {
 pub(crate) enum Error<E> {
     Bus(E),
     UntrustedControl,
+    Pull(pgood::Error<E>),
     ClockRegressed,
     Timeout,
     RailsNotInactive(RailStatus),
@@ -66,12 +67,14 @@ pub(crate) fn sample<I: I2c>(bus: &mut I) -> Result<RailStatus, Error<I::Error>>
     if !awake_with_controls_low(&before) {
         return Err(Error::UntrustedControl);
     }
+    pgood::verify(bus).map_err(Error::Pull)?;
     let pg = read(bus, PG)?;
     let enable = read(bus, ENABLE)?;
     let after = inspect(bus).map_err(Error::Bus)?;
     if !awake_with_controls_low(&after) {
         return Err(Error::UntrustedControl);
     }
+    pgood::verify(bus).map_err(Error::Pull)?;
     Ok(RailStatus {
         enable,
         pg,
@@ -151,6 +154,7 @@ mod tests {
         pg: u8,
         enable: u8,
         pin_high: bool,
+        pull_enabled: bool,
         pmic_reads: usize,
         fail_pmic: bool,
         lose_wake: bool,
@@ -163,6 +167,7 @@ mod tests {
                 pg: 0,
                 enable: V3P3,
                 pin_high: false,
+                pull_enabled: true,
                 pmic_reads: 0,
                 fail_pmic: false,
                 lose_wake: false,
@@ -190,6 +195,14 @@ mod tests {
                 (0x20, 2) => self.controls,
                 (0x20, 6) => PGOOD,
                 (0x20, 1 | 3 | 4 | 5 | 7 | 0x44 | 0x45) => 0,
+                (0x20, 0x46) => {
+                    if self.pull_enabled {
+                        PGOOD
+                    } else {
+                        0
+                    }
+                }
+                (0x20, 0x48) => PGOOD,
                 (ADDRESS, register) => {
                     self.pmic_reads += 1;
                     if self.fail_pmic {
@@ -240,6 +253,17 @@ mod tests {
         assert!(!sample(&mut bus).unwrap().inactive_candidate());
         bus.pin_high = false;
         assert!(sample(&mut bus).unwrap().inactive_candidate());
+    }
+
+    #[test]
+    fn unqualified_input_is_not_discharge_evidence() {
+        let mut bus = Bus::new();
+        bus.pull_enabled = false;
+        assert_eq!(
+            sample(&mut bus),
+            Err(Error::Pull(pgood::Error::Unqualified))
+        );
+        assert_eq!(bus.pmic_reads, 0);
     }
 
     #[test]

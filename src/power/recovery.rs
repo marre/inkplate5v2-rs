@@ -4,7 +4,7 @@
 
 use super::{
     CLOCK_GATE, Control, DISPLAY0, LatchError, Observation, PGOOD, Snapshot, containment,
-    deassert_latch, discharge, inspect,
+    deassert_latch, discharge, inspect, pgood,
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -13,6 +13,7 @@ pub(crate) struct RecoveryReport<E> {
     pub(crate) request: containment::RequestReport<E>,
     pub(crate) rails: Result<discharge::RailStatus, discharge::Error<E>>,
     pub(crate) logic: Option<Result<(), discharge::Error<E>>>,
+    pub(crate) pull_off: Result<(), pgood::Error<E>>,
     pub(crate) sleep: Result<(), LatchError<E>>,
     pub(crate) clock: Result<(), LatchError<E>>,
     pub(crate) after: Result<Snapshot, E>,
@@ -33,6 +34,7 @@ impl<E> RecoveryReport<E> {
         self.request.request_confirmed()
             && self.rails.is_ok()
             && matches!(self.logic, Some(Ok(())))
+            && self.pull_off.is_ok()
             && self.sleep.is_ok()
             && self.clock.is_ok()
             && self.after.as_ref().is_ok_and(controls_off)
@@ -52,12 +54,20 @@ pub(crate) fn recover<I: I2c, D: DelayNs>(
     now_ms: impl FnMut() -> u64,
 ) -> Result<RecoveryReport<I::Error>, containment::StartError<I::Error>> {
     let request = containment::request_shutdown(bus, delay)?;
-    let rails = discharge::wait(bus, delay, now_ms);
+    // Qualify even a retained awake PMIC before trusting a low PGOOD.
+    // Never wake a sleeping PMIC merely to collect discharge evidence.
+    let rails = pgood::configure(bus, true)
+        .map_err(|error| match error {
+            pgood::Error::Untrusted => discharge::Error::UntrustedControl,
+            other => discharge::Error::Pull(other),
+        })
+        .and_then(|()| discharge::wait(bus, delay, now_ms));
     let logic = if rails.is_ok() {
         Some(discharge::settle_and_disable_logic(bus, delay))
     } else {
         None
     };
+    let pull_off = pgood::configure(bus, false);
     let sleep = deassert_latch(bus, Control::Wakeup);
     delay.delay_ms(50);
     let clock = deassert_latch(bus, Control::ClockGate);
@@ -67,6 +77,7 @@ pub(crate) fn recover<I: I2c, D: DelayNs>(
         request,
         rails,
         logic,
+        pull_off,
         sleep,
         clock,
         after,
