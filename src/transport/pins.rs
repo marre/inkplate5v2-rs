@@ -4,7 +4,7 @@
 //! No shared I2C or power operation is performed here.
 
 use super::{DetachedScan, Pins, TransferState, registers};
-use crate::{dma_poll::PollError, timing};
+use crate::timing;
 use esp_hal::{
     delay::Delay,
     gpio::{Flex, OutputSignal},
@@ -38,7 +38,7 @@ fn idle(pin: &mut Flex<'_>) {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RouteError {
     InvalidState,
-    Stop(PollError),
+    Stop(registers::StopFailure),
 }
 
 impl Pins<'_> {
