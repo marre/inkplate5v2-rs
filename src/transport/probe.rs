@@ -2,12 +2,9 @@
 
 //! Demo-only pad pulse counters. No pin stealing, no output routing.
 
-use super::ScanSlot;
+use super::{ScanError, ScanSlot};
 use crate::{
-    power::lifecycle::{
-        FrameScan,
-        diagnostic::{DiagnosticScan, PadCounts},
-    },
+    power::lifecycle::diagnostic::{DiagnosticScan, PadCounts, TimingSample},
     scanline::DMA_ROW_BYTES,
 };
 use esp_hal::{
@@ -16,30 +13,46 @@ use esp_hal::{
         Unit,
         channel::{CtrlMode, EdgeMode},
     },
-    peripherals::{PCNT0_UNIT0, PCNT0_UNIT1, PCNT0_UNIT2},
+    peripherals::{PCNT0_UNIT0, PCNT0_UNIT1, PCNT0_UNIT2, PCNT0_UNIT3, PCNT0_UNIT4},
 };
 
-/// Owns three otherwise unused pulse-counter units for the demo only.
+/// Owns five otherwise unused pulse-counter units for the demo only.
 /// The application retains the remaining units.
 pub struct PadCounters<'d> {
     cl: Unit<'d>,
     sph_low: Unit<'d>,
     le: Unit<'d>,
+    d0_high: Unit<'d>,
+    d1_high: Unit<'d>,
 }
 
 impl<'d> PadCounters<'d> {
-    pub fn new(cl: PCNT0_UNIT0<'d>, sph_low: PCNT0_UNIT1<'d>, le: PCNT0_UNIT2<'d>) -> Self {
+    pub fn new(
+        cl: PCNT0_UNIT0<'d>,
+        sph_low: PCNT0_UNIT1<'d>,
+        le: PCNT0_UNIT2<'d>,
+        d0_high: PCNT0_UNIT3<'d>,
+        d1_high: PCNT0_UNIT4<'d>,
+    ) -> Self {
         let counters = Self {
             cl: Unit::new(cl),
             sph_low: Unit::new(sph_low),
             le: Unit::new(le),
+            d0_high: Unit::new(d0_high),
+            d1_high: Unit::new(d1_high),
         };
         counters.disconnect();
         counters
     }
 
-    fn units(&self) -> [&Unit<'d>; 3] {
-        [&self.cl, &self.sph_low, &self.le]
+    fn units(&self) -> [&Unit<'d>; 5] {
+        [
+            &self.cl,
+            &self.sph_low,
+            &self.le,
+            &self.d0_high,
+            &self.d1_high,
+        ]
     }
 
     pub(crate) fn disconnect(&self) {
@@ -57,14 +70,20 @@ impl<'d> PadCounters<'d> {
         }
     }
 
-    fn end_row(&self) -> PadCounts {
+    fn end_row(&self, pattern: u8, guard_periods: u32) -> TimingSample {
         for unit in self.units() {
             unit.pause();
         }
-        PadCounts {
-            cl: self.cl.value(),
-            sph_low: self.sph_low.value(),
-            le: self.le.value(),
+        TimingSample {
+            pattern,
+            guard_periods,
+            counts: PadCounts {
+                cl: self.cl.value(),
+                sph_low: self.sph_low.value(),
+                le: self.le.value(),
+            },
+            d0_high: self.d0_high.value(),
+            d1_high: self.d1_high.value(),
         }
     }
 }
@@ -92,10 +111,30 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
             .le
             .channel0
             .set_edge_signal(scan.pins.le.peripheral_input());
+        probe
+            .d0_high
+            .channel0
+            .set_edge_signal(scan.pins.cl.peripheral_input());
+        probe
+            .d0_high
+            .channel0
+            .set_ctrl_signal(scan.pins.data[0].peripheral_input());
+        probe
+            .d1_high
+            .channel0
+            .set_edge_signal(scan.pins.cl.peripheral_input());
+        probe
+            .d1_high
+            .channel0
+            .set_ctrl_signal(scan.pins.data[1].peripheral_input());
         for unit in probe.units() {
             unit.channel0
                 .set_input_mode(EdgeMode::Hold, EdgeMode::Increment);
             unit.channel0.set_ctrl_mode(CtrlMode::Keep, CtrlMode::Keep);
+            unit.channel1.set_input_mode(EdgeMode::Hold, EdgeMode::Hold);
+        }
+        for unit in [&probe.d0_high, &probe.d1_high] {
+            unit.channel0.set_ctrl_mode(CtrlMode::Disable, CtrlMode::Keep);
         }
         probe
             .sph_low
@@ -108,12 +147,16 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
         &mut self,
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
-    ) -> Result<PadCounts, Self::Error> {
+        guard_periods: u32,
+    ) -> Result<TimingSample, Self::Error> {
+        let scan = self.active()?;
         probe.begin_row();
-        let result = self.send_row(row);
-        // send_row includes transmitter idle and all latch guards.
+        let result = scan.stage(row).map_err(ScanError::Stage).and_then(|()| {
+            scan.send_staged_with_guard(guard_periods)
+                .map_err(ScanError::Transfer)
+        });
         // Pause even on error, retaining the original transport failure.
-        let counts = probe.end_row();
-        result.map(|()| counts)
+        let sample = probe.end_row(row[0], guard_periods);
+        result.map(|()| sample)
     }
 }
