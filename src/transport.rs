@@ -226,7 +226,9 @@ impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
     }
 
     fn establish_idle(&mut self) -> Result<(), Self::Error> {
-        self.active()?.route_powered_idle().map_err(ScanError::Route)
+        self.active()?
+            .route_powered_idle()
+            .map_err(ScanError::Route)
     }
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {

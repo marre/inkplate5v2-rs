@@ -16,7 +16,9 @@ pub mod resources;
 mod board;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-pub use board::{BoardInitError, BoardState, Display, Inkplate5V2, RecoveryOutcome, RefreshFailure};
+pub use board::{
+    BoardInitError, BoardState, Display, Inkplate5V2, RecoveryOutcome, RefreshFailure,
+};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};

@@ -4,7 +4,9 @@
 
 use crate::{
     BoardResources, DmaCapacityError, Frame,
-    power::lifecycle::{Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError},
+    power::lifecycle::{
+        Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError,
+    },
     transport::{self, PendingScan, ScanError, ScanSlot},
 };
 use esp_hal::{
