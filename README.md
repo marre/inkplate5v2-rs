@@ -17,7 +17,7 @@ Battery, SD card, RTC and expansion GPIO support can be added later. Partial ref
 
 See [architecture](docs/architecture.md), [board resource map](docs/board-resources.md), [API contract](docs/api.md), [implementation roadmap](docs/roadmap.md) and [code provenance](docs/provenance.md). The existing [EPDPi fork](https://github.com/marre/epdpi/pull/5) is a hardware-validation baseline, not a source-code dependency.
 
-Run `cargo test`, `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` for the host-side crate. Hardware builds and tests will be added when a transport exists.
+See the [development guide](docs/development.md) for host and ESP32 toolchain setup, exact CI commands and review workflow, and the [testing guide](docs/testing.md) for staged validation and the planned demo firmware.
 
 ## License
 
