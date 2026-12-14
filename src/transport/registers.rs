@@ -233,7 +233,10 @@ impl DetachedScan<'_> {
 
     /// The fixed logic-only diagnostic may vary the guard for one row.
     /// No persistent setting is stored or exposed to the display API.
-    pub(super) fn send_staged_with_guard(&mut self, guard_periods: u32) -> Result<(), FailedTransfer> {
+    pub(super) fn send_staged_with_guard(
+        &mut self,
+        guard_periods: u32,
+    ) -> Result<(), FailedTransfer> {
         if self.state != TransferState::Staged || !self.routed || guard_periods > 12 {
             self.state = TransferState::Faulted;
             return Err(FailedTransfer {
