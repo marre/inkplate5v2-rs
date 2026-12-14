@@ -72,6 +72,7 @@ struct Bus<'a> {
     writes: usize,
     fail_read: bool,
     lose_pg: bool,
+    forbid_bias: bool,
 }
 
 impl<'a> Bus<'a> {
@@ -84,6 +85,7 @@ impl<'a> Bus<'a> {
             writes: 0,
             fail_read: false,
             lose_pg: false,
+            forbid_bias: false,
         }
     }
 
@@ -133,6 +135,9 @@ impl I2c for Bus<'_> {
                 self.writes += 1;
                 match (address, data[0]) {
                     (0x20, 2) => {
+                        if self.forbid_bias {
+                            assert_eq!(data[1] & 0x37, 0, "logic test asserted panel controls");
+                        }
                         if data[1] & !self.out & 0x10 != 0 {
                             assert_eq!(self.event.get(), Some(Event::Idle));
                         }
@@ -380,4 +385,43 @@ fn refresh_deadline_contains_before_the_next_frame() {
     }
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Faulted);
+}
+
+#[test]
+fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    assert!(c.logic_check(&mut delay, || time.get()).is_ok());
+    assert_eq!(c.scan.rows, 32);
+    assert_eq!(c.scan.starts, 1);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Idle);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+}
+
+#[test]
+fn logic_demo_failure_retains_cleanup_and_never_rearms() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.scan.fail_row = Some(3);
+    match c.logic_check(&mut delay, || time.get()) {
+        Err(diagnostic::Error::Row {
+            index: 2, cleanup, ..
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected logic diagnostic failure"),
+    }
+    assert_eq!(c.scan.rows, 3);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.logic_check(&mut delay, || time.get()).is_err());
+    assert_eq!(c.scan.rows, 3);
 }

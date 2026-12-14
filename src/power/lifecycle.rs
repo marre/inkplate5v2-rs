@@ -327,5 +327,8 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
 
 pub(crate) mod refresh;
 
+#[cfg(any(test, feature = "demo"))]
+pub(crate) mod diagnostic;
+
 #[cfg(test)]
 mod tests;

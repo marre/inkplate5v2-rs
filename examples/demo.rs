@@ -83,11 +83,12 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
+        "Commands: ARM LOGIC CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
+    let mut logic_passed = false;
     loop {
         if !serial.read_ready() {
             delay.delay_millis(10);
@@ -115,8 +116,32 @@ fn main() -> ! {
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
                         }
+                        b"ARM LOGIC CHECK" if board.state() == BoardState::Idle => {
+                            let start = Instant::now();
+                            let result = board.display().logic_check();
+                            logic_passed = result.is_ok();
+                            let _ = writeln!(
+                                serial,
+                                "Logic check: {result:?}; {} us; state={:?}",
+                                start.elapsed().as_micros(),
+                                board.state()
+                            );
+                            if logic_passed {
+                                let _ = writeln!(
+                                    serial,
+                                    "32 rows; bias never requested; digital shutdown verified"
+                                );
+                                let _ = writeln!(
+                                    serial,
+                                    "Check physical timing before authorizing powered demo"
+                                );
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
                         b"ARM DEMO NORMAL" | b"ARM DEMO INVERT"
-                            if board.state() == BoardState::Idle =>
+                            if logic_passed && board.state() == BoardState::Idle =>
                         {
                             pattern::draw(&mut fb, &line[..len] == b"ARM DEMO INVERT");
                             let start = Instant::now();
@@ -138,7 +163,10 @@ fn main() -> ! {
                             }
                         }
                         _ => {
-                            let _ = writeln!(serial, "Rejected command or board not idle");
+                            let _ = writeln!(
+                                serial,
+                                "Rejected: check command, idle state and logic-check prerequisite"
+                            );
                         }
                     }
                 }
