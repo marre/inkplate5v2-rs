@@ -1,0 +1,39 @@
+# Testing and hardware validation
+
+[AGENTS.md](../AGENTS.md) governs safety and merge requirements. See [development](development.md) for setup and CI commands, [API](api.md), [panel timing](panel-timing.md) and [I2S transport](i2s-transport.md) for the contracts under test.
+
+## Verification levels
+
+| Level | Evidence | Does not establish |
+| --- | --- | --- |
+| Host tests | Image layout, waveform encoding, frame plans, pure timing calculations, state transitions and injected errors | Real GPIO timing, DMA, rail voltage or optical output |
+| ESP32 library check | Target-specific types, feature gating and HAL compatibility | Firmware linking, booting or electrical correctness |
+| Linked demo and boot, no panel power | Actual build/boot and explicitly observed safe initialization | Successful scan or optical result |
+| Logic-only instrumented checks | Measured clocks, data ordering, latch and routing where observed | Bias rail safety or optical quality |
+| Authorized powered test | Observed operation on a specific device and revision | All devices, environments or temperatures |
+
+## Automated testing
+
+Run the exact CI checks documented in [development.md](development.md). Keep host tests deterministic; use controlled time and narrow mock interfaces for hardware interactions. Test success, boundary values, repeated use, and failure before and after each relevant state transition. For I2C, include failures where a write may already have reached the device. For DMA, cover bounded wait, descriptor errors, stop failure, and ownership retention. For cleanup, verify attempts continue where required, original and secondary errors remain visible, and uncertain state does not authorize another scan. Check unrelated expander bits are preserved.
+
+Use independent expected values, protocol traces or documented reference vectors with compatible provenance; don't derive every expected result from the production algorithm. Cover image size, edge clipping, nibble ordering, every shade and phase, physical packing/padding and frame ordering. Add regression tests for concrete bugs before or with the fix. Never weaken a test to hide a failure. Host mocks are intentionally limited models, not electrical simulations.
+
+## Device validation gates
+
+Current development is staged; this document does not authorize energizing hardware. Do not flash unreviewed firmware, bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), a reviewed build and a safe test procedure before device work.
+
+Advance only with explicit operator authorization for the relevant stage, successful earlier gates and documented acceptance criteria:
+
+1. Build and link the intended diagnostic firmware; check serial recovery and boot behavior with panel drive and bias disabled.
+2. Verify retained-state containment, digital standby, detached pads and bounded I2C/transport operations using the reviewed logic-only path. Check measured timing and physical pad behavior against the documented sequence where instruments are available. Digital PGOOD is not a rail measurement.
+3. Use a separately reviewed staged bias/power procedure, only when authorized. Verify required logic and bias checks, rail conditions with appropriate measurement where available, and shutdown. If necessary evidence is unavailable, stop and document the gap.
+4. Only after the preceding gates, authorize a full refresh. Verify native and inverse test charts, black/white and eight physical gray shades, edge/row alignment, repeated updates and shutdown. Compare against the observed EPDPi baseline, not its implementation. Check timing, interrupt/Wi-Fi coexistence, and reboot/deep-sleep recovery as separate tests.
+5. Stop on unexpected signals, timing, optical artifacts, faults or uncertain power. Use the reviewed recovery procedure; never automatically retry an uncertain powered operation. Do not claim that a reset or successful host test made the hardware safe.
+
+## Permanent demo target (planned)
+
+Maintain a reproducible demo/test firmware once the reviewed board API and hardware path exist. The demo is an application of the BSP, not a second driver; it should use public APIs, provide clear serial diagnostics and require explicit arming before powered tests. Keep normal boot non-energizing and preserve application ownership of unused resources. Provide native 1280 × 720 patterns with labeled gray steps, alignment marks, thin lines, black/white areas, inversion and repeated refresh. Record build/flash commands and expected output in this document when the target is implemented. No runnable demo or flashing command is promised by this guide.
+
+## Evidence record
+
+For each hardware test record date/operator, exact commit and build configuration, toolchain/dependency versions, board/panel revision and jumper state, test stage/authorization, test pattern, observed digital states, measurements with units and measurement method, errors and cleanup result, and photo/trace references where available. Explicitly label missing measurements and untested behavior. Report actual refresh and scan timings separately where instrumented. Keep evidence tied to the tested revision; the separate EPDPi results are comparison data only.
