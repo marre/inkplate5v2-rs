@@ -4,7 +4,7 @@
 //! GPIO routing is handled separately by the owning scan transport.
 
 use super::{DetachedScan, TransferState};
-use crate::dma_poll::{PollError, wait};
+use crate::dma_poll::{PollError, completed, stopped, wait};
 use crate::scan_profile::{PROFILE, Register, clock_matches};
 use core::sync::atomic::{Ordering, fence};
 use esp_hal::{
@@ -94,6 +94,7 @@ pub(crate) enum TransferError {
     InvalidState,
     BurstConfiguration,
     DescriptorAddress,
+    StaleDmaStatus(u32),
     Poll(PollError),
     Stop(StopFailure),
 }
@@ -108,7 +109,7 @@ fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
 }
 
-/// Reset only after the link has parked. The explicit time guard ensures
+/// Reset only after DMA quiescence has been established. The time guard ensures
 /// TX_RESET is held for more than a module-clock period.
 fn reset_stopped() {
     let regs = I2S1::regs();
@@ -129,16 +130,12 @@ fn request_link_stop() {
     });
 }
 
-fn parked_and_idle() -> bool {
-    let regs = I2S1::regs();
-    regs.out_link().read().outlink_park().bit_is_set() && regs.state().read().tx_idle().bit_is_set()
-}
-
 /// Read-only failure evidence; status can change after the deadline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct StopFailure {
     pub(crate) reason: PollError,
-    pub(crate) outlink_park: bool,
+    pub(crate) dma_pending: bool,
+    pub(crate) out_total_eof: bool,
     pub(crate) tx_idle: bool,
     pub(crate) out_link: u32,
     pub(crate) state: u32,
@@ -149,13 +146,15 @@ pub(crate) struct StopFailure {
     pub(crate) int_raw: u32,
 }
 
-fn stop_failure(reason: PollError) -> StopFailure {
+fn stop_failure(reason: PollError, dma_pending: bool) -> StopFailure {
     let regs = I2S1::regs();
     let link = regs.out_link().read();
     let state = regs.state().read();
+    let raw = regs.int_raw().read();
     StopFailure {
         reason,
-        outlink_park: link.outlink_park().bit_is_set(),
+        dma_pending,
+        out_total_eof: raw.out_total_eof().bit_is_set(),
         tx_idle: state.tx_idle().bit_is_set(),
         out_link: link.bits(),
         state: state.bits(),
@@ -163,20 +162,31 @@ fn stop_failure(reason: PollError) -> StopFailure {
         conf1: regs.conf1().read().bits(),
         clkm_conf: regs.clkm_conf().read().bits(),
         lc_conf: regs.lc_conf().read().bits(),
-        int_raw: regs.int_raw().read().bits(),
+        int_raw: raw.bits(),
     }
 }
 
-pub(super) fn stop() -> Result<(), StopFailure> {
-    let regs = I2S1::regs();
-    regs.conf().modify(|_, w| w.tx_start().clear_bit());
-    request_link_stop();
-    wait(ROW_TIMEOUT_US, now_us, || Ok(parked_and_idle())).map_err(stop_failure)?;
-    fence(Ordering::SeqCst);
-    Ok(())
-}
-
 impl DetachedScan<'_> {
+    /// Classic ESP32 TRM v5.9 register 22.13 reserves OUT_LINK bit 31.
+    /// No PARK indication is assumed. The HAL resets DMA at construction;
+    /// after a start, only a successful finite transfer proves quiescence.
+    /// A stop request or TX_IDLE alone cannot release DMA ownership.
+    pub(super) fn stop(&mut self) -> Result<(), StopFailure> {
+        let regs = I2S1::regs();
+        regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        request_link_stop();
+        wait(ROW_TIMEOUT_US, now_us, || {
+            stopped(
+                self.dma_pending,
+                regs.conf().read().tx_start().bit_is_set(),
+                regs.state().read().tx_idle().bit_is_set(),
+            )
+        })
+        .map_err(|reason| stop_failure(reason, self.dma_pending))?;
+        fence(Ordering::SeqCst);
+        Ok(())
+    }
+
     /// Transfer the staged row using the owned direct control pins.
     /// Source start is released at DMA EOF; latch only after TX idle.
     /// Requires powered routing established by the owning lifecycle.
@@ -188,7 +198,7 @@ impl DetachedScan<'_> {
             self.state = TransferState::Faulted;
             return Err(FailedTransfer {
                 primary: TransferError::InvalidState,
-                stop: stop(),
+                stop: self.stop(),
             });
         }
         self.state = TransferState::Faulted;
@@ -200,13 +210,13 @@ impl DetachedScan<'_> {
             }
             Err(primary) => Err(FailedTransfer {
                 primary,
-                stop: stop(),
+                stop: self.stop(),
             }),
         }
     }
 
     fn transfer(&mut self) -> Result<(), TransferError> {
-        stop().map_err(TransferError::Stop)?;
+        self.stop().map_err(TransferError::Stop)?;
         reset_stopped();
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
@@ -222,7 +232,7 @@ impl DetachedScan<'_> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: I2S1 is exclusively owned by self.parallel, the link
-        // has parked, and the HAL has prepared the static DMA buffer.
+        // is known quiescent, and the HAL has prepared the static DMA buffer.
         // Clear only observed interrupt bits; configure burst mode without
         // auto write-back, and use only the validated descriptor address.
         unsafe {
@@ -231,6 +241,13 @@ impl DetachedScan<'_> {
             regs.out_link()
                 .modify(|_, w| w.outlink_addr().bits((descriptor & 0x000f_ffff) as u32));
         }
+        // A stale completion or descriptor error must not be attributed to
+        // the next row. Check the W1C readback before publishing the start.
+        let raw = regs.int_raw().read();
+        if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
+            return Err(TransferError::StaleDmaStatus(raw.bits()));
+        }
+        self.dma_pending = true;
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
         // The HAL waits for FIFO readiness before starting TX. Preserve
@@ -247,6 +264,9 @@ impl DetachedScan<'_> {
         esp_hal::delay::Delay::new().delay_micros(1);
         self.pins.begin_row();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
+        // The pinned HAL documents that TX_IDLE may remain high for one
+        // sample period after TX_START. Allow it to become meaningful.
+        esp_hal::delay::Delay::new().delay_micros(1);
 
         // EOF is a descriptor event, not an idle-transmitter indication.
         wait(ROW_TIMEOUT_US, now_us, || {
@@ -259,17 +279,31 @@ impl DetachedScan<'_> {
         })
         .map_err(TransferError::Poll)?;
         self.pins.release_source_start();
-        request_link_stop();
+        // The HAL supplies a finite, non-circular descriptor list. Wait
+        // for its fresh total EOF and the distinct transmitter-idle event
+        // before clearing TX_START; never infer completion from STOP alone.
         wait(ROW_TIMEOUT_US, now_us, || {
-            if regs.int_raw().read().out_dscr_err().bit_is_set() {
-                Err(PollError::Descriptor)
-            } else {
-                Ok(parked_and_idle())
-            }
+            let raw = regs.int_raw().read();
+            completed(
+                raw.out_total_eof().bit_is_set(),
+                regs.state().read().tx_idle().bit_is_set(),
+                raw.out_dscr_err().bit_is_set(),
+            )
         })
         .map_err(TransferError::Poll)?;
+        request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                return Err(PollError::Descriptor);
+            }
+            Ok(!regs.conf().read().tx_start().bit_is_set()
+                && regs.state().read().tx_idle().bit_is_set())
+        })
+        .map_err(TransferError::Poll)?;
         fence(Ordering::SeqCst);
+        self.dma_pending = false;
         Ok(())
     }
 }
