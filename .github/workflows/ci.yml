@@ -33,3 +33,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build on-device demo
+        run: cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core

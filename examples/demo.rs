@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+#![no_std]
+#![no_main]
+
+#[path = "demo/pattern.rs"]
+mod pattern;
+
+use core::{fmt::Write, panic::PanicInfo};
+use esp_hal::{
+    clock::CpuClock,
+    delay::Delay,
+    dma_tx_buffer, main,
+    psram::Psram,
+    time::Instant,
+    uart::{Config, Uart},
+};
+use inkplate5v2::{
+    BoardResources, BoardState, DMA_ROW_BYTES, FRAME_BYTES, Framebuffer, Inkplate5V2,
+};
+
+esp_bootloader_esp_idf::esp_app_desc!();
+
+#[panic_handler]
+fn panic(_info: &PanicInfo<'_>) -> ! {
+    // Do not automatically reset and repeat a powered operation.
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
+#[main]
+fn main() -> ! {
+    let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    let mut serial = Uart::new(p.UART0, Config::default().with_baudrate(115_200))
+        .unwrap()
+        .with_tx(p.GPIO1)
+        .with_rx(p.GPIO3);
+    let delay = Delay::new();
+    let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
+    let psram = Psram::new(p.PSRAM, Default::default());
+    let (ptr, capacity) = psram.raw_parts();
+    let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
+    if ptr.is_null() || capacity < FRAME_BYTES {
+        let _ = writeln!(serial, "ERROR: insufficient PSRAM");
+        loop {
+            delay.delay_millis(100);
+        }
+    }
+    // SAFETY: this program exclusively owns PSRAM, installs no allocator
+    // and uses only this checked region for the single image. No DMA
+    // accesses it; the production BSP stages rows into internal SRAM.
+    let bytes = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
+    let mut fb = Framebuffer::new(bytes).unwrap();
+    let resources = BoardResources {
+        i2c: p.I2C0,
+        sda: p.GPIO21,
+        scl: p.GPIO22,
+        i2s: p.I2S1,
+        dma_channel: p.DMA_I2S1,
+        dma_buffer: dma_tx_buffer!(DMA_ROW_BYTES).unwrap(),
+        cl: p.GPIO0,
+        le: p.GPIO2,
+        ckv: p.GPIO32,
+        sph: p.GPIO33,
+        d0: p.GPIO4,
+        d1: p.GPIO5,
+        d2: p.GPIO18,
+        d3: p.GPIO19,
+        d4: p.GPIO23,
+        d5: p.GPIO25,
+        d6: p.GPIO26,
+        d7: p.GPIO27,
+    };
+    let mut board = Inkplate5V2::new(resources);
+    let result = board.initialize();
+    let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
+
+    // Discard input queued before preflight. Commands are complete lines,
+    // with an exact match; malformed or overlong lines cannot arm a scan.
+    while serial.read_ready() {
+        let mut byte = [0];
+        let _ = serial.read(&mut byte);
+    }
+    let _ = writeln!(
+        serial,
+        "Commands: ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
+    );
+    let mut line = [0u8; 32];
+    let mut len = 0;
+    let mut overflow = false;
+    loop {
+        if !serial.read_ready() {
+            delay.delay_millis(10);
+            continue;
+        }
+        let mut byte = [0];
+        if serial.read(&mut byte) != Ok(1) {
+            overflow = true;
+            continue;
+        }
+        match byte[0] {
+            b'\r' | b'\n' => {
+                if overflow {
+                    let _ = writeln!(serial, "Invalid command");
+                } else if len != 0 {
+                    match &line[..len] {
+                        b"STATUS" => {
+                            let _ = writeln!(serial, "State: {:?}", board.state());
+                        }
+                        b"RECOVER" => {
+                            let result = board.display().recover();
+                            let _ = writeln!(serial, "Recovery: {result:?}");
+                            let verified = result
+                                .as_ref()
+                                .is_some_and(|r| r.digital_shutdown_verified());
+                            let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        b"ARM DEMO NORMAL" | b"ARM DEMO INVERT"
+                            if board.state() == BoardState::Idle =>
+                        {
+                            pattern::draw(&mut fb, &line[..len] == b"ARM DEMO INVERT");
+                            let start = Instant::now();
+                            let result = board.display().refresh(fb.as_frame());
+                            let _ = writeln!(
+                                serial,
+                                "Refresh: {result:?}; {} us; state={:?}",
+                                start.elapsed().as_micros(),
+                                board.state()
+                            );
+                            if result.is_ok() {
+                                let _ = writeln!(serial, "Digital shutdown verified");
+                            } else {
+                                let _ = writeln!(serial, "Fault; no automatic retry");
+                            }
+                            // Do not accept a second refresh queued while busy.
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        _ => {
+                            let _ = writeln!(serial, "Rejected command or board not idle");
+                        }
+                    }
+                }
+                len = 0;
+                overflow = false;
+            }
+            value if len < line.len() => {
+                line[len] = value;
+                len += 1;
+            }
+            _ => overflow = true,
+        }
+    }
+}

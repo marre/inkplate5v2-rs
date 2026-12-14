@@ -1,0 +1,3 @@
+# Only the classic ESP32 target needs the embedded linker script.
+[target.xtensa-esp32-none-elf]
+rustflags = ["-C", "link-arg=-Wl,-Tlinkall.x", "-C", "link-arg=-nostartfiles"]
