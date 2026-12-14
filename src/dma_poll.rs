@@ -11,7 +11,11 @@ pub(crate) enum PollError {
 }
 
 /// A TX idle indication alone says nothing about DMA ownership.
-pub(crate) fn stopped(dma_pending: bool, tx_started: bool, tx_idle: bool) -> Result<bool, PollError> {
+pub(crate) fn stopped(
+    dma_pending: bool,
+    tx_started: bool,
+    tx_idle: bool,
+) -> Result<bool, PollError> {
     if tx_started || !tx_idle {
         Ok(false)
     } else if dma_pending {
