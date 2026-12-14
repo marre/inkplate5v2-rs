@@ -415,9 +415,7 @@ fn logic_demo_failure_retains_cleanup_and_never_rearms() {
     c.scan.fail_row = Some(3);
     match c.logic_check(&mut delay, || time.get()) {
         Err(diagnostic::Error::Row {
-            index: 2,
-            cleanup,
-            ..
+            index: 2, cleanup, ..
         }) => assert!(cleanup.verified()),
         _ => panic!("expected logic diagnostic failure"),
     }

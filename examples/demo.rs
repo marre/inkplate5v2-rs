@@ -163,7 +163,10 @@ fn main() -> ! {
                             }
                         }
                         _ => {
-                            let _ = writeln!(serial, "Rejected: check command, idle state and logic-check prerequisite");
+                            let _ = writeln!(
+                                serial,
+                                "Rejected: check command, idle state and logic-check prerequisite"
+                            );
                         }
                     }
                 }
