@@ -81,7 +81,10 @@ fn main() -> ! {
         let mut byte = [0];
         let _ = serial.read(&mut byte);
     }
-    let _ = writeln!(serial, "Commands: ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER");
+    let _ = writeln!(
+        serial,
+        "Commands: ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
+    );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;

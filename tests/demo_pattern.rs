@@ -15,7 +15,10 @@ fn chart_covers_all_shades_and_native_detail() {
     let mut image = vec![0; FRAME_BYTES];
     pattern::draw(&mut Framebuffer::new(&mut image).unwrap(), false);
     for level in 0..8 {
-        assert_eq!(pixel(&image, 64 + level * 144 + 10, 160), (level * 2 + 1) as u8);
+        assert_eq!(
+            pixel(&image, 64 + level * 144 + 10, 160),
+            (level * 2 + 1) as u8
+        );
     }
     assert_eq!(pixel(&image, 64, 320), 0);
     assert_eq!(pixel(&image, 65, 320), 15);
