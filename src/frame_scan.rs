@@ -20,6 +20,8 @@ pub(crate) enum Event<'a> {
     Timing(Step),
     Row(&'a [u8; DMA_ROW_BYTES]),
     RepeatRow,
+    RowsStart,
+    RowsEnd,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -66,6 +68,7 @@ pub(crate) fn run<E>(
         check(start, now_ms())?;
         perform(Event::Timing(step)).map_err(Error::Io)?;
     }
+    perform(Event::RowsStart).map_err(Error::Io)?;
     for y in 0..HEIGHT {
         check(start, now_ms())?;
         if let (Some(frame), Some(phase)) = (image, phase.as_ref()) {
@@ -81,6 +84,7 @@ pub(crate) fn run<E>(
         };
         perform(event).map_err(Error::Io)?;
     }
+    perform(Event::RowsEnd).map_err(Error::Io)?;
     for &step in FRAME_SETTLE {
         check(start, now_ms())?;
         perform(Event::Timing(step)).map_err(Error::Io)?;
@@ -97,6 +101,7 @@ mod tests {
     fn uniform_frame_has_exact_vertical_start_rows_and_settle() {
         let mut edges = 0;
         let mut rows = 0;
+        let mut in_rows = false;
         let result = run(
             Source::Uniform(0xaa),
             || 0,
@@ -111,7 +116,19 @@ mod tests {
                         assert_eq!(step, Step::WaitUs(230));
                         edges += 1;
                     }
+                    Event::RowsStart => {
+                        assert_eq!(edges, FRAME_START.len());
+                        assert_eq!(rows, 0);
+                        assert!(!in_rows);
+                        in_rows = true;
+                    }
+                    Event::RowsEnd => {
+                        assert_eq!(rows, HEIGHT);
+                        assert!(in_rows);
+                        in_rows = false;
+                    }
                     Event::Row(row) => {
+                        assert!(in_rows);
                         assert_eq!(edges, FRAME_START.len());
                         assert!(row[..DRIVE_ROW_BYTES].iter().all(|&b| b == 0xaa));
                         assert!(row[DRIVE_ROW_BYTES..].iter().all(|&b| b == 0));
@@ -119,6 +136,7 @@ mod tests {
                         rows += 1;
                     }
                     Event::RepeatRow => {
+                        assert!(in_rows);
                         assert_eq!(edges, FRAME_START.len());
                         assert!(rows > 0);
                         rows += 1;
@@ -130,6 +148,7 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(rows, 720);
         assert_eq!(edges, FRAME_START.len() + 1);
+        assert!(!in_rows);
     }
 
     #[test]
