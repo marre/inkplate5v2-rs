@@ -74,6 +74,7 @@ pub(crate) trait DiagnosticScan: FrameScan {
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
         guard_periods: u32,
+        repeat: bool,
     ) -> Result<TimingSample, Self::Error>;
 }
 
@@ -167,9 +168,13 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
                     cleanup: self.cleanup(delay, now_ms),
                 });
             }
-            uniform_row([0xaa, 0x55, 0, 0xff][index % 4], &mut row);
+            // Keep the sweep unchanged. The strict check exercises both
+            // freshly staged and repeated transfers for each pattern.
+            let pattern_index = if sweep { index } else { index / 2 };
+            let repeat = !sweep && index % 2 == 1;
+            uniform_row([0xaa, 0x55, 0, 0xff][pattern_index % 4], &mut row);
             let guard = if sweep { GUARD_PERIODS[index / 4] } else { 1 };
-            *sample = match self.scan.measured_row(probe, &row, guard) {
+            *sample = match self.scan.measured_row(probe, &row, guard, repeat) {
                 Ok(actual) => actual,
                 Err(primary) => {
                     return Err(Error::Row {
