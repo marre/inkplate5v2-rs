@@ -19,6 +19,7 @@ pub(crate) enum Source<'a> {
 pub(crate) enum Event<'a> {
     Timing(Step),
     Row(&'a [u8; DMA_ROW_BYTES]),
+    RepeatRow,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -73,7 +74,12 @@ pub(crate) fn run<E>(
             phase.encode(row, &mut logical);
             pack_gray_row(&logical, &mut packed);
         }
-        perform(Event::Row(&packed)).map_err(Error::Io)?;
+        let event = if y != 0 && matches!(source, Source::Uniform(_)) {
+            Event::RepeatRow
+        } else {
+            Event::Row(&packed)
+        };
+        perform(event).map_err(Error::Io)?;
     }
     for &step in FRAME_SETTLE {
         check(start, now_ms())?;
@@ -109,6 +115,12 @@ mod tests {
                         assert_eq!(edges, FRAME_START.len());
                         assert!(row[..DRIVE_ROW_BYTES].iter().all(|&b| b == 0xaa));
                         assert!(row[DRIVE_ROW_BYTES..].iter().all(|&b| b == 0));
+                        assert_eq!(rows, 0);
+                        rows += 1;
+                    }
+                    Event::RepeatRow => {
+                        assert_eq!(edges, FRAME_START.len());
+                        assert!(rows > 0);
                         rows += 1;
                     }
                 }
@@ -133,6 +145,7 @@ mod tests {
             Source::Image { frame, phase: 2 },
             || 0,
             |event| {
+                assert!(!matches!(event, Event::RepeatRow));
                 if let Event::Row(row) = event {
                     let input = if rows == HEIGHT - 1 {
                         [0xff; ROW_BYTES]
@@ -158,7 +171,7 @@ mod tests {
             Source::Uniform(0),
             || 0,
             |event| {
-                if let Event::Row(_) = event {
+                if matches!(event, Event::Row(_) | Event::RepeatRow) {
                     count += 1;
                     if count == 17 {
                         return Err(17);
@@ -179,7 +192,7 @@ mod tests {
             Source::Uniform(0),
             || time.get(),
             |event| {
-                if let Event::Row(_) = event {
+                if matches!(event, Event::Row(_) | Event::RepeatRow) {
                     rows += 1;
                     time.set(FRAME_TIMEOUT_MS);
                 }
