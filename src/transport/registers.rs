@@ -209,6 +209,14 @@ impl DetachedScan<'_> {
         let regs = I2S1::regs();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         request_link_stop();
+        self.verify_stopped()
+    }
+
+    /// Check the same bounded stop predicate without issuing commands.
+    /// This does not establish DMA completion: dma_pending must already
+    /// be false, based on the owner's successful finite-transfer evidence.
+    fn verify_stopped(&self) -> Result<(), StopFailure> {
+        let regs = I2S1::regs();
         wait(ROW_TIMEOUT_US, now_us, || {
             stopped(
                 self.dma_pending,
@@ -243,7 +251,7 @@ impl DetachedScan<'_> {
     /// Repeat only the last successfully completed immutable row. No
     /// buffer fill or burst-layout reconfiguration is needed. The HAL
     /// still prepares descriptors and the peripheral completes a fresh
-    /// finite transfer, including all normal stop/reset/idle checks.
+    /// finite transfer, including all reset/idle checks and post-row stop.
     pub(super) fn send_repeated(&mut self) -> Result<(), FailedTransfer> {
         self.send_row_with_guard(1, true)
     }
@@ -280,7 +288,16 @@ impl DetachedScan<'_> {
     }
 
     fn transfer(&mut self, guard_periods: u32, repeat: bool) -> Result<(), TransferError> {
-        self.stop().map_err(TransferError::Stop)?;
+        if repeat {
+            // Completed is reachable only after the previous row's finite
+            // EOF, drain, explicit stop/clear and latch. No other owner can
+            // start the link. Verify the stopped predicate again, but do
+            // not issue the same stop commands twice. Any failure still
+            // takes the ordinary explicit stop/containment path.
+            self.verify_stopped().map_err(TransferError::Stop)?;
+        } else {
+            self.stop().map_err(TransferError::Stop)?;
+        }
         reset_stopped();
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
