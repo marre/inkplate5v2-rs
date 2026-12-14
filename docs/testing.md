@@ -86,3 +86,18 @@ An earlier rejected command demonstrates rejection in this session, but its exac
 | Shutdown | 701608 |
 
 Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp and compiler-layout effects are not isolated. The separate EPDPi baseline has different measurement boundaries and verification semantics. Prioritize a narrow paired-read experiment: repeated fresh snapshots dominate the rail checks and SPV operations; preserve all checked values and their order. Compare against this profiled revision before touching DMA descriptor handling or encoding.
+
+## Paired expander reads benchmark
+
+[PR #45 first hardware report](https://github.com/marre/inkplate5v2-rs/pull/45#issuecomment-7717643422) and [repeat report](https://github.com/marre/inkplate5v2-rs/pull/45#issuecomment-7717727580), inferred heads 0eacb7f295f0d68451ec6b66cde033b575b540cd and c201b93194c5add3b98609309c9fcf4bba9bb8d6 (the latter only reformats a test helper). Merged as bf476c1b3236ad3fc70c1608dd4fcfac6c61e23b after green CI run 49421418631 and independent Codex review. Both logic checks passed in 691576 us, bias checks in 773552/773549 us; four refreshes succeeded with verified digital shutdown and Idle. Operator confirmed good appearance in the first session. Mean outer elapsed 4480681.75 us, 240330.25 us (5.09%) below #44; both sessions have the same mean scan time, 3702128 us. Exact running ELF hash, physical measurements, explicit command/authorization record and toolchain/board details remain unverified.
+
+| Mean phase (us) | Measured |
+| --- | ---: |
+| Full refresh (outer timer) | 4480681.75 |
+| Panel scan | 3702128 |
+| All pre/post rail checks | 282324 |
+| All SPV (subset of setup) | 233652 |
+| Uniform rows | 1896545 |
+| Image rows | 1262946.5 |
+
+The rail and SPV savings account for 219440.5 us of the 220641 us scan reduction. Row processing is essentially unchanged. Use this baseline for the next narrow transport experiment; do not treat the separate historical sender timings as identical measurement boundaries.
