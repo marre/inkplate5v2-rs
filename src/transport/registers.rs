@@ -5,7 +5,7 @@
 
 use super::{DetachedScan, Pins, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
-use crate::scan_profile::{PROFILE, Register, clock_matches};
+use crate::scan_profile::{PROFILE, Register, clock_matches, source_release_guard_cycles};
 use core::sync::atomic::{Ordering, fence};
 use esp_hal::{
     dma::{BurstConfig, DmaTxBuffer},
@@ -136,6 +136,7 @@ fn request_link_stop() {
 #[esp_hal::ram]
 fn start_and_release(pins: &mut Pins<'_>) -> Result<(), PollError> {
     let regs = I2S1::regs();
+    let guard = source_release_guard_cycles(esp_hal::clock::cpu_clock().as_hz());
     let start = now_us();
     pins.begin_row();
     regs.conf().modify(|_, w| w.tx_start().set_bit());
@@ -152,7 +153,14 @@ fn start_and_release(pins: &mut Pins<'_>) -> Result<(), PollError> {
                 Ok(raw.out_total_eof().bit_is_set())
             }
         },
-        || pins.release_source_start(),
+        || {
+            // The IRAM build measured 319 active clocks, one short of
+            // the 320-clock baseline. Wait nominally one source period
+            // using the HAL's re-exported Xtensa core-cycle primitive.
+            // Call overhead and pad synchronization still require a test.
+            esp_hal::xtensa_lx::timer::delay(guard);
+            pins.release_source_start();
+        },
     )
 }
 
