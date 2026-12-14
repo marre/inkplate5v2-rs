@@ -44,4 +44,18 @@ For each hardware test record date/operator, exact commit and build configuratio
 
 ## First strict logic-only hardware result
 
-Operator report, 2026-12-14, [PR #40](https://github.com/marre/inkplate5v2-rs/pull/40#issuecomment-7716452230), inferred build revision 4b78753460306d99dc14e94445411d8b4fcd5f51 (serial log has no embedded build hash), merged as 07052f4bcd4980422d5c61953e347e3ea97a8e04 after green CI #120 and independent Codex review. The strict check completed 32/32 rows with CL=336, SPH-low=320, LE=1 and D0/D1-high counts matching the four patterns on every row; 756716 us elapsed; Idle, bias never requested, verified digital shutdown. The characterization in the same PR identified one nominal source-period guard as the matching setting. Exact running ELF hash, full toolchain/dependency resolution, board/jumper confirmation and physical timing/rail measurements remain to be recorded. No powered test has been performed. The next stage is the separately authorized bias-only diagnostic; see demo.md. No timing or transport modifications are implied by this evidence.
+Operator report, 2026-12-14, [PR #40](https://github.com/marre/inkplate5v2-rs/pull/40#issuecomment-7716452230), inferred build revision 4b78753460306d99dc14e94445411d8b4fcd5f51 (serial log has no embedded build hash), merged as 07052f4bcd4980422d5c61953e347e3ea97a8e04 after green CI #120 and independent Codex review. The strict check completed 32/32 rows with CL=336, SPH-low=320, LE=1 and D0/D1-high counts matching the four patterns on every row; 756716 us elapsed; Idle, bias never requested, verified digital shutdown. The characterization in the same PR identified one nominal source-period guard as the matching setting. Exact running ELF hash, full toolchain/dependency resolution, board/jumper confirmation and physical timing/rail measurements remain to be recorded. At this milestone no powered test had been performed. The subsequent bias and refresh results are recorded below. No timing or transport modifications are implied by this evidence.
+
+## First powered hardware result
+
+Operator report on 2026-12-14, [PR #41](https://github.com/marre/inkplate5v2-rs/pull/41#issuecomment-7716801463). Inferred tested head 6206ad4c2a40b3043b08450a7cd8013197d1d6bf, merged as c008677a5958a1dc9646fc721d59490083a24843 after green CI #123 and independent Codex review. The log does not embed a commit or ELF hash.
+
+| Operation | Reported duration | Result |
+| --- | ---: | --- |
+| Initialization | Not reported | Idle, 4194304 bytes PSRAM |
+| Strict logic check | 752007 us | 32 rows, 336/320/1, expected data counts, Idle |
+| Bias check | 786791 us | Verified digital indicators and shutdown, OE never requested, no scan, Idle |
+| Full refresh 1 | 4769854 us | Ok, digital shutdown verified, Idle |
+| Full refresh 2 | 4769852 us | Ok, digital shutdown verified, Idle |
+
+An earlier rejected command demonstrates rejection in this session, but its exact text was not reported. The operator described the optical result as looking good. The specific refresh commands, individual shade/alignment observations, photographs, measured rail voltages and physical pulse timing were not supplied. Full-refresh timings include power cycling and are not scan-only measurements. This is initial functional evidence on one device, not release qualification. Board/jumper confirmation, toolchain/dependency evidence, scope/rail measurements, watchdog/reset behavior, explicit stage authorization records, temperature range and application coexistence remain open. No change to the tested firmware is implied. Preserve the staged gates and do not optimize before establishing a stable baseline.
