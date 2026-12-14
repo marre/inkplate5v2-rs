@@ -10,7 +10,7 @@ cargo +esp build --release --example demo --features demo --target xtensa-esp32-
 
 The example is checked by target CI. Confirm the original full-flash backup and ROM recovery before flashing. This is unvalidated bring-up firmware, not a release. Perform the logic-only transport check and verify physical timing before first authorized powered testing.
 
-UART0, 115200 baud. Boot initializes PSRAM and performs digital standby and detached transport preparation. No refresh at boot. Commands are exact complete lines:
+UART0, 115200 baud. Boot performs digital standby and detached transport preparation before PSRAM setup. No refresh at boot. Commands are exact complete lines:
 
 - `STATUS`: print board state.
 - `ARM LOGIC CHECK`: run 32 fixed rows with only panel logic enabled; required once per boot before powered demo.
@@ -20,7 +20,7 @@ UART0, 115200 baud. Boot initializes PSRAM and performs digital standby and deta
 
 The chart has a white margin, black border, four distinct corner markers, eight native physical shade patches, one-pixel vertical and horizontal patterns, an 8-pixel checkerboard and black/striped bars. The host test checks shade values, orientation markers, native detail and exact bytewise inversion.
 
-After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. No powered test has been performed. This minimal demo does not configure a custom watchdog policy; review watchdog and panic/reset behavior before powered validation. No external images or assets are used.
+After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. No powered test has been performed. The demo configures an independent 30-second system-reset watchdog; its actual timeout and retained-power recovery behavior still require hardware validation. No external images or assets are used.
 
 ## First hardware session
 
@@ -30,3 +30,9 @@ After refresh, serial reports elapsed microseconds, result and board state. Succ
 4. Only after independent logic-only validation and watchdog/panic behavior review, explicitly authorize a powered test with `ARM DEMO NORMAL`, followed by `ARM DEMO INVERT` if successful. Record appearance, timings and digital shutdown evidence. A failed operation requires containment and investigation, not automatic retry.
 
 Counter implementation uses only the pinned esp-hal PCNT Unit and frozen GPIO input-route APIs. No additional pins, raw register writes, or changes to the normal display resource bundle. Counter input routing occurs only after checked logic activation; pad detachment and power containment remain the responsibility of the production lifecycle. The expected counts are the previously validated regression values, not yet measurements from this BSP.
+
+## Watchdog and reset behavior
+
+At the pinned revision, [esp-hal init](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/lib.rs#L770) disables the RTC and both timer-group watchdogs. The demo explicitly enables TIMG1's main watchdog (Stage0 system reset, 30 seconds). TIMG0 is reserved for HAL's LACT monotonic clock. The watchdog is fed only at idle command boundaries and immediately before a bounded operation; not from a timer ISR, a row loop or a panic handler. Normal driver deadlines remain the primary containment mechanism. Thirty seconds is a conservative outer bring-up deadline, not a measured safe exposure time.
+
+A panic or hang after watchdog setup will trigger a reset, not a guaranteed rail shutdown. The external expander and PMIC can retain state across MCU reset, and reset may disturb scan pads while rails are active. On every boot the demo performs board preflight and attempts retained-power containment before PSRAM initialization. A failed initialization cannot arm a refresh, and serial authorization is not retained across reset. No reset path is treated as verified off. The demo is for supervised bring-up only; if shutdown cannot be verified or the device stops responding, remove board power and investigate before trying again. Do not deliberately induce a panic or watchdog reset with high-voltage bias active. Validate watchdog/reset behavior with bias disabled first. The production library does not own application watchdog resources.
