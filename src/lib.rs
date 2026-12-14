@@ -36,3 +36,8 @@ mod power;
 // Internal panel timing, consumed by the future scan transport.
 #[allow(dead_code)]
 mod timing;
+
+// Classic ESP32 scan ownership; no public power or transfer entry point.
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+#[allow(dead_code)]
+mod transport;
