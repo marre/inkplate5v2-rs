@@ -38,13 +38,13 @@ fn shade(x: usize, y: usize) -> u8 {
 
     // Native one-pixel patterns, not scaled images.
     if (64..416).contains(&x) && (320..544).contains(&y) {
-        return if x % 2 == 0 { 0 } else { 15 };
+        return if x.is_multiple_of(2) { 0 } else { 15 };
     }
     if (464..816).contains(&x) && (320..544).contains(&y) {
-        return if y % 2 == 0 { 0 } else { 15 };
+        return if y.is_multiple_of(2) { 0 } else { 15 };
     }
     if (864..1216).contains(&x) && (320..544).contains(&y) {
-        return if (x / 8 + y / 8) % 2 == 0 { 0 } else { 15 };
+        return if (x / 8 + y / 8).is_multiple_of(2) { 0 } else { 15 };
     }
     if (112..624).contains(&x) && (592..640).contains(&y) {
         return 0;
