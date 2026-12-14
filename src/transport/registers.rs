@@ -4,7 +4,7 @@
 //! GPIO routing is handled separately by the owning scan transport.
 
 use super::{DetachedScan, TransferState};
-use crate::dma_poll::{PollError, completed, stopped, wait};
+use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
 use crate::scan_profile::{PROFILE, Register, clock_matches};
 use core::sync::atomic::{Ordering, fence};
 use esp_hal::{
@@ -263,22 +263,30 @@ impl DetachedScan<'_> {
         .map_err(TransferError::Poll)?;
         esp_hal::delay::Delay::new().delay_micros(1);
         self.pins.begin_row();
+        let start = now_us();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
-        // The pinned HAL documents that TX_IDLE may remain high for one
-        // sample period after TX_START. Allow it to become meaningful.
-        esp_hal::delay::Delay::new().delay_micros(1);
 
         // EOF is a descriptor event, not an idle-transmitter indication.
-        wait(ROW_TIMEOUT_US, now_us, || {
-            let raw = regs.int_raw().read();
-            if raw.out_dscr_err().bit_is_set() {
-                Err(PollError::Descriptor)
-            } else {
-                Ok(raw.out_total_eof().bit_is_set())
-            }
-        })
+        // Release SPH at observation, before reading the deadline clock.
+        // The 16 trailing clocks leave very little time for software.
+        wait_edge(
+            start,
+            ROW_TIMEOUT_US,
+            now_us,
+            || {
+                let raw = regs.int_raw().read();
+                if raw.out_dscr_err().bit_is_set() {
+                    Err(PollError::Descriptor)
+                } else {
+                    Ok(raw.out_total_eof().bit_is_set())
+                }
+            },
+            || self.pins.release_source_start(),
+        )
         .map_err(TransferError::Poll)?;
-        self.pins.release_source_start();
+        // TX_IDLE may initially be high after TX_START. Preserve the
+        // HAL-derived guard before testing idle, not before the SPH edge.
+        esp_hal::delay::Delay::new().delay_micros(1);
         // The HAL supplies a finite, non-circular descriptor list. Wait
         // for its fresh total EOF and the distinct transmitter-idle event
         // before clearing TX_START; never infer completion from STOP alone.
