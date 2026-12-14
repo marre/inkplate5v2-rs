@@ -156,3 +156,33 @@ impl DetachedScan<'_> {
 mod registers;
 
 mod pins;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ScanError {
+    Route(pins::RouteError),
+    Stage(registers::TransferError),
+    Transfer(registers::FailedTransfer),
+}
+
+impl crate::power::lifecycle::ScanControl for DetachedScan<'_> {
+    type Error = ScanError;
+
+    fn establish_idle(&mut self) -> Result<(), Self::Error> {
+        self.route_powered_idle().map_err(ScanError::Route)
+    }
+
+    fn quiesce(&mut self) -> Result<(), Self::Error> {
+        DetachedScan::quiesce(self).map_err(ScanError::Route)
+    }
+}
+
+impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
+    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
+        DetachedScan::direct_step(self, step).map_err(ScanError::Route)
+    }
+
+    fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
+        self.stage(row).map_err(ScanError::Stage)?;
+        self.send_staged().map_err(ScanError::Transfer)
+    }
+}

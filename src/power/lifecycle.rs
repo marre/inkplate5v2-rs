@@ -7,6 +7,7 @@ use super::{
     Control, LatchError, Observation, bias, cold_start, containment, deassert_latch, inspect,
     logic, recovery, standby,
 };
+use crate::frame_scan::{self, Event, Source};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -26,6 +27,17 @@ pub(crate) trait ScanControl {
 
     fn establish_idle(&mut self) -> Result<(), Self::Error>;
     fn quiesce(&mut self) -> Result<(), Self::Error>;
+}
+
+/// Only these two scan operations are exposed at the frame boundary.
+pub(crate) trait FrameScan: ScanControl {
+    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error>;
+    fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error>;
+}
+
+pub(crate) enum FrameIoError<I, T> {
+    Power(bias::Error<I>),
+    Transport(T),
 }
 
 pub(crate) enum SuppressError<I> {
@@ -66,6 +78,10 @@ pub(crate) enum InitError<I> {
 pub(crate) enum OperationError<I, T> {
     InvalidState(State),
     Logic(logic::EnableError<I>),
+    Frame {
+        primary: frame_scan::Error<FrameIoError<I, T>>,
+        cleanup: Cleanup<I, T>,
+    },
     Transport {
         primary: T,
         cleanup: Cleanup<I, T>,
@@ -185,6 +201,50 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         }
         if let Err(primary) = send(&mut self.scan) {
             return Err(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        self.state = State::On;
+        Ok(())
+    }
+
+    /// Execute exactly one complete frame with the same shared I2C owner.
+    /// No arbitrary application callback or raw power access is exposed.
+    pub(crate) fn scan_frame<D: DelayNs>(
+        &mut self,
+        source: Source<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>>
+    where
+        T: FrameScan,
+    {
+        if self.state != State::On {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        if let Err(primary) = bias::verify_output(&mut self.bus) {
+            return Err(OperationError::Bias {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let result = frame_scan::run(source, &mut now_ms, |event| match event {
+            Event::Timing(crate::timing::Step::Spv(high)) => {
+                bias::set_scan_spv(&mut self.bus, high).map_err(FrameIoError::Power)
+            }
+            Event::Timing(step) => self.scan.direct_step(step).map_err(FrameIoError::Transport),
+            Event::Row(row) => self.scan.send_row(row).map_err(FrameIoError::Transport),
+        });
+        if let Err(primary) = result {
+            return Err(OperationError::Frame {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = bias::verify_output(&mut self.bus) {
+            return Err(OperationError::Bias {
                 primary,
                 cleanup: self.cleanup(delay, now_ms),
             });

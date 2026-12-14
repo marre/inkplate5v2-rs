@@ -135,6 +135,15 @@ pub(crate) fn verify_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> 
     verify_live(bus, BIASED | OE)
 }
 
+/// Only the owning frame scanner may toggle SPV in the fully enabled state.
+/// Require the opposite starting level and preserve every other latch bit.
+pub(super) fn set_scan_spv<I: I2c>(bus: &mut I, high: bool) -> Result<(), Error<I::Error>> {
+    let full = BIASED | OE;
+    let low = full & !0x04;
+    let (from, to) = if high { (low, full) } else { (full, low) };
+    transition(bus, from, to, true)
+}
+
 /// Request bias only after verified refresh logic and direct-pin idle
 /// establishment. The caller must handle *every* error as a possible live
 /// power state, retain resources, and run transport quiescence/recovery.
