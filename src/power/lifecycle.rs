@@ -245,6 +245,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         source: Source<'_>,
         delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
+        mut observe: impl FnMut(refresh::ProfileEvent),
     ) -> Result<(), OperationError<I::Error, T::Error>>
     where
         T: FrameScan,
@@ -259,13 +260,25 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
+        observe(refresh::ProfileEvent::RailBeforeDone);
         let result = frame_scan::run(source, &mut now_ms, |event| match event {
             Event::Timing(crate::timing::Step::Spv(high)) => {
-                bias::set_scan_spv(&mut self.bus, high).map_err(FrameIoError::Power)
+                observe(refresh::ProfileEvent::SpvStart);
+                let result = bias::set_scan_spv(&mut self.bus, high).map_err(FrameIoError::Power);
+                observe(refresh::ProfileEvent::SpvEnd);
+                result
             }
             Event::Timing(step) => self.scan.direct_step(step).map_err(FrameIoError::Transport),
             Event::Row(row) => self.scan.send_row(row).map_err(FrameIoError::Transport),
             Event::RepeatRow => self.scan.repeat_row().map_err(FrameIoError::Transport),
+            Event::RowsStart => {
+                observe(refresh::ProfileEvent::RowsStart);
+                Ok(())
+            }
+            Event::RowsEnd => {
+                observe(refresh::ProfileEvent::RowsEnd);
+                Ok(())
+            }
         });
         if let Err(primary) = result {
             return Err(OperationError::Frame {
@@ -273,6 +286,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
+        observe(refresh::ProfileEvent::BodyDone);
         if let Err(primary) = bias::verify_output(&mut self.bus) {
             return Err(OperationError::Bias {
                 primary,
@@ -280,6 +294,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             });
         }
         self.state = State::On;
+        observe(refresh::ProfileEvent::FrameDone);
         Ok(())
     }
 
