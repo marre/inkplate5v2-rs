@@ -511,7 +511,9 @@ fn timing_sweep_records_all_guards_and_never_qualifies_power() {
     assert_eq!(report.samples[0].counts.sph_low, 319);
     for (group, guard) in report
         .samples
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip([0, 1, 2, 3, 4, 6, 8, 12])
     {
         for (sample, pattern) in group.iter().zip([0xaa, 0x55, 0, 0xff]) {
