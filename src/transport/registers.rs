@@ -95,12 +95,13 @@ pub(crate) enum TransferError {
     BurstConfiguration,
     DescriptorAddress,
     Poll(PollError),
+    Stop(StopFailure),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FailedTransfer {
     pub(crate) primary: TransferError,
-    pub(crate) stop: Result<(), PollError>,
+    pub(crate) stop: Result<(), StopFailure>,
 }
 
 fn now_us() -> u64 {
@@ -133,11 +134,44 @@ fn parked_and_idle() -> bool {
     regs.out_link().read().outlink_park().bit_is_set() && regs.state().read().tx_idle().bit_is_set()
 }
 
-pub(super) fn stop() -> Result<(), PollError> {
+/// Read-only failure evidence; status can change after the deadline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct StopFailure {
+    pub(crate) reason: PollError,
+    pub(crate) outlink_park: bool,
+    pub(crate) tx_idle: bool,
+    pub(crate) out_link: u32,
+    pub(crate) state: u32,
+    pub(crate) conf: u32,
+    pub(crate) conf1: u32,
+    pub(crate) clkm_conf: u32,
+    pub(crate) lc_conf: u32,
+    pub(crate) int_raw: u32,
+}
+
+fn stop_failure(reason: PollError) -> StopFailure {
+    let regs = I2S1::regs();
+    let link = regs.out_link().read();
+    let state = regs.state().read();
+    StopFailure {
+        reason,
+        outlink_park: link.outlink_park().bit_is_set(),
+        tx_idle: state.tx_idle().bit_is_set(),
+        out_link: link.bits(),
+        state: state.bits(),
+        conf: regs.conf().read().bits(),
+        conf1: regs.conf1().read().bits(),
+        clkm_conf: regs.clkm_conf().read().bits(),
+        lc_conf: regs.lc_conf().read().bits(),
+        int_raw: regs.int_raw().read().bits(),
+    }
+}
+
+pub(super) fn stop() -> Result<(), StopFailure> {
     let regs = I2S1::regs();
     regs.conf().modify(|_, w| w.tx_start().clear_bit());
     request_link_stop();
-    wait(ROW_TIMEOUT_US, now_us, || Ok(parked_and_idle()))?;
+    wait(ROW_TIMEOUT_US, now_us, || Ok(parked_and_idle())).map_err(stop_failure)?;
     fence(Ordering::SeqCst);
     Ok(())
 }
@@ -172,7 +206,7 @@ impl DetachedScan<'_> {
     }
 
     fn transfer(&mut self) -> Result<(), TransferError> {
-        stop().map_err(TransferError::Poll)?;
+        stop().map_err(TransferError::Stop)?;
         reset_stopped();
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
