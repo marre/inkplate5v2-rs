@@ -91,3 +91,7 @@ Original Apache-2.0 code composed with the guarded wake and recovery primitives.
 ## Refresh logic boundary
 
 Original Apache-2.0 extension of logic activation. Set and verify the display clock gate with all direct pads detached before WAKEUP and logic supply activation, matching the validated baseline's order. Diagnostic mode keeps the gate off. The gate is checked at each logic boundary; failures retain recovery results. High voltage, direct pin idle establishment and OE remain outside this change. No physical hardware tests.
+
+## Bias-only ramp
+
+New Apache-2.0 implementation of the board's documented power-up requirements: gate enabled and logic supply verified first; direct pads must be established in powered idle by the future integration layer. Assert GMODE/SPV, then PWRUP, poll both PG indicators within a 500 ms budget, check TPS65186 fault status, allow a 1 ms guard, assert VCOM_CTRL and verify the biased state after another 1 ms guard. OE stays low. Register semantics from TI TPS65186 documentation, operational ordering and timing from hardware-validated baseline requirements, and MIT MicroPython TPS65186 driver. No VCOM register programming or EEPROM writes. On any failure, the owning integration layer must treat the state as potentially energized and quiesce transport before recovery; this private module cannot be used as a standalone public power-up API. No restricted source imported. Hardware voltage and timing validation remains outstanding.
