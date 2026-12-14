@@ -322,3 +322,5 @@ mod logic;
 mod bias;
 
 pub(crate) mod lifecycle;
+
+mod pgood;
