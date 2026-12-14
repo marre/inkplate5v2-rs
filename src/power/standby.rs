@@ -20,6 +20,7 @@ pub(crate) enum Error<E> {
     UnexpectedRails(discharge::RailStatus),
 }
 
+#[derive(Debug)]
 pub(crate) struct Report<E> {
     pub(crate) standby: Result<discharge::RailStatus, Error<E>>,
     pub(crate) sleep: Result<(), LatchError<E>>,

@@ -8,6 +8,7 @@ use super::{
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
+#[derive(Debug)]
 pub(crate) struct RecoveryReport<E> {
     pub(crate) request: containment::RequestReport<E>,
     pub(crate) rails: Result<discharge::RailStatus, discharge::Error<E>>,

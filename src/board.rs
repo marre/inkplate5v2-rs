@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Target board API; owns all display resources even after a failed operation.
+
+use crate::{
+    BoardResources, DmaCapacityError, Frame,
+    power::lifecycle::{
+        Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError,
+    },
+    transport::{self, PendingScan, ScanError, ScanSlot},
+};
+use esp_hal::{
+    Blocking,
+    delay::Delay,
+    i2c::master::{Config, ConfigError, Error, I2c, SoftwareTimeout},
+    peripherals::{GPIO21, GPIO22},
+    time::{Duration, Instant, Rate},
+};
+
+type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>>;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoardState {
+    Uninitialized,
+    Idle,
+    Faulted,
+}
+
+#[derive(Debug)]
+#[allow(dead_code)]
+enum InitCause {
+    InvalidState,
+    Capacity(DmaCapacityError),
+    Bus(ConfigError),
+    Power(InitError<Error, ScanError>),
+}
+
+/// Detailed debug output preserves the initialization failure and any
+/// containment evidence. The board remains owned by the caller.
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct BoardInitError(InitCause);
+
+#[derive(Debug)]
+#[allow(dead_code)]
+enum RefreshCause {
+    NotInitialized,
+    Refresh(RefreshError<Error, ScanError>),
+}
+
+/// A failed refresh never authorizes a retry. Debug output includes the
+/// failed frame and cleanup evidence where applicable.
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct RefreshFailure(RefreshCause);
+
+#[derive(Debug)]
+pub struct RecoveryOutcome {
+    result: Result<Cleanup<Error, ScanError>, OperationError<Error, ScanError>>,
+}
+
+impl RecoveryOutcome {
+    /// Digital evidence only; not a physical rail-voltage measurement.
+    pub fn digital_shutdown_verified(&self) -> bool {
+        self.result.as_ref().is_ok_and(Cleanup::verified)
+    }
+}
+
+enum Owned<'d> {
+    Pending(BoardResources<'d>),
+    Controller(PowerController<'d>),
+    // I2c::new consumes its peripheral token even on ConfigError. Retain
+    // untouched scan and pin tokens; this terminal state requires reset.
+    BusFailed {
+        _scan: PendingScan<'d>,
+        _sda: GPIO21<'d>,
+        _scl: GPIO22<'d>,
+    },
+}
+
+pub struct Inkplate5V2<'d> {
+    owned: Option<Owned<'d>>,
+}
+
+fn now_ms() -> u64 {
+    Instant::now().duration_since_epoch().as_millis()
+}
+
+impl<'d> Inkplate5V2<'d> {
+    /// Inert constructor. Does not access GPIO, I2C, I2S or panel power.
+    pub fn new(resources: BoardResources<'d>) -> Self {
+        Self {
+            owned: Some(Owned::Pending(resources)),
+        }
+    }
+
+    /// Initialize I2C first, then inspect/contain retained power and verify
+    /// standby before configuring detached scan pads. Never requests HV.
+    /// On failure the board retains its resources and cannot refresh.
+    pub fn initialize(&mut self) -> Result<(), BoardInitError> {
+        match self.owned.as_ref() {
+            Some(Owned::Pending(resources)) => resources
+                .validate()
+                .map_err(|error| BoardInitError(InitCause::Capacity(error)))?,
+            _ => return Err(BoardInitError(InitCause::InvalidState)),
+        }
+        let Some(Owned::Pending(resources)) = self.owned.take() else {
+            unreachable!("checked pending resources");
+        };
+        let (bus, scan) = transport::split(resources);
+        let config = Config::default()
+            .with_frequency(Rate::from_khz(400))
+            .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(20)));
+        let i2c = match I2c::new(bus.i2c, config) {
+            Ok(i2c) => i2c.with_sda(bus.sda).with_scl(bus.scl),
+            Err(error) => {
+                self.owned = Some(Owned::BusFailed {
+                    _scan: scan,
+                    _sda: bus.sda,
+                    _scl: bus.scl,
+                });
+                return Err(BoardInitError(InitCause::Bus(error)));
+            }
+        };
+        self.owned = Some(Owned::Controller(Controller::new(i2c, ScanSlot::new(scan))));
+        let Some(Owned::Controller(controller)) = self.owned.as_mut() else {
+            unreachable!("stored controller");
+        };
+        controller
+            .initialize(&mut Delay::new(), now_ms)
+            .map_err(|error| BoardInitError(InitCause::Power(error)))
+    }
+
+    pub fn state(&self) -> BoardState {
+        match self.owned.as_ref() {
+            Some(Owned::Pending(_)) => BoardState::Uninitialized,
+            Some(Owned::Controller(c)) if c.state() == State::Idle => BoardState::Idle,
+            _ => BoardState::Faulted,
+        }
+    }
+
+    /// The display borrows the entire board, including its shared bus.
+    pub fn display(&mut self) -> Display<'_, 'd> {
+        Display { board: self }
+    }
+}
+
+pub struct Display<'a, 'd> {
+    board: &'a mut Inkplate5V2<'d>,
+}
+
+impl Display<'_, '_> {
+    /// Blocking full refresh; returns success only after checked shutdown.
+    /// Calling this method explicitly authorizes panel power-up. Applications
+    /// must first validate the board and supply an appropriate watchdog policy.
+    pub fn refresh(&mut self, frame: Frame<'_>) -> Result<(), RefreshFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(RefreshFailure(RefreshCause::NotInitialized));
+        };
+        controller
+            .refresh(frame, &mut Delay::new(), now_ms)
+            .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))
+    }
+
+    /// Attempt containment; success never clears the fault or rearms.
+    /// Returns None when no I2C controller could be constructed.
+    pub fn recover(&mut self) -> Option<RecoveryOutcome> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return None;
+        };
+        Some(RecoveryOutcome {
+            result: controller.recover(&mut Delay::new(), now_ms),
+        })
+    }
+}

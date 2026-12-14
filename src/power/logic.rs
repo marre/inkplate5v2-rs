@@ -37,6 +37,7 @@ pub(crate) enum Error<E> {
     },
 }
 
+#[derive(Debug)]
 pub(crate) enum EnableError<E> {
     BeforeWake(Error<E>),
     AfterWake {
