@@ -7,7 +7,11 @@ use inkplate5v2::{FRAME_BYTES, Framebuffer, WIDTH};
 
 fn pixel(bytes: &[u8], x: usize, y: usize) -> u8 {
     let byte = bytes[y * (WIDTH / 2) + x / 2];
-    if x.is_multiple_of(2) { byte >> 4 } else { byte & 15 }
+    if x.is_multiple_of(2) {
+        byte >> 4
+    } else {
+        byte & 15
+    }
 }
 
 #[test]
