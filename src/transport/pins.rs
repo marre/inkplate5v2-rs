@@ -75,6 +75,7 @@ impl Pins<'_> {
         self.ckv.set_high();
     }
 
+    #[inline]
     pub(super) fn release_source_start(&mut self) {
         self.sph.set_high();
     }
