@@ -84,10 +84,19 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
 /// Holds the HAL I2S1/DMA and clock guards without connecting any physical
 /// output. The generic HAL's configuration is NOT the ED052TC4 scan
 /// configuration. There is intentionally no route or start method yet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TransferState {
+    Unconfigured,
+    Ready,
+    Staged,
+    Faulted,
+}
+
 pub(crate) struct DetachedScan<'d> {
     parallel: I2sParallel<'d, Blocking>,
     buffer: DmaTxBuf,
     pins: Pins<'d>,
+    state: TransferState,
 }
 
 impl<'d> PendingScan<'d> {
@@ -120,21 +129,24 @@ impl<'d> PendingScan<'d> {
             parallel,
             buffer: self.buffer,
             pins,
+            state: TransferState::Unconfigured,
         })
     }
 }
 
 impl DetachedScan<'_> {
-    /// Stage a previously packed row and set the DMA descriptor length.
-    /// This owner has no active-transfer API, so no DMA operation can
-    /// observe this mutation. The future transfer implementation must
-    /// retain that invariant, including on timeout.
-    pub(crate) fn stage(&mut self, packed: &[u8; DMA_ROW_BYTES]) {
+    /// Stage only when no DMA access is possible. A faulted owner never
+    /// exposes or rewrites its buffer or descriptors.
+    pub(crate) fn stage(
+        &mut self,
+        packed: &[u8; DMA_ROW_BYTES],
+    ) -> Result<(), registers::TransferError> {
+        if !matches!(self.state, TransferState::Ready | TransferState::Staged) {
+            return Err(registers::TransferError::InvalidState);
+        }
         self.buffer.fill(packed);
-    }
-
-    pub(crate) fn staged_len(&self) -> usize {
-        self.buffer.len()
+        self.state = TransferState::Staged;
+        Ok(())
     }
 }
 

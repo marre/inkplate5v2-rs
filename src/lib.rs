@@ -45,3 +45,7 @@ mod transport;
 // Pure register profile, also verified by host tests.
 #[allow(dead_code)]
 mod scan_profile;
+
+// Host-testable bounded transfer polling.
+#[allow(dead_code)]
+mod dma_poll;

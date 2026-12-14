@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Local I2S1 register access. Never writes the shared clock tree.
-//! No transfer or GPIO routing is implemented here.
+//! The transfer engine remains disconnected from physical output routing.
 
-use super::DetachedScan;
+use super::{DetachedScan, TransferState};
+use crate::dma_poll::{PollError, wait};
 use crate::scan_profile::{PROFILE, Register, clock_matches};
-use esp_hal::peripherals::I2S1;
+use core::sync::atomic::{Ordering, fence};
+use esp_hal::{
+    dma::{BurstConfig, DmaTxBuffer},
+    peripherals::I2S1,
+    time::Instant,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ConfigError {
@@ -24,6 +30,10 @@ impl DetachedScan<'_> {
     /// The HAL has already reset/configured I2S and owns its clock guards.
     /// Refuse a clock mismatch rather than overriding HAL clock bookkeeping.
     pub(crate) fn configure_scan_profile(&mut self) -> Result<(), ConfigError> {
+        if self.state != TransferState::Unconfigured {
+            return Err(ConfigError::Busy);
+        }
+        self.state = TransferState::Faulted;
         let regs = I2S1::regs();
         let clock = regs.clkm_conf().read().bits();
         if !clock_matches(clock) {
@@ -72,6 +82,168 @@ impl DetachedScan<'_> {
         if !clock_matches(clock) {
             return Err(ConfigError::UnexpectedClock(clock));
         }
+        self.state = TransferState::Ready;
+        Ok(())
+    }
+}
+
+const ROW_TIMEOUT_US: u64 = 25_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TransferError {
+    InvalidState,
+    BurstConfiguration,
+    DescriptorAddress,
+    Poll(PollError),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FailedTransfer {
+    pub(crate) primary: TransferError,
+    pub(crate) stop: Result<(), PollError>,
+}
+
+fn now_us() -> u64 {
+    Instant::now().duration_since_epoch().as_micros()
+}
+
+/// Reset only after the link has parked. The explicit time guard ensures
+/// TX_RESET is held for more than a module-clock period.
+fn reset_stopped() {
+    let regs = I2S1::regs();
+    regs.conf().modify(|_, w| w.tx_fifo_reset().set_bit());
+    regs.conf().modify(|_, w| w.tx_fifo_reset().clear_bit());
+    regs.lc_conf().modify(|_, w| w.out_rst().set_bit());
+    regs.lc_conf().modify(|_, w| w.out_rst().clear_bit());
+    regs.conf().modify(|_, w| w.tx_reset().set_bit());
+    esp_hal::delay::Delay::new().delay_micros(1);
+    regs.conf().modify(|_, w| w.tx_reset().clear_bit());
+    fence(Ordering::SeqCst);
+}
+
+fn request_link_stop() {
+    I2S1::regs().out_link().modify(|_, w| {
+        w.outlink_stop().set_bit();
+        w.outlink_start().clear_bit()
+    });
+}
+
+fn parked_and_idle() -> bool {
+    let regs = I2S1::regs();
+    regs.out_link().read().outlink_park().bit_is_set() && regs.state().read().tx_idle().bit_is_set()
+}
+
+fn stop() -> Result<(), PollError> {
+    let regs = I2S1::regs();
+    regs.conf().modify(|_, w| w.tx_start().clear_bit());
+    request_link_stop();
+    wait(ROW_TIMEOUT_US, now_us, || Ok(parked_and_idle()))?;
+    fence(Ordering::SeqCst);
+    Ok(())
+}
+
+impl DetachedScan<'_> {
+    /// Transfer the staged row with all pads still detached. The two
+    /// callbacks mark the future source-start and DMA-EOF control edges;
+    /// they must not touch the I2S peripheral or DMA buffer. Row latching
+    /// is permitted only after this method returns success.
+    ///
+    /// Failure attempts stop, retains both outcomes, and permanently
+    /// faults this owner. There is no buffer release or retry path yet.
+    pub(crate) fn send_staged(
+        &mut self,
+        before_start: impl FnOnce(),
+        on_eof: impl FnOnce(),
+    ) -> Result<(), FailedTransfer> {
+        if self.state != TransferState::Staged {
+            self.state = TransferState::Faulted;
+            return Err(FailedTransfer {
+                primary: TransferError::InvalidState,
+                stop: stop(),
+            });
+        }
+        self.state = TransferState::Faulted;
+        match self.transfer(before_start, on_eof) {
+            Ok(()) => {
+                self.state = TransferState::Ready;
+                Ok(())
+            }
+            Err(primary) => Err(FailedTransfer {
+                primary,
+                stop: stop(),
+            }),
+        }
+    }
+
+    fn transfer(
+        &mut self,
+        before_start: impl FnOnce(),
+        on_eof: impl FnOnce(),
+    ) -> Result<(), TransferError> {
+        stop().map_err(TransferError::Poll)?;
+        reset_stopped();
+        // Let the HAL validate alignment and descriptor configuration for
+        // burst transfers before enabling them in the peripheral.
+        self.buffer
+            .set_burst_config(BurstConfig::Enabled)
+            .map_err(|_| TransferError::BurstConfiguration)?;
+        let descriptor = self.buffer.prepare().start as usize;
+        // The link register stores the low 20 bits of a DRAM descriptor
+        // address. Refuse truncation of an unexpected address.
+        if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
+            return Err(TransferError::DescriptorAddress);
+        }
+        let regs = I2S1::regs();
+        let pending = regs.int_raw().read().bits();
+        // SAFETY: I2S1 is exclusively owned by self.parallel, the link
+        // has parked, and the HAL has prepared the static DMA buffer.
+        // Clear only observed interrupt bits; configure burst mode without
+        // auto write-back, and use only the validated descriptor address.
+        unsafe {
+            regs.int_clr().write(|w| w.bits(pending));
+            regs.lc_conf().write(|w| w.bits(0x0a00));
+            regs.out_link()
+                .modify(|_, w| w.outlink_addr().bits((descriptor & 0x000f_ffff) as u32));
+        }
+        fence(Ordering::SeqCst);
+        regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+        // The HAL waits for FIFO readiness before starting TX. Preserve
+        // that requirement without its unbounded polling loop.
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                Err(PollError::Descriptor)
+            } else {
+                Ok(raw.tx_rempty().bit_is_set())
+            }
+        })
+        .map_err(TransferError::Poll)?;
+        esp_hal::delay::Delay::new().delay_micros(1);
+        before_start();
+        regs.conf().modify(|_, w| w.tx_start().set_bit());
+
+        // EOF is a descriptor event, not an idle-transmitter indication.
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                Err(PollError::Descriptor)
+            } else {
+                Ok(raw.out_total_eof().bit_is_set())
+            }
+        })
+        .map_err(TransferError::Poll)?;
+        on_eof();
+        request_link_stop();
+        wait(ROW_TIMEOUT_US, now_us, || {
+            if regs.int_raw().read().out_dscr_err().bit_is_set() {
+                Err(PollError::Descriptor)
+            } else {
+                Ok(parked_and_idle())
+            }
+        })
+        .map_err(TransferError::Poll)?;
+        regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        fence(Ordering::SeqCst);
         Ok(())
     }
 }
