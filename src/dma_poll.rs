@@ -73,7 +73,7 @@ pub(crate) fn wait(
 /// hardware start. Do not read the timer between observing completion and
 /// releasing the signal. The edge must be a safe deassertion even if the
 /// deadline has expired; the final deadline check still rejects late success.
-#[inline]
+#[inline(always)]
 pub(crate) fn wait_edge(
     start: u64,
     timeout_us: u64,
