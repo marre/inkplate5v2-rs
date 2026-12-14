@@ -55,11 +55,25 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
         &mut self,
         frame: Frame<'_>,
         delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
+        now_ms: impl FnMut() -> u64,
     ) -> RefreshResult<I::Error, T::Error> {
+        self.refresh_observed(frame, delay, now_ms, |_| {})
+    }
+
+    /// Private observer; production refresh passes a statically dispatched
+    /// no-op. No observer is exposed to applications during live power.
+    pub(crate) fn refresh_observed<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        mut observe: impl FnMut(ProfileEvent),
+    ) -> RefreshResult<I::Error, T::Error> {
+        observe(ProfileEvent::Begin);
         self.start(delay, &mut now_ms)
             .map_err(RefreshError::Start)?;
         let started = now_ms();
+        observe(ProfileEvent::ScanBegin);
         for index in 0..FULL_FRAMES {
             if let Err(reason) = check(started, now_ms()) {
                 return Err(RefreshError::Deadline {
@@ -74,7 +88,11 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
                 FrameStep::Uniform(byte) => Source::Uniform(byte),
                 FrameStep::Image(phase) => Source::Image { frame, phase },
             };
-            self.scan_frame(source, delay, &mut now_ms)
+            observe(ProfileEvent::FrameBegin(matches!(
+                step,
+                FrameStep::Uniform(_)
+            )));
+            self.scan_frame(source, delay, &mut now_ms, &mut observe)
                 .map_err(|primary| RefreshError::Frame {
                     index,
                     step,
@@ -88,6 +106,143 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        self.finish(delay, now_ms).map_err(RefreshError::Finish)
+        observe(ProfileEvent::ScanEnd);
+        self.finish(delay, now_ms).map_err(RefreshError::Finish)?;
+        observe(ProfileEvent::Finished);
+        Ok(())
+    }
+}
+
+/// Private frame-boundary events. No per-row timestamp or serial output.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProfileEvent {
+    Begin,
+    ScanBegin,
+    FrameBegin(bool),
+    RailBeforeDone,
+    SpvStart,
+    SpvEnd,
+    RowsStart,
+    RowsEnd,
+    BodyDone,
+    FrameDone,
+    ScanEnd,
+    Finished,
+}
+
+#[cfg(any(test, feature = "demo"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FrameProfile {
+    pub frames: usize,
+    pub rail_before_us: u64,
+    pub setup_us: u64,
+    /// Included in setup_us, not an additional phase.
+    pub spv_us: u64,
+    pub rows_us: u64,
+    pub settle_us: u64,
+    pub rail_after_us: u64,
+}
+
+#[cfg(any(test, feature = "demo"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RefreshProfile {
+    pub total_us: u64,
+    pub power_up_us: u64,
+    pub scan_us: u64,
+    pub shutdown_us: u64,
+    pub uniform: FrameProfile,
+    pub image: FrameProfile,
+    /// False on a regressing diagnostic clock. Not a safety result.
+    pub valid: bool,
+}
+
+#[cfg(any(test, feature = "demo"))]
+pub(crate) struct ProfileCollector {
+    profile: RefreshProfile,
+    start: u64,
+    scan_start: u64,
+    phase_start: u64,
+    spv_start: u64,
+    last: u64,
+    uniform: bool,
+}
+
+#[cfg(any(test, feature = "demo"))]
+impl ProfileCollector {
+    pub(crate) fn new() -> Self {
+        Self {
+            profile: RefreshProfile {
+                valid: true,
+                ..RefreshProfile::default()
+            },
+            start: 0,
+            scan_start: 0,
+            phase_start: 0,
+            spv_start: 0,
+            last: 0,
+            uniform: false,
+        }
+    }
+
+    pub(crate) fn record(&mut self, event: ProfileEvent, now: u64) {
+        if now < self.last {
+            self.profile.valid = false;
+        }
+        self.last = now;
+        let elapsed = now.saturating_sub(self.phase_start);
+        let group = if self.uniform {
+            &mut self.profile.uniform
+        } else {
+            &mut self.profile.image
+        };
+        match event {
+            ProfileEvent::Begin => self.start = now,
+            ProfileEvent::ScanBegin => {
+                self.profile.power_up_us = now.saturating_sub(self.start);
+                self.scan_start = now;
+            }
+            ProfileEvent::FrameBegin(uniform) => {
+                self.uniform = uniform;
+                self.phase_start = now;
+            }
+            ProfileEvent::RailBeforeDone => {
+                group.rail_before_us = group.rail_before_us.saturating_add(elapsed);
+                self.phase_start = now;
+            }
+            ProfileEvent::SpvStart => self.spv_start = now,
+            ProfileEvent::SpvEnd => {
+                group.spv_us = group
+                    .spv_us
+                    .saturating_add(now.saturating_sub(self.spv_start));
+            }
+            ProfileEvent::RowsStart => {
+                group.setup_us = group.setup_us.saturating_add(elapsed);
+                self.phase_start = now;
+            }
+            ProfileEvent::RowsEnd => {
+                group.rows_us = group.rows_us.saturating_add(elapsed);
+                self.phase_start = now;
+            }
+            ProfileEvent::BodyDone => {
+                group.settle_us = group.settle_us.saturating_add(elapsed);
+                self.phase_start = now;
+            }
+            ProfileEvent::FrameDone => {
+                group.rail_after_us = group.rail_after_us.saturating_add(elapsed);
+                group.frames += 1;
+            }
+            ProfileEvent::ScanEnd => {
+                self.profile.scan_us = now.saturating_sub(self.scan_start);
+                self.phase_start = now;
+            }
+            ProfileEvent::Finished => {
+                self.profile.shutdown_us = elapsed;
+                self.profile.total_us = now.saturating_sub(self.start);
+            }
+        }
+    }
+
+    pub(crate) fn finish(self) -> RefreshProfile {
+        self.profile
     }
 }

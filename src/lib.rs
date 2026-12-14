@@ -14,6 +14,8 @@ pub use board::{BiasCheckFailure, LogicCheckFailure};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
+pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
+#[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use transport::probe::PadCounters;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
