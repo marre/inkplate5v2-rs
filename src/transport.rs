@@ -137,3 +137,7 @@ impl DetachedScan<'_> {
         self.buffer.len()
     }
 }
+
+// Register access is isolated in this module and requires the owned HAL guard.
+#[allow(unsafe_code)]
+mod registers;

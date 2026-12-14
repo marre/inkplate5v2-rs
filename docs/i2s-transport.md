@@ -20,3 +20,11 @@ The DMA buffer is supplied by the caller; exact 336-byte packed rows are staged 
 - Validate a logic-only row and frame on hardware before authorized bias or optical tests.
 
 Provenance: original Apache-2.0 ownership code using the pinned HAL public APIs and documented fixed board mapping. The regression baseline provides functional requirements; no GPL source imported. Target compile checking is required. No register-level transfer, electrical validation or measured output timing is claimed.
+
+## Fixed scan profile
+
+The detached owner now has an isolated register configuration method. It checks the HAL-selected PLL clock and 5 + 0/1 module divisor before and after the operation, refuses TX/RX start bits, and never writes CLKM_CONF or system clocks. The pinned HAL parallel clock calculation uses MCLK = 2 × sample rate and BCK divisor 2 for eight bits; for 16 MHz the classic ESP32 PLL160 source gives divisor 5. Confirm the readback on the board rather than assuming clock selection.
+
+The local profile is derived from the [MIT MicroPython I2S reference](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c) and the independently recorded successful Inkplate 5 Gen 2 register observations. CONF=0 (stopped, right-first clear), CONF2=0x22 (LCD mode, WRX2), SAMPLE_RATE_CONF=0x00208082 (8-bit, BCK divisors 2), FIFO_CONF=0x00183041 (forced FIFO modes, TX mode 1, thresholds 1 and descriptor enable), CONF1=0x108 (TX PCM bypass and auto-stop), CONF_CHAN=9 (both modes 1), TIMING=0. Auto-stop is intentionally on for single rows, as observed in the successful board-specific regression; the MIT reference warns about corruption on other board variants and leaves it off there. Do not generalize this profile to other boards or repeated DMA frames without validation.
+
+Each programmed word is read back. The root lint is deny(unsafe_code), with one local allow on the register module for PAC raw writes. The unsafe block is justified by exclusive I2S1 ownership, detached pins, fixed configuration values and absence of an active transfer. No DMA or routing API is added; the next integration must enforce the configured/stopped state and retain the buffer until DMA is known stopped. No GPL source imported or new hardware validation claimed.

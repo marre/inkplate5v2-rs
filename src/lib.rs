@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 //! Inkplate 5 Gen 2 board support package.
 //!
@@ -41,3 +41,7 @@ mod timing;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 #[allow(dead_code)]
 mod transport;
+
+// Pure register profile, also verified by host tests.
+#[allow(dead_code)]
+mod scan_profile;
