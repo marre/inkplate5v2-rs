@@ -76,13 +76,20 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
         &mut self,
         _: &mut (),
         row: &[u8; crate::scanline::DMA_ROW_BYTES],
-    ) -> Result<diagnostic::PadCounts, Self::Error> {
+        guard_periods: u32,
+    ) -> Result<diagnostic::TimingSample, Self::Error> {
         self.send_row(row)?;
         let mut counts = diagnostic::EXPECTED;
         if self.bad_count_row == Some(self.rows) {
             counts.sph_low -= 1;
         }
-        Ok(counts)
+        Ok(diagnostic::TimingSample {
+            pattern: row[0],
+            guard_periods,
+            counts,
+            d0_high: if row[0] & 1 != 0 { 320 } else { 0 },
+            d1_high: if row[0] & 2 != 0 { 320 } else { 0 },
+        })
     }
 }
 
@@ -488,5 +495,57 @@ fn wrong_pad_count_stops_diagnostic_and_preserves_evidence() {
         _ => panic!("expected pad count mismatch"),
     }
     assert_eq!(c.scan.rows, 5);
+    assert_eq!(c.state(), State::Faulted);
+}
+
+#[test]
+fn timing_sweep_records_all_guards_and_never_qualifies_power() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.scan.bad_count_row = Some(1);
+    let report = c.timing_check(&mut (), &mut delay, || time.get()).unwrap();
+    assert_eq!(report.samples[0].counts.sph_low, 319);
+    for (group, guard) in report
+        .samples
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip([0, 1, 2, 3, 4, 6, 8, 12])
+    {
+        for (sample, pattern) in group.iter().zip([0xaa, 0x55, 0, 0xff]) {
+            assert_eq!(sample.guard_periods, guard);
+            assert_eq!(sample.pattern, pattern);
+        }
+    }
+    assert_eq!(c.scan.rows, 32);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
+    assert!(c.start(&mut delay, || time.get()).is_err());
+    assert_eq!(c.scan.rows, 32);
+}
+
+#[test]
+fn timing_sweep_transport_failure_stops_and_keeps_cleanup() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.scan.fail_row = Some(6);
+    match c.timing_check(&mut (), &mut delay, || time.get()) {
+        Err(diagnostic::Error::Row {
+            index: 5, cleanup, ..
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected transport failure"),
+    }
+    assert_eq!(c.scan.rows, 6);
     assert_eq!(c.state(), State::Faulted);
 }

@@ -7,6 +7,7 @@ use crate::{refresh_plan::uniform_row, scanline::DMA_ROW_BYTES};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 pub(crate) const ROWS: usize = 32;
+const GUARD_PERIODS: [u32; 8] = [0, 1, 2, 3, 4, 6, 8, 12];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PadCounts {
@@ -28,6 +29,42 @@ pub struct LogicCheckReport {
     pub counts: PadCounts,
 }
 
+/// One logic-only observation. Guards are nominal source periods (62.5 ns
+/// each), not measured delays or clock-synchronized edges.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TimingSample {
+    pub pattern: u8,
+    pub guard_periods: u32,
+    pub counts: PadCounts,
+    pub d0_high: i16,
+    pub d1_high: i16,
+}
+
+impl TimingSample {
+    const EMPTY: Self = Self {
+        pattern: 0,
+        guard_periods: 0,
+        counts: PadCounts {
+            cl: 0,
+            sph_low: 0,
+            le: 0,
+        },
+        d0_high: 0,
+        d1_high: 0,
+    };
+
+    fn data_matches(&self) -> bool {
+        let d0 = if self.pattern & 1 != 0 { 320 } else { 0 };
+        let d1 = if self.pattern & 2 != 0 { 320 } else { 0 };
+        self.d0_high == d0 && self.d1_high == d1
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct TimingReport {
+    pub samples: [TimingSample; ROWS],
+}
+
 pub(crate) trait DiagnosticScan: FrameScan {
     type Probe;
 
@@ -36,7 +73,8 @@ pub(crate) trait DiagnosticScan: FrameScan {
         &mut self,
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
-    ) -> Result<PadCounts, Self::Error>;
+        guard_periods: u32,
+    ) -> Result<TimingSample, Self::Error>;
 }
 
 #[derive(Debug)]
@@ -56,10 +94,16 @@ pub(crate) enum Error<I, T> {
         actual: PadCounts,
         cleanup: Cleanup<I, T>,
     },
+    DataCounts {
+        index: usize,
+        actual: TimingSample,
+        cleanup: Cleanup<I, T>,
+    },
     Shutdown(Cleanup<I, T>),
 }
 
 type CheckResult<I, T> = Result<LogicCheckReport, Error<I, T>>;
+type TimingResult<I, T> = Result<TimingReport, Error<I, T>>;
 
 impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
     /// Exercise actual DMA, GPIO and row-latch operations with logic power
@@ -69,8 +113,33 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
         &mut self,
         probe: &mut T::Probe,
         delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
+        now_ms: impl FnMut() -> u64,
     ) -> CheckResult<I::Error, T::Error> {
+        let report = self.logic_run(probe, delay, now_ms, false)?;
+        Ok(LogicCheckReport {
+            rows: ROWS,
+            counts: report.samples[ROWS - 1].counts,
+        })
+    }
+
+    /// A separately armed, bounded sweep. Never qualifies the powered demo.
+    /// Even successful digital shutdown leaves this session fault-latched.
+    pub(crate) fn timing_check<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> TimingResult<I::Error, T::Error> {
+        self.logic_run(probe, delay, now_ms, true)
+    }
+
+    fn logic_run<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        sweep: bool,
+    ) -> TimingResult<I::Error, T::Error> {
         if self.state != State::Idle {
             return Err(Error::Start(OperationError::InvalidState(self.state)));
         }
@@ -90,8 +159,8 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
             }));
         }
         let mut row = [0; DMA_ROW_BYTES];
-        let mut counts = EXPECTED;
-        for index in 0..ROWS {
+        let mut samples = [TimingSample::EMPTY; ROWS];
+        for (index, sample) in samples.iter_mut().enumerate() {
             if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
                 return Err(Error::Logic {
                     primary,
@@ -99,7 +168,8 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
                 });
             }
             uniform_row([0xaa, 0x55, 0, 0xff][index % 4], &mut row);
-            counts = match self.scan.measured_row(probe, &row) {
+            let guard = if sweep { GUARD_PERIODS[index / 4] } else { 1 };
+            *sample = match self.scan.measured_row(probe, &row, guard) {
                 Ok(actual) => actual,
                 Err(primary) => {
                     return Err(Error::Row {
@@ -109,10 +179,24 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
                     });
                 }
             };
-            if counts != EXPECTED {
+            let counts = sample.counts;
+            // Only the swept SPH count may vary. Reject physically
+            // impossible counts, clock/latch faults and data mismatches.
+            if counts.cl != EXPECTED.cl
+                || counts.le != EXPECTED.le
+                || !(0..=EXPECTED.cl).contains(&counts.sph_low)
+                || (!sweep && counts.sph_low != EXPECTED.sph_low)
+            {
                 return Err(Error::Counts {
                     index,
                     actual: counts,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+            if !sample.data_matches() {
+                return Err(Error::DataCounts {
+                    index,
+                    actual: *sample,
                     cleanup: self.cleanup(delay, now_ms),
                 });
             }
@@ -127,7 +211,9 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
         if !cleanup.verified() {
             return Err(Error::Shutdown(cleanup));
         }
-        self.state = State::Idle;
-        Ok(LogicCheckReport { rows: ROWS, counts })
+        if !sweep {
+            self.state = State::Idle;
+        }
+        Ok(TimingReport { samples })
     }
 }

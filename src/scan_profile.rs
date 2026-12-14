@@ -35,9 +35,22 @@ pub(crate) const fn clock_matches(value: u32) -> bool {
     value & CLOCK_FIELDS == CLOCK_EXPECTED
 }
 
+/// Nominal CPU cycles per 16 MHz source clock. This is a timing guard,
+/// not a hardware-synchronized edge; pad counts must validate its effect.
+pub(crate) const fn source_release_guard_cycles(cpu_hz: u32) -> u32 {
+    cpu_hz.div_ceil(16_000_000)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_guard_tracks_supported_cpu_frequencies() {
+        assert_eq!(source_release_guard_cycles(80_000_000), 5);
+        assert_eq!(source_release_guard_cycles(160_000_000), 10);
+        assert_eq!(source_release_guard_cycles(240_000_000), 15);
+    }
 
     #[test]
     fn exact_clock_divisors_and_source_are_required() {

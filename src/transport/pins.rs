@@ -70,11 +70,13 @@ impl Pins<'_> {
         }
     }
 
+    #[inline(always)]
     pub(super) fn begin_row(&mut self) {
         self.sph.set_low();
         self.ckv.set_high();
     }
 
+    #[inline(always)]
     pub(super) fn release_source_start(&mut self) {
         self.sph.set_high();
     }
