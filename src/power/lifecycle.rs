@@ -161,9 +161,10 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         Ok(())
     }
 
-    /// Start a complete powered scan cycle. The low-level logic activation
-    /// already owns its cleanup on failure while the pads are detached.
-    pub(crate) fn start<D: DelayNs>(
+    /// Establish direct idle and verified bias with OE still low. The
+    /// caller must immediately proceed to checked output activation or
+    /// cleanup. The controller remains fault-latched throughout the ramp.
+    fn prepare_bias<D: DelayNs>(
         &mut self,
         delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
@@ -180,9 +181,24 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let power = bias::ramp(&mut self.bus, delay, &mut now_ms)
-            .and_then(|()| bias::enable_output(&mut self.bus));
-        if let Err(primary) = power {
+        if let Err(primary) = bias::ramp(&mut self.bus, delay, &mut now_ms) {
+            return Err(OperationError::Bias {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        Ok(())
+    }
+
+    /// Start a complete powered scan cycle. The low-level logic activation
+    /// already owns its cleanup on failure while the pads are detached.
+    pub(crate) fn start<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        self.prepare_bias(delay, &mut now_ms)?;
+        if let Err(primary) = bias::enable_output(&mut self.bus) {
             return Err(OperationError::Bias {
                 primary,
                 cleanup: self.cleanup(delay, now_ms),
