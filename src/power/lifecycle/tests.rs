@@ -509,7 +509,11 @@ fn timing_sweep_records_all_guards_and_never_qualifies_power() {
     c.scan.bad_count_row = Some(1);
     let report = c.timing_check(&mut (), &mut delay, || time.get()).unwrap();
     assert_eq!(report.samples[0].counts.sph_low, 319);
-    for (group, guard) in report.samples.chunks_exact(4).zip([0, 1, 2, 3, 4, 6, 8, 12]) {
+    for (group, guard) in report
+        .samples
+        .chunks_exact(4)
+        .zip([0, 1, 2, 3, 4, 6, 8, 12])
+    {
         for (sample, pattern) in group.iter().zip([0xaa, 0x55, 0, 0xff]) {
             assert_eq!(sample.guard_periods, guard);
             assert_eq!(sample.pattern, pattern);
