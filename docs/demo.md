@@ -8,7 +8,7 @@ Build:
 cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
-The example is checked by target CI. Confirm the original full-flash backup and ROM recovery before flashing. This is unvalidated bring-up firmware, not a release. Perform the logic-only transport check and verify physical timing before first authorized powered testing.
+The example is checked by target CI. Confirm the original full-flash backup and ROM recovery before flashing. This is bring-up firmware with initial functional hardware evidence, not a qualified release. Perform the logic-only transport check and verify physical timing before first authorized powered testing.
 
 UART0, 115200 baud. Boot performs digital standby and detached transport preparation before PSRAM setup. No refresh at boot. Commands are exact complete lines:
 
@@ -22,7 +22,7 @@ UART0, 115200 baud. Boot performs digital standby and detached transport prepara
 
 The chart has a white margin, black border, four distinct corner markers, eight native physical shade patches, one-pixel vertical and horizontal patterns, an 8-pixel checkerboard and black/striped bars. The host test checks shade values, orientation markers, native detail and exact bytewise inversion.
 
-After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. No powered test has been performed. The demo configures an independent 30-second system-reset watchdog; its actual timeout and retained-power recovery behavior still require hardware validation. No external images or assets are used.
+After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. The first two powered refreshes succeeded on the operator's device; see the [hardware evidence](testing.md#first-powered-hardware-result) and remaining validation gaps. The demo configures an independent 30-second system-reset watchdog; its actual timeout and retained-power recovery behavior still require hardware validation. No external images or assets are used.
 
 ## First hardware session
 
