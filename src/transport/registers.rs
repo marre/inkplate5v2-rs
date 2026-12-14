@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Local I2S1 register access. Never writes the shared clock tree.
-//! The transfer engine remains disconnected from physical output routing.
+//! GPIO routing is handled separately by the owning scan transport.
 
 use super::{DetachedScan, TransferState};
 use crate::dma_poll::{PollError, wait};
@@ -133,7 +133,7 @@ fn parked_and_idle() -> bool {
     regs.out_link().read().outlink_park().bit_is_set() && regs.state().read().tx_idle().bit_is_set()
 }
 
-fn stop() -> Result<(), PollError> {
+pub(super) fn stop() -> Result<(), PollError> {
     let regs = I2S1::regs();
     regs.conf().modify(|_, w| w.tx_start().clear_bit());
     request_link_stop();
@@ -143,19 +143,14 @@ fn stop() -> Result<(), PollError> {
 }
 
 impl DetachedScan<'_> {
-    /// Transfer the staged row with all pads still detached. The two
-    /// callbacks mark the future source-start and DMA-EOF control edges;
-    /// they must not touch the I2S peripheral or DMA buffer. Row latching
-    /// is permitted only after this method returns success.
+    /// Transfer the staged row using the owned direct control pins.
+    /// Source start is released at DMA EOF; latch only after TX idle.
+    /// Requires powered routing established by the owning lifecycle.
     ///
     /// Failure attempts stop, retains both outcomes, and permanently
     /// faults this owner. There is no buffer release or retry path yet.
-    pub(crate) fn send_staged(
-        &mut self,
-        before_start: impl FnOnce(),
-        on_eof: impl FnOnce(),
-    ) -> Result<(), FailedTransfer> {
-        if self.state != TransferState::Staged {
+    pub(crate) fn send_staged(&mut self) -> Result<(), FailedTransfer> {
+        if self.state != TransferState::Staged || !self.routed {
             self.state = TransferState::Faulted;
             return Err(FailedTransfer {
                 primary: TransferError::InvalidState,
@@ -163,8 +158,9 @@ impl DetachedScan<'_> {
             });
         }
         self.state = TransferState::Faulted;
-        match self.transfer(before_start, on_eof) {
+        match self.transfer() {
             Ok(()) => {
+                self.pins.latch_row();
                 self.state = TransferState::Ready;
                 Ok(())
             }
@@ -175,11 +171,7 @@ impl DetachedScan<'_> {
         }
     }
 
-    fn transfer(
-        &mut self,
-        before_start: impl FnOnce(),
-        on_eof: impl FnOnce(),
-    ) -> Result<(), TransferError> {
+    fn transfer(&mut self) -> Result<(), TransferError> {
         stop().map_err(TransferError::Poll)?;
         reset_stopped();
         // Let the HAL validate alignment and descriptor configuration for
@@ -219,7 +211,7 @@ impl DetachedScan<'_> {
         })
         .map_err(TransferError::Poll)?;
         esp_hal::delay::Delay::new().delay_micros(1);
-        before_start();
+        self.pins.begin_row();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
 
         // EOF is a descriptor event, not an idle-transmitter indication.
@@ -232,7 +224,7 @@ impl DetachedScan<'_> {
             }
         })
         .map_err(TransferError::Poll)?;
-        on_eof();
+        self.pins.release_source_start();
         request_link_stop();
         wait(ROW_TIMEOUT_US, now_us, || {
             if regs.int_raw().read().out_dscr_err().bit_is_set() {

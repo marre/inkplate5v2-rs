@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Fixed board GPIO routing and direct row-control operations.
+//! No shared I2C or power operation is performed here.
+
+use super::{DetachedScan, Pins, TransferState, registers};
+use crate::{dma_poll::PollError, timing};
+use esp_hal::{
+    delay::Delay,
+    gpio::{Flex, OutputSignal},
+};
+
+const DATA: [OutputSignal; 8] = [
+    OutputSignal::I2S1O_DATA_0,
+    OutputSignal::I2S1O_DATA_1,
+    OutputSignal::I2S1O_DATA_2,
+    OutputSignal::I2S1O_DATA_3,
+    OutputSignal::I2S1O_DATA_4,
+    OutputSignal::I2S1O_DATA_5,
+    OutputSignal::I2S1O_DATA_6,
+    OutputSignal::I2S1O_DATA_7,
+];
+
+fn detach(pin: &mut Flex<'_>, route: OutputSignal) {
+    // Disable the output before switching its matrix route. The GPIO
+    // latch is preloaded low, and the pad stays high impedance afterwards.
+    pin.set_output_enable(false);
+    route.disconnect_from(pin);
+    pin.set_low();
+    pin.set_input_enable(false);
+}
+
+fn idle(pin: &mut Flex<'_>) {
+    pin.set_low();
+    pin.set_output_enable(true);
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RouteError {
+    InvalidState,
+    Stop(PollError),
+}
+
+impl Pins<'_> {
+    fn route(&mut self) {
+        // All direct signals initially low. Attach clock/data only after
+        // the transmitter is verified stopped; enable the driver last.
+        idle(&mut self.le);
+        idle(&mut self.ckv);
+        idle(&mut self.sph);
+        for (pad, signal) in self.data.iter_mut().zip(DATA) {
+            pad.set_low();
+            signal.connect_to(pad);
+            pad.set_output_enable(true);
+        }
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.connect_to(&self.cl);
+        self.cl.set_output_enable(true);
+    }
+
+    fn detach_all(&mut self) {
+        detach(&mut self.cl, OutputSignal::I2S1O_BCK);
+        for (pad, signal) in self.data.iter_mut().zip(DATA) {
+            detach(pad, signal);
+        }
+        for pad in [&mut self.le, &mut self.ckv, &mut self.sph] {
+            pad.set_output_enable(false);
+            pad.set_low();
+            pad.set_input_enable(false);
+        }
+    }
+
+    pub(super) fn begin_row(&mut self) {
+        self.sph.set_low();
+        self.ckv.set_high();
+    }
+
+    pub(super) fn release_source_start(&mut self) {
+        self.sph.set_high();
+    }
+
+    pub(super) fn latch_row(&mut self) {
+        self.ckv.set_low();
+        let delay = Delay::new();
+        delay.delay_micros(1);
+        self.le.set_high();
+        delay.delay_micros(1);
+        self.le.set_low();
+        delay.delay_micros(1);
+    }
+}
+
+impl DetachedScan<'_> {
+    /// Called only after the power owner has verified panel logic and
+    /// clock gate, while OE and bias request remain low.
+    pub(crate) fn route_powered_idle(&mut self) -> Result<(), RouteError> {
+        if self.state != TransferState::Ready || self.routed {
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        registers::stop().map_err(RouteError::Stop)?;
+        self.pins.route();
+        self.routed = true;
+        self.state = TransferState::Ready;
+        Ok(())
+    }
+
+    /// The caller suppresses OE/GMODE first. Detach every pad even if the
+    /// stop cannot be confirmed. A failed transfer remains faulted, and
+    /// detachment alone never proves that DMA memory can be reused.
+    pub(crate) fn quiesce(&mut self) -> Result<(), RouteError> {
+        let prior = self.state;
+        self.state = TransferState::Faulted;
+        let stopped = registers::stop();
+        self.pins.detach_all();
+        self.routed = false;
+        stopped.map_err(RouteError::Stop)?;
+        if matches!(prior, TransferState::Ready | TransferState::Staged) {
+            self.state = TransferState::Ready;
+        }
+        Ok(())
+    }
+
+    /// Direct portion of vertical timing. SPV belongs to the power/I2C
+    /// owner, so its steps must be dispatched by the future frame engine.
+    pub(crate) fn direct_step(&mut self, step: timing::Step) -> Result<(), RouteError> {
+        if self.state != TransferState::Ready || !self.routed {
+            return Err(RouteError::InvalidState);
+        }
+        match step {
+            timing::Step::Ckv(high) => set(&mut self.pins.ckv, high),
+            timing::Step::Sph(high) => set(&mut self.pins.sph, high),
+            timing::Step::Le(high) => set(&mut self.pins.le, high),
+            timing::Step::WaitUs(us) => Delay::new().delay_micros(us),
+            timing::Step::Spv(_) => return Err(RouteError::InvalidState),
+        }
+        Ok(())
+    }
+}
+
+fn set(pin: &mut Flex<'_>, high: bool) {
+    if high {
+        pin.set_high();
+    } else {
+        pin.set_low();
+    }
+}
