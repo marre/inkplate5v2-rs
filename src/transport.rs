@@ -96,6 +96,8 @@ pub(crate) struct DetachedScan<'d> {
     buffer: DmaTxBuf,
     pins: Pins<'d>,
     state: TransferState,
+    // Set before OUTLINK_START; clear only after verified finite completion.
+    dma_pending: bool,
     routed: bool,
 }
 
@@ -130,6 +132,8 @@ impl<'d> PendingScan<'d> {
             buffer: self.buffer,
             pins,
             state: TransferState::Unconfigured,
+            // The owned HAL constructor resets TX/DMA without starting a link.
+            dma_pending: false,
             routed: false,
         })
     }
@@ -142,7 +146,7 @@ impl DetachedScan<'_> {
         &mut self,
         packed: &[u8; DMA_ROW_BYTES],
     ) -> Result<(), registers::TransferError> {
-        if !matches!(self.state, TransferState::Ready | TransferState::Staged) {
+        if self.dma_pending || !matches!(self.state, TransferState::Ready | TransferState::Staged) {
             return Err(registers::TransferError::InvalidState);
         }
         self.buffer.fill(packed);

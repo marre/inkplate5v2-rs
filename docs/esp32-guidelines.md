@@ -21,7 +21,7 @@ Use the schematic and module documentation for wiring, the classic ESP32 TRM and
 
 - Keep direct register access within the private owned I2S transport. Prefer HAL/PAC fields over raw addresses; preserve HAL clock guards and exclusive ownership. Document clock sources, divisors, delay assumptions and readback. The requested 16 MHz sample clock is a board profile, not a measured pad frequency.
 - Document changed register fields, reserved bits, reset values, access width, side effects and ordering. Use appropriate set/clear and write-one-to-clear semantics; do not blindly read-modify-write status or command registers. Justify whole-register writes. Volatile access alone does not establish synchronization or peripheral completion.
-- Preserve distinct DMA EOF, link park and transmitter idle checks, bounded fault paths and timing guards. The existing direct sender does not read FIFO data registers with the CPU; FIFO status/configuration is distinct.
+- Preserve distinct finite-list DMA completion and transmitter idle checks, bounded fault paths and timing guards. Do not rely on OUT_LINK bit 31 (reserved in the classic ESP32 TRM v5.9, register 22.13); retain DMA ownership after an uncertain abort (see docs/i2s-transport.md). The existing direct sender does not read FIFO data registers with the CPU; FIFO status/configuration is distinct.
 - For changed MMIO access primitives, PAC, compiler or ordering code, inspect actual bus mapping and emitted Xtensa code. Verify required MEMW ordering for CPU-3.16; transfer-boundary fences do not demonstrate ordering of every MMIO access. Do not insert blanket barriers or global interrupt masking without evidence.
 
 ## Memory and application coexistence
