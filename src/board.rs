@@ -66,6 +66,11 @@ impl RecoveryOutcome {
     }
 }
 
+#[cfg(feature = "demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct LogicCheckFailure(Option<crate::power::lifecycle::diagnostic::Error<Error, ScanError>>);
+
 enum Owned<'d> {
     Pending(BoardResources<'d>),
     Controller(PowerController<'d>),
@@ -160,6 +165,18 @@ impl Display<'_, '_> {
         controller
             .refresh(frame, &mut Delay::new(), now_ms)
             .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))
+    }
+
+    /// Demo-only fixed logic test. Does not request bias or enable OE.
+    /// Success is digital evidence, not physical pad-timing verification.
+    #[cfg(feature = "demo")]
+    pub fn logic_check(&mut self) -> Result<(), LogicCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(LogicCheckFailure(None));
+        };
+        controller
+            .logic_check(&mut Delay::new(), now_ms)
+            .map_err(|error| LogicCheckFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.
