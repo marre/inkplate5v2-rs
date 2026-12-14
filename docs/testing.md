@@ -101,3 +101,16 @@ Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp
 | Image rows | 1262946.5 |
 
 The rail and SPV savings account for 219440.5 us of the 220641 us scan reduction. Row processing is essentially unchanged. Use this baseline for the next narrow transport experiment; do not treat the separate historical sender timings as identical measurement boundaries.
+
+## Repeated-row stop-command benchmark
+
+[PR #46 hardware report](https://github.com/marre/inkplate5v2-rs/pull/46#issuecomment-7717843419), inferred tested head 101da729fc4d9c31aa46bcaf3e04d7b392f55a29, merged as 63134f94b0e3e89ddc90aeaa1f2d6e39916a32f1 after green CI run 49422415597 and independent Codex review. Logic check 691568 us (32 rows, 336/320/1, expected data counts), bias check 773403 us, refresh 4389126/4389122 us, all Idle and verified digital shutdown; [operator confirmed good appearance](https://github.com/marre/inkplate5v2-rs/pull/46#issuecomment-7717873562). Exact ELF hash, physical rails and pulse-width evidence, command/authorization record and toolchain/board details remain unverified.
+
+| Mean phase (us) | Measured |
+| --- | ---: |
+| Full refresh (outer timer) | 4389124 |
+| Panel scan | 3607221.5 |
+| Uniform rows | 1882156 |
+| Image rows | 1182377 |
+
+Full refresh saved 91557.75 us (2.04%) against #45; uniform row loop saved 14389 us and image row loop saved 80569.5 us. The fresh-row command path was intentionally unchanged; the image-row improvement is unexplained and must not be attributed to removed repeat-stop writes. Compiler layout/inlining effects are possible but unproven. Use this baseline for separate encoder and packing optimizations. Historical EPDPi split-table/unrolling saved 71789 us in live row preparation and 69406 us in full refresh; different implementations and build layouts prevent a direct forecast. Preserve staged regression and compare both uniform and image times.
