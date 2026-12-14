@@ -51,6 +51,8 @@ impl<I, T> Cleanup<I, T> {
     }
 }
 
+type RecoveryResult<I, T> = Result<Cleanup<I, T>, OperationError<I, T>>;
+
 pub(crate) enum InitError<I> {
     InvalidState(State),
     Inspect(I),
@@ -214,7 +216,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
-    ) -> Result<Cleanup<I::Error, T::Error>, OperationError<I::Error, T::Error>> {
+    ) -> RecoveryResult<I::Error, T::Error> {
         if self.state != State::On && self.state != State::Faulted {
             return Err(OperationError::InvalidState(self.state));
         }
