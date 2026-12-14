@@ -72,7 +72,10 @@ fn main() -> ! {
     // Inspect and contain retained power before PSRAM setup. A reset is
     // not evidence that the external expander or PMIC is powered down.
     if result.is_err() {
-        let _ = writeln!(serial, "Preflight failed. Do not arm; inspect power and logs.");
+        let _ = writeln!(
+            serial,
+            "Preflight failed. Do not arm; inspect power and logs."
+        );
     }
     watchdog.feed();
     let mut counters = PadCounters::new(p.PCNT0_UNIT0, p.PCNT0_UNIT1, p.PCNT0_UNIT2);
