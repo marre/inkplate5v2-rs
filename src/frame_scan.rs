@@ -91,26 +91,30 @@ mod tests {
     fn uniform_frame_has_exact_vertical_start_rows_and_settle() {
         let mut edges = 0;
         let mut rows = 0;
-        let result = run(Source::Uniform(0xaa), || 0, |event| {
-            match event {
-                Event::Timing(step) if rows == 0 => {
-                    assert_eq!(step, FRAME_START[edges]);
-                    edges += 1;
+        let result = run(
+            Source::Uniform(0xaa),
+            || 0,
+            |event| {
+                match event {
+                    Event::Timing(step) if rows == 0 => {
+                        assert_eq!(step, FRAME_START[edges]);
+                        edges += 1;
+                    }
+                    Event::Timing(step) => {
+                        assert_eq!(rows, HEIGHT);
+                        assert_eq!(step, Step::WaitUs(230));
+                        edges += 1;
+                    }
+                    Event::Row(row) => {
+                        assert_eq!(edges, FRAME_START.len());
+                        assert!(row[..DRIVE_ROW_BYTES].iter().all(|&b| b == 0xaa));
+                        assert!(row[DRIVE_ROW_BYTES..].iter().all(|&b| b == 0));
+                        rows += 1;
+                    }
                 }
-                Event::Timing(step) => {
-                    assert_eq!(rows, HEIGHT);
-                    assert_eq!(step, Step::WaitUs(230));
-                    edges += 1;
-                }
-                Event::Row(row) => {
-                    assert_eq!(edges, FRAME_START.len());
-                    assert!(row[..DRIVE_ROW_BYTES].iter().all(|&b| b == 0xaa));
-                    assert!(row[DRIVE_ROW_BYTES..].iter().all(|&b| b == 0));
-                    rows += 1;
-                }
-            }
-            Ok::<(), ()>(())
-        });
+                Ok::<(), ()>(())
+            },
+        );
         assert_eq!(result, Ok(()));
         assert_eq!(rows, 720);
         assert_eq!(edges, FRAME_START.len() + 1);
@@ -125,20 +129,24 @@ mod tests {
         let mut logical = [0; DRIVE_ROW_BYTES];
         let mut expected = [0; DMA_ROW_BYTES];
         let mut rows = 0;
-        let result = run(Source::Image { frame, phase: 2 }, || 0, |event| {
-            if let Event::Row(row) = event {
-                let input = if rows == HEIGHT - 1 {
-                    [0xff; ROW_BYTES]
-                } else {
-                    [0; ROW_BYTES]
-                };
-                phase.encode(&input, &mut logical);
-                pack_gray_row(&logical, &mut expected);
-                assert_eq!(row, &expected);
-                rows += 1;
-            }
-            Ok::<(), ()>(())
-        });
+        let result = run(
+            Source::Image { frame, phase: 2 },
+            || 0,
+            |event| {
+                if let Event::Row(row) = event {
+                    let input = if rows == HEIGHT - 1 {
+                        [0xff; ROW_BYTES]
+                    } else {
+                        [0; ROW_BYTES]
+                    };
+                    phase.encode(&input, &mut logical);
+                    pack_gray_row(&logical, &mut expected);
+                    assert_eq!(row, &expected);
+                    rows += 1;
+                }
+                Ok::<(), ()>(())
+            },
+        );
         assert_eq!(result, Ok(()));
         assert_eq!(rows, HEIGHT);
     }
@@ -146,15 +154,19 @@ mod tests {
     #[test]
     fn failure_aborts_without_later_rows_or_settle() {
         let mut count = 0;
-        let result = run(Source::Uniform(0), || 0, |event| {
-            if let Event::Row(_) = event {
-                count += 1;
-                if count == 17 {
-                    return Err(17);
+        let result = run(
+            Source::Uniform(0),
+            || 0,
+            |event| {
+                if let Event::Row(_) = event {
+                    count += 1;
+                    if count == 17 {
+                        return Err(17);
+                    }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            },
+        );
         assert_eq!(result, Err(Error::Io(17)));
         assert_eq!(count, 17);
     }
@@ -163,13 +175,17 @@ mod tests {
     fn late_row_is_not_reported_as_success() {
         let time = Cell::new(0);
         let mut rows = 0;
-        let result = run(Source::Uniform(0), || time.get(), |event| {
-            if let Event::Row(_) = event {
-                rows += 1;
-                time.set(FRAME_TIMEOUT_MS);
-            }
-            Ok::<(), ()>(())
-        });
+        let result = run(
+            Source::Uniform(0),
+            || time.get(),
+            |event| {
+                if let Event::Row(_) = event {
+                    rows += 1;
+                    time.set(FRAME_TIMEOUT_MS);
+                }
+                Ok::<(), ()>(())
+            },
+        );
         assert_eq!(result, Err(Error::Timeout));
         assert_eq!(rows, 1);
     }

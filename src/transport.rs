@@ -157,7 +157,6 @@ mod registers;
 
 mod pins;
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScanError {
     Route(pins::RouteError),
