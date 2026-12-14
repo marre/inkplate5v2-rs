@@ -87,7 +87,6 @@ impl DetachedScan<'_> {
     }
 }
 
-
 const ROW_TIMEOUT_US: u64 = 25_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,8 +130,7 @@ fn request_link_stop() {
 
 fn parked_and_idle() -> bool {
     let regs = I2S1::regs();
-    regs.out_link().read().outlink_park().bit_is_set()
-        && regs.state().read().tx_idle().bit_is_set()
+    regs.out_link().read().outlink_park().bit_is_set() && regs.state().read().tx_idle().bit_is_set()
 }
 
 fn stop() -> Result<(), PollError> {
