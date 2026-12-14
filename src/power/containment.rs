@@ -14,6 +14,7 @@ pub(crate) enum StartError<E> {
     UntrustedConfiguration,
 }
 
+#[derive(Debug)]
 pub(crate) struct RequestReport<E> {
     pub(crate) panel: Result<(), LatchError<E>>,
     pub(crate) vcom: Result<(), LatchError<E>>,

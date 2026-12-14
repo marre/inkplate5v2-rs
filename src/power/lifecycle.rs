@@ -25,6 +25,11 @@ pub(crate) enum State {
 pub(crate) trait ScanControl {
     type Error;
 
+    /// Called only after verified standby, before any panel power-up.
+    fn prepare(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
     fn establish_idle(&mut self) -> Result<(), Self::Error>;
     fn quiesce(&mut self) -> Result<(), Self::Error>;
 }
@@ -35,17 +40,20 @@ pub(crate) trait FrameScan: ScanControl {
     fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error>;
 }
 
+#[derive(Debug)]
 pub(crate) enum FrameIoError<I, T> {
     Power(bias::Error<I>),
     Transport(T),
 }
 
+#[derive(Debug)]
 pub(crate) enum SuppressError<I> {
     Inspect(I),
     Untrusted,
     Latch(LatchError<I>),
 }
 
+#[derive(Debug)]
 pub(crate) struct Cleanup<I, T> {
     pub(crate) suppress: Result<(), SuppressError<I>>,
     pub(crate) transport: Result<(), T>,
@@ -65,7 +73,9 @@ impl<I, T> Cleanup<I, T> {
 
 type RecoveryResult<I, T> = Result<Cleanup<I, T>, OperationError<I, T>>;
 
-pub(crate) enum InitError<I> {
+#[derive(Debug)]
+pub(crate) enum InitError<I, T> {
+    Scan(T),
     InvalidState(State),
     Inspect(I),
     RetainedPower(Result<recovery::RecoveryReport<I>, containment::StartError<I>>),
@@ -75,6 +85,7 @@ pub(crate) enum InitError<I> {
     StandbyUnverified(standby::Report<I>),
 }
 
+#[derive(Debug)]
 pub(crate) enum OperationError<I, T> {
     InvalidState(State),
     Logic(logic::EnableError<I>),
@@ -121,7 +132,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
-    ) -> Result<(), InitError<I::Error>> {
+    ) -> Result<(), InitError<I::Error, T::Error>> {
         if self.state != State::Uninitialized {
             return Err(InitError::InvalidState(self.state));
         }
@@ -145,6 +156,7 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         if !report.digital_standby_verified() {
             return Err(InitError::StandbyUnverified(report));
         }
+        self.scan.prepare().map_err(InitError::Scan)?;
         self.state = State::Idle;
         Ok(())
     }

@@ -20,6 +20,7 @@ pub(crate) enum DeadlineReason {
     ClockRegressed,
 }
 
+#[derive(Debug)]
 pub(crate) enum RefreshError<I, T> {
     Start(OperationError<I, T>),
     Frame {
