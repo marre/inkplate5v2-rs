@@ -63,3 +63,26 @@ An earlier rejected command demonstrates rejection in this session, but its exac
 ## Uniform-row reuse benchmark
 
 [PR #43](https://github.com/marre/inkplate5v2-rs/pull/43#issuecomment-7716998524), inferred tested head b028286e5e7cdbe3182a02a37b5bd20d394fb029, merged as 21f4973c32ef79a98feb9b32dfcddb823e99b393 after green CI #126 and independent Codex review. Logic check 751708 us (32 rows, 336/320/1, including repeat path), bias check 786839 us, refresh 4646747 and 4646739 us, both verified digital shutdown and Idle. [Operator confirmed optical appearance](https://github.com/marre/inkplate5v2-rs/pull/43#issuecomment-7717018330). Mean full refresh 4.646743 s versus 4.769853 s, 123110 us saved (2.58% elapsed time reduction). Exact running ELF hash, physical measurements and stage authorization record remain unverified. Next measurement: frame-boundary profile, before changing I2C or transport further.
+
+## Profiled refresh baseline
+
+[PR #44 hardware report](https://github.com/marre/inkplate5v2-rs/pull/44#issuecomment-7717539757), inferred tested head e452336744c080ac0cf96b0ac5afb6b3e77ac6de, merged as 44e893fb5e6a1ca562b2832fc70ff171bc21f214 after green CI run 49418502017 and independent Codex review. Operator reported 32/32 strict logic rows (751497 us), bias check (786851 us), two successful refreshes (4721008/4721016 us), all Idle with verified digital shutdown, and good optical appearance. Exact running ELF hash, physical rails and pulse-width evidence, command/authorization record and toolchain/board details remain unverified.
+
+| Mean phase (us) | Measured |
+| --- | ---: |
+| Full refresh (outer timer) | 4721012 |
+| Power-up | 96539 |
+| Panel scan | 3922769 |
+| Uniform frames (49) | 2536763.5 |
+| Uniform pre/post rail checks | 328686.5 |
+| Uniform setup (includes SPV) | 299474.5 |
+| Uniform SPV (subset of setup) | 290173 |
+| Uniform rows | 1896500.5 |
+| Image frames (9) | 1385138 |
+| Image pre/post rail checks | 63193 |
+| Image setup (includes SPV) | 55689 |
+| Image SPV (subset of setup) | 53364 |
+| Image rows | 1263660 |
+| Shutdown | 701608 |
+
+Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp and compiler-layout effects are not isolated. The separate EPDPi baseline has different measurement boundaries and verification semantics. Prioritize a narrow paired-read experiment: repeated fresh snapshots dominate the rail checks and SPV operations; preserve all checked values and their order. Compare against this profiled revision before touching DMA descriptor handling or encoding.

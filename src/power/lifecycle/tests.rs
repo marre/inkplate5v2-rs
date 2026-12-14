@@ -166,28 +166,29 @@ impl I2c for Bus<'_> {
                 if self.fail_read {
                     return Err(ErrorKind::Other);
                 }
-                assert_eq!(pointer.len(), 1);
-                assert_eq!(data.len(), 1);
-                data[0] = match (address, pointer[0]) {
-                    (0x20, 0) => (self.out & 0x7f) | if self.pg() { 0x80 } else { 0 },
-                    (0x20, 2) => self.out,
-                    (0x20, 1 | 3) => self.gate,
-                    (0x20, 6) => 0x80,
-                    (0x20, 7) => 0xfe,
-                    (0x20, 0x46) => self.pull_enable,
-                    (0x20, 0x48) => self.pull_select,
-                    (0x20, 4 | 5 | 0x44 | 0x45) => 0,
-                    (0x48, 0x0f) => {
-                        assert_ne!(self.out & 8, 0);
-                        if self.pg() { 0xfa } else { 0 }
-                    }
-                    (0x48, 1) if self.out & 0x10 != 0 => 0x3f,
-                    (0x48, register) => {
-                        assert_ne!(self.out & 8, 0);
-                        self.regs[usize::from(register)]
-                    }
-                    _ => panic!("unexpected register read"),
-                };
+                let registers = crate::power::test_read_registers(address, pointer, data.len());
+                for (value, register) in data.iter_mut().zip(registers) {
+                    *value = match (address, register) {
+                        (0x20, 0) => (self.out & 0x7f) | if self.pg() { 0x80 } else { 0 },
+                        (0x20, 2) => self.out,
+                        (0x20, 1 | 3) => self.gate,
+                        (0x20, 6) => 0x80,
+                        (0x20, 7) => 0xfe,
+                        (0x20, 0x46) => self.pull_enable,
+                        (0x20, 0x48) => self.pull_select,
+                        (0x20, 4 | 5 | 0x44 | 0x45) => 0,
+                        (0x48, 0x0f) => {
+                            assert_ne!(self.out & 8, 0);
+                            if self.pg() { 0xfa } else { 0 }
+                        }
+                        (0x48, 1) if self.out & 0x10 != 0 => 0x3f,
+                        (0x48, register) => {
+                            assert_ne!(self.out & 8, 0);
+                            self.regs[usize::from(register)]
+                        }
+                        _ => panic!("unexpected register read"),
+                    };
+                }
             }
             [Operation::Write(data)] => {
                 assert_eq!(data.len(), 2);

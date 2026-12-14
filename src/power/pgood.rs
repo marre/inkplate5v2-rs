@@ -119,14 +119,17 @@ mod tests {
             assert_eq!(address, EXPANDER_ADDRESS);
             match operations {
                 [Operation::Write(pointer), Operation::Read(data)] => {
-                    data[0] = match pointer[0] {
-                        0 | 2 => self.controls,
-                        6 => self.direction,
-                        1 | 3 | 4 | 5 | 7 | 0x44 | 0x45 => 0,
-                        PULL_ENABLE => self.enable,
-                        PULL_SELECT => self.select,
-                        _ => panic!("unexpected register read"),
-                    };
+                    let registers = crate::power::test_read_registers(address, pointer, data.len());
+                    for (value, register) in data.iter_mut().zip(registers) {
+                        *value = match register {
+                            0 | 2 => self.controls,
+                            6 => self.direction,
+                            1 | 3 | 4 | 5 | 7 | 0x44 | 0x45 => 0,
+                            PULL_ENABLE => self.enable,
+                            PULL_SELECT => self.select,
+                            _ => panic!("unexpected register read"),
+                        };
+                    }
                 }
                 [Operation::Write(data)] => {
                     let target = match data[0] {

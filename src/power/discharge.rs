@@ -188,37 +188,38 @@ mod tests {
             let [Operation::Write(pointer), Operation::Read(data)] = operations else {
                 panic!("unexpected register data write");
             };
-            assert_eq!(pointer.len(), 1);
-            assert_eq!(data.len(), 1);
-            data[0] = match (address, pointer[0]) {
-                (0x20, 0) => self.controls | if self.pin_high { PGOOD } else { 0 },
-                (0x20, 2) => self.controls,
-                (0x20, 6) => PGOOD,
-                (0x20, 1 | 3 | 4 | 5 | 7 | 0x44 | 0x45) => 0,
-                (0x20, 0x46) => {
-                    if self.pull_enabled {
-                        PGOOD
-                    } else {
-                        0
+            let registers = crate::power::test_read_registers(address, pointer, data.len());
+            for (value, register) in data.iter_mut().zip(registers) {
+                *value = match (address, register) {
+                    (0x20, 0) => self.controls | if self.pin_high { PGOOD } else { 0 },
+                    (0x20, 2) => self.controls,
+                    (0x20, 6) => PGOOD,
+                    (0x20, 1 | 3 | 4 | 5 | 7 | 0x44 | 0x45) => 0,
+                    (0x20, 0x46) => {
+                        if self.pull_enabled {
+                            PGOOD
+                        } else {
+                            0
+                        }
                     }
-                }
-                (0x20, 0x48) => PGOOD,
-                (ADDRESS, register) => {
-                    self.pmic_reads += 1;
-                    if self.fail_pmic {
-                        return Err(ErrorKind::Other);
+                    (0x20, 0x48) => PGOOD,
+                    (ADDRESS, register) => {
+                        self.pmic_reads += 1;
+                        if self.fail_pmic {
+                            return Err(ErrorKind::Other);
+                        }
+                        if self.lose_wake {
+                            self.controls = 0;
+                        }
+                        match register {
+                            PG => self.pg,
+                            ENABLE => self.enable,
+                            _ => panic!("unexpected PMIC register"),
+                        }
                     }
-                    if self.lose_wake {
-                        self.controls = 0;
-                    }
-                    match register {
-                        PG => self.pg,
-                        ENABLE => self.enable,
-                        _ => panic!("unexpected PMIC register"),
-                    }
-                }
-                _ => panic!("unexpected register"),
-            };
+                    _ => panic!("unexpected register"),
+                };
+            }
             Ok(())
         }
     }

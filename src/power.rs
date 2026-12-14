@@ -72,21 +72,33 @@ fn read_register<I: I2c>(bus: &mut I, register: u8) -> Result<u8, I::Error> {
     Ok(value[0])
 }
 
+// PCAL6416A Rev. 7.1, section 8.2: the second byte is the other
+// register in the selected pair, not the next arbitrary register.
+// Start at the port-0 address so results are ordered port 0, port 1.
+fn read_pair<I: I2c>(bus: &mut I, port0_register: u8) -> Result<[u8; 2], I::Error> {
+    let mut values = [0; 2];
+    bus.write_read(EXPANDER_ADDRESS, &[port0_register], &mut values)?;
+    Ok(values)
+}
+
+#[cfg(test)]
+fn test_read_registers(address: u8, pointer: &[u8], len: usize) -> impl Iterator<Item = u8> {
+    assert_eq!(pointer.len(), 1);
+    let first = pointer[0];
+    assert!(len == 1 || (address == 0x20 && len == 2 && matches!(first, 0 | 2 | 4 | 6 | 0x44)));
+    (0..len).map(move |offset| first + offset as u8)
+}
+
 /// Inspect configuration before reading pin levels. All transactions are
 /// register-pointer writes followed by reads, never register data writes.
 /// This is not an atomic snapshot; a caller must exclusively own the bus
 /// and recheck state during subsequent recovery and initialization.
 pub(crate) fn inspect<I: I2c>(bus: &mut I) -> Result<Snapshot, I::Error> {
-    let output0 = read_register(bus, 0x02)?;
-    let output1 = read_register(bus, 0x03)?;
-    let direction0 = read_register(bus, 0x06)?;
-    let direction1 = read_register(bus, 0x07)?;
-    let polarity0 = read_register(bus, 0x04)?;
-    let polarity1 = read_register(bus, 0x05)?;
-    let latch0 = read_register(bus, 0x44)?;
-    let latch1 = read_register(bus, 0x45)?;
-    let input0 = read_register(bus, 0x00)?;
-    let input1 = read_register(bus, 0x01)?;
+    let [output0, output1] = read_pair(bus, 0x02)?;
+    let [direction0, direction1] = read_pair(bus, 0x06)?;
+    let [polarity0, polarity1] = read_pair(bus, 0x04)?;
+    let [latch0, latch1] = read_pair(bus, 0x44)?;
+    let [input0, input1] = read_pair(bus, 0x00)?;
 
     Ok(Snapshot {
         port0: Port {
@@ -270,20 +282,28 @@ mod tests {
             address: u8,
             operations: &mut [Operation<'_>],
         ) -> Result<(), Self::Error> {
-            const REGISTERS: [u8; 10] = [2, 3, 6, 7, 4, 5, 0x44, 0x45, 0, 1];
-            const VALUES: [u8; 10] = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0];
+            const REGISTERS: [u8; 5] = [2, 6, 4, 0x44, 0];
+            const VALUES: [[u8; 2]; 5] = [
+                [0x12, 0x34],
+                [0x56, 0x78],
+                [0x9a, 0xbc],
+                [0xde, 0xf0],
+                [0x11, 0x22],
+            ];
             assert_eq!(address, EXPANDER_ADDRESS);
             let [Operation::Write(pointer), Operation::Read(value)] = operations else {
                 panic!("unexpected register data write or transaction");
             };
             assert_eq!(*pointer, &[REGISTERS[self.position]]);
-            assert_eq!(value.len(), 1);
+            assert_eq!(value.len(), 2);
             let position = self.position;
             self.position += 1;
+            // A failed transaction may already have returned its first byte.
+            value[0] = VALUES[position][0];
             if self.fail_at == Some(position) {
                 return Err(ErrorKind::Other);
             }
-            value[0] = VALUES[position];
+            value[1] = VALUES[position][1];
             Ok(())
         }
     }
@@ -294,9 +314,27 @@ mod tests {
             position: 0,
             fail_at: None,
         };
-        assert_eq!(inspect(&mut bus), Ok(IDLE));
-        assert_eq!(bus.position, 10);
-        for position in 0..10 {
+        assert_eq!(
+            inspect(&mut bus),
+            Ok(Snapshot {
+                port0: Port {
+                    input: 0x11,
+                    output: 0x12,
+                    direction: 0x56,
+                    polarity: 0x9a,
+                    latch: 0xde,
+                },
+                port1: Port {
+                    input: 0x22,
+                    output: 0x34,
+                    direction: 0x78,
+                    polarity: 0xbc,
+                    latch: 0xf0,
+                },
+            })
+        );
+        assert_eq!(bus.position, 5);
+        for position in 0..5 {
             let mut bus = Mock {
                 position: 0,
                 fail_at: Some(position),
