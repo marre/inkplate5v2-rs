@@ -36,7 +36,7 @@ PCAL6416A address 0x20; TPS65186 address 0x48. RTC is also on the bus (PCF85063A
 | P0.4 | PMIC PWRUP | Display only |
 | P0.5 | VCOM control | Display only; preserve calibration |
 | P0.6 | Not used by validated display path | Preserve; confirm wiring before access |
-| P0.7 | PGOOD input | Display read/verification only |
+| P0.7 | PGOOD input | Display input; owned pull-up qualification while PMIC awake |
 | P1.0 | GPIO0 clock gate | Display only |
 | P1.1 | Battery voltage divider enable (JP8) | Reserved, preserve |
 | P1.2 | SD power switch (JP7) | Reserved, preserve |
@@ -53,3 +53,7 @@ Centralize expander register reads/modifications with masks; never overwrite oth
 - [esp-hal 1.2.0 classic ESP32 I2S parallel documentation](https://docs.espressif.com/projects/rust/esp-hal/1.2.0/esp32/esp_hal/i2s/parallel/index.html).
 
 Open: verify P0.6 and RTC address against exact assembled board; verify alternate jumper configurations if supported later; review reset/brownout hardware behavior and actual low-power state. No SD/battery/RTC/expansion support implied by this map.
+
+## Open-drain PWR_GOOD qualification
+
+The TPS65186 PWR_GOOD output is open-drain ([TI datasheet SLVSB04A](https://www.ti.com/lit/ds/symlink/tps65186.pdf)). The V1.1.0 board investigation and successful earlier hardware regression identified the need for the PCAL6416A P0.7 internal pull-up while awake. [NXP PCAL6416A datasheet](https://www.nxp.com/docs/en/data-sheet/PCAL6416A.pdf), sections 7.4.7–7.4.8, defines pull enable 0x46 and select 0x48. The BSP verifies direction and control state, selects pull-up and enables only P0.7, with masked read-modify-write and full-byte readback. A qualified awake PMIC must still report low PGOOD and zero bias before startup; live bias and discharge checks reverify the pull setting. Retained awake state is qualified only after requesting shutdown. Before sleep, normalize the owned pull enable to disabled, retain the selection and unrelated bits, and retain any pull error in the shutdown report. A sleeping unqualified pin is not evidence of physical rail discharge; successful digital shutdown depends on the earlier qualified awake checks. A sleeping retained PMIC is not woken by recovery. Confirm actual PCB revision, electrical levels and shutdown on hardware. No vendor/GPL implementation copied.

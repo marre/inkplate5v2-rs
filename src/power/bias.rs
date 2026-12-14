@@ -6,7 +6,7 @@
 //! before calling this module, supervise the ramp, and quiesce the transport
 //! before invoking recovery on failure. No public activation entry point.
 
-use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic};
+use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -31,6 +31,7 @@ pub(crate) enum Error<E> {
     Bus(E),
     Logic(logic::Error<E>),
     ControlMismatch,
+    Pull(pgood::Error<E>),
     Fault { int1: u8, int2: u8 },
     RailsLost { pg: u8, enable: u8 },
     Timeout,
@@ -46,6 +47,7 @@ fn controls_match(s: &Snapshot, expected: u8) -> bool {
 }
 
 fn snapshot<I: I2c>(bus: &mut I, expected: u8) -> Result<Snapshot, Error<I::Error>> {
+    pgood::verify(bus).map_err(Error::Pull)?;
     let s = inspect(bus).map_err(Error::Bus)?;
     if !controls_match(&s, expected) {
         return Err(Error::ControlMismatch);

@@ -5,7 +5,7 @@
 //! TI TPS65186 SLVSB04A, sections 8.3.2, 8.6.2 and 8.6.13.
 //! This is not a measurement of rail voltage or a permission to rearm.
 
-use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect};
+use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect, pgood};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -37,6 +37,7 @@ impl RailStatus {
 pub(crate) enum Error<E> {
     Bus(E),
     UntrustedControl,
+    Pull(pgood::Error<E>),
     ClockRegressed,
     Timeout,
     RailsNotInactive(RailStatus),
@@ -66,12 +67,14 @@ pub(crate) fn sample<I: I2c>(bus: &mut I) -> Result<RailStatus, Error<I::Error>>
     if !awake_with_controls_low(&before) {
         return Err(Error::UntrustedControl);
     }
+    pgood::verify(bus).map_err(Error::Pull)?;
     let pg = read(bus, PG)?;
     let enable = read(bus, ENABLE)?;
     let after = inspect(bus).map_err(Error::Bus)?;
     if !awake_with_controls_low(&after) {
         return Err(Error::UntrustedControl);
     }
+    pgood::verify(bus).map_err(Error::Pull)?;
     Ok(RailStatus {
         enable,
         pg,

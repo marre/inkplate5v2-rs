@@ -5,7 +5,7 @@
 
 use super::{
     Control, EXPANDER_ADDRESS, LatchError, Snapshot, cold_start, deassert_latch, discharge,
-    inspect, read_register,
+    inspect, pgood, read_register,
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -15,6 +15,7 @@ const WAKEUP: u8 = 0x08;
 pub(crate) enum Error<E> {
     Bus(E),
     NotPrepared,
+    Pull(pgood::Error<E>),
     WakeReadback { expected: u8, actual: u8 },
     Sample(discharge::Error<E>),
     UnexpectedRails(discharge::RailStatus),
@@ -23,6 +24,7 @@ pub(crate) enum Error<E> {
 #[derive(Debug)]
 pub(crate) struct Report<E> {
     pub(crate) standby: Result<discharge::RailStatus, Error<E>>,
+    pub(crate) pull_off: Result<(), pgood::Error<E>>,
     pub(crate) sleep: Result<(), LatchError<E>>,
     pub(crate) after: Result<Snapshot, E>,
 }
@@ -30,6 +32,7 @@ pub(crate) struct Report<E> {
 impl<E> Report<E> {
     pub(crate) fn digital_standby_verified(&self) -> bool {
         self.standby.is_ok()
+            && self.pull_off.is_ok()
             && self.sleep.is_ok()
             && self.after.as_ref().is_ok_and(cold_start::prepared)
     }
@@ -51,11 +54,13 @@ pub(crate) fn verify<I: I2c, D: DelayNs>(
 
     let standby = wake(bus, delay, &before);
 
+    let pull_off = pgood::configure(bus, false);
     let sleep = deassert_latch(bus, Control::Wakeup);
     delay.delay_ms(50);
     let after = inspect(bus);
     Ok(Report {
         standby,
+        pull_off,
         sleep,
         after,
     })
@@ -76,6 +81,7 @@ pub(super) fn wake<I: I2c, D: DelayNs>(
         return Err(Error::WakeReadback { expected, actual });
     }
     delay.delay_ms(5);
+    pgood::configure(bus, true).map_err(Error::Pull)?;
     let status = discharge::sample(bus).map_err(Error::Sample)?;
     if status.enable != 0 || !status.inactive_candidate() {
         return Err(Error::UnexpectedRails(status));
