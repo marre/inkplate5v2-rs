@@ -1,15 +1,22 @@
 # On-device demo target
 
-Provide a dedicated Cargo example named `demo` (not a second display driver). Intended build command:
+The dedicated Cargo example `demo` uses the public board and framebuffer API, with one 460800-byte packed Gray4 image in PSRAM and one internal SRAM DMA row buffer. There is no separate display driver or extra image allocation.
+
+Build:
 
 ```sh
 cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
-The example will own the board resources, allocate one 460800-byte packed Gray4 image in PSRAM, and use the public `Inkplate5V2` and `Framebuffer` API. It must not bypass the production power and scan controller.
+The example is checked by target CI. Confirm the original full-flash backup and ROM recovery before flashing. This is unvalidated bring-up firmware, not a release. Perform a separate logic-only transport validation before first authorized powered testing.
 
-Test screen: native 1280×720, asymmetric orientation markers, eight large shade patches (including white and black), fine horizontal/vertical alternating patterns, checkerboard, a clean border and corner markers. Use a second inverted frame to detect retained images and repeated-refresh faults. No external image assets or additional full-size framebuffer.
+UART0, 115200 baud. Boot initializes PSRAM and performs digital standby and detached transport preparation. No refresh at boot. Commands are exact complete lines:
 
-Boot into digital preflight, report board state over serial, and wait for an explicit operator command before any powered refresh. Provide separate normal and inverted commands; no automatic powered refresh on reset, timeout, or error. Print elapsed refresh time, result, and shutdown evidence. On failure retain the board and report recovery, never retry automatically. Start with a logic-only transport validation before the first authorized powered demo. Verify the original full-flash backup and ROM recovery before flashing.
+- `STATUS`: print board state.
+- `ARM DEMO NORMAL`: draw the native chart and refresh, only when Idle.
+- `ARM DEMO INVERT`: draw its inverse and refresh, only when Idle.
+- `RECOVER`: explicit containment attempt; does not rearm.
 
-CI must compile the actual example for classic ESP32, without executing it on hardware. Host tests should verify the pattern layout. The demo remains to be implemented after the board API; the build command above is the intended target, not a claim that it already exists.
+The chart has a white margin, black border, four distinct corner markers, eight native physical shade patches, one-pixel vertical and horizontal patterns, an 8-pixel checkerboard and black/striped bars. The host test checks shade values, orientation markers, native detail and exact bytewise inversion.
+
+After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. No powered test has been performed. This minimal demo does not configure a custom watchdog policy; review watchdog and panic/reset behavior before powered validation. No external images or assets are used.
