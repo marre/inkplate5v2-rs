@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Fixed demo-only logic test. No bias or OE activation path.
+//! Fixed demo-only logic and separately armed bias diagnostics.
 
-use super::{Cleanup, Controller, FrameScan, OperationError, State, logic};
+use super::{Cleanup, Controller, FrameScan, OperationError, ScanControl, State, logic};
 use crate::{refresh_plan::uniform_row, scanline::DMA_ROW_BYTES};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -215,5 +215,24 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
             self.state = State::Idle;
         }
         Ok(TimingReport { samples })
+    }
+}
+
+impl<I: I2c, T: ScanControl> Controller<I, T> {
+    /// One explicitly authorized bias ramp with OE low. No frame operations
+    /// are available through this boundary. Do not retain live rails for
+    /// operator input; immediately perform the ordinary checked shutdown.
+    pub(crate) fn bias_check<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        self.prepare_bias(delay, &mut now_ms)?;
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(OperationError::Shutdown(cleanup));
+        }
+        self.state = State::Idle;
+        Ok(())
     }
 }
