@@ -117,7 +117,10 @@ impl DetachedScan<'_> {
         self.pins.detach_all();
         self.routed = false;
         stopped.map_err(RouteError::Stop)?;
-        if matches!(prior, TransferState::Ready | TransferState::Staged) {
+        if matches!(
+            prior,
+            TransferState::Ready | TransferState::Staged | TransferState::Completed
+        ) {
             self.state = TransferState::Ready;
         }
         Ok(())
@@ -126,7 +129,7 @@ impl DetachedScan<'_> {
     /// Direct portion of vertical timing. SPV belongs to the power/I2C
     /// owner, so its steps must be dispatched by the future frame engine.
     pub(crate) fn direct_step(&mut self, step: timing::Step) -> Result<(), RouteError> {
-        if self.state != TransferState::Ready || !self.routed {
+        if !matches!(self.state, TransferState::Ready | TransferState::Completed) || !self.routed {
             return Err(RouteError::InvalidState);
         }
         match step {
