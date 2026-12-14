@@ -32,3 +32,7 @@ mod refresh_plan;
 // Internal board power observation, not yet connected to the constructor.
 #[allow(dead_code)]
 mod power;
+
+// Internal panel timing, consumed by the future scan transport.
+#[allow(dead_code)]
+mod timing;
