@@ -53,18 +53,19 @@ impl I2c for Bus {
                 if fail {
                     return Err(ErrorKind::Other);
                 }
-                assert_eq!(pointer.len(), 1);
-                assert_eq!(data.len(), 1);
-                data[0] = match pointer[0] {
-                    0 => (self.out0 & !self.dir0) | self.external0,
-                    1 => (self.out1 & !self.dir1) | self.external1,
-                    2 => self.out0,
-                    3 => self.out1,
-                    6 => self.dir0,
-                    7 => self.dir1,
-                    4 | 5 | 0x44 | 0x45 => 0,
-                    _ => panic!("unexpected register"),
-                };
+                let registers = crate::power::test_read_registers(address, pointer, data.len());
+                for (value, register) in data.iter_mut().zip(registers) {
+                    *value = match register {
+                        0 => (self.out0 & !self.dir0) | self.external0,
+                        1 => (self.out1 & !self.dir1) | self.external1,
+                        2 => self.out0,
+                        3 => self.out1,
+                        6 => self.dir0,
+                        7 => self.dir1,
+                        4 | 5 | 0x44 | 0x45 => 0,
+                        _ => panic!("unexpected register"),
+                    };
+                }
             }
             [Operation::Write(data)] => {
                 assert_eq!(data.len(), 2);

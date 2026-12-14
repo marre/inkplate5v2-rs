@@ -60,42 +60,43 @@ impl I2c for Bus {
     ) -> Result<(), Self::Error> {
         match operations {
             [Operation::Write(pointer), Operation::Read(data)] => {
-                assert_eq!(pointer.len(), 1);
-                assert_eq!(data.len(), 1);
-                data[0] = match (address, pointer[0]) {
-                    (0x20, 0) => {
-                        (self.out & !PGOOD)
-                            | if self.ramped() && self.pin_ready {
-                                PGOOD
+                let registers = crate::power::test_read_registers(address, pointer, data.len());
+                for (value, register) in data.iter_mut().zip(registers) {
+                    *value = match (address, register) {
+                        (0x20, 0) => {
+                            (self.out & !PGOOD)
+                                | if self.ramped() && self.pin_ready {
+                                    PGOOD
+                                } else {
+                                    0
+                                }
+                        }
+                        (0x20, 1 | 3) => self.gate,
+                        (0x20, 2) => self.out,
+                        (0x20, 6) => PGOOD,
+                        (0x20, 7) => 0xfe,
+                        (0x20, 0x46) => self.pull_enable,
+                        (0x20, 0x48) => PGOOD,
+                        (0x20, 4 | 5 | 0x44 | 0x45) => 0,
+                        (ADDRESS, PG) => {
+                            if self.ramped() && self.pg_ready {
+                                READY_PG
                             } else {
                                 0
                             }
-                    }
-                    (0x20, 1 | 3) => self.gate,
-                    (0x20, 2) => self.out,
-                    (0x20, 6) => PGOOD,
-                    (0x20, 7) => 0xfe,
-                    (0x20, 0x46) => self.pull_enable,
-                    (0x20, 0x48) => PGOOD,
-                    (0x20, 4 | 5 | 0x44 | 0x45) => 0,
-                    (ADDRESS, PG) => {
-                        if self.ramped() && self.pg_ready {
-                            READY_PG
-                        } else {
-                            0
                         }
-                    }
-                    (ADDRESS, ENABLE) => {
-                        if self.ramped() {
-                            RAIL_ENABLES & !self.missing_enable
-                        } else {
-                            0x20
+                        (ADDRESS, ENABLE) => {
+                            if self.ramped() {
+                                RAIL_ENABLES & !self.missing_enable
+                            } else {
+                                0x20
+                            }
                         }
-                    }
-                    (ADDRESS, INT1) => self.fault,
-                    (ADDRESS, INT2) => 0,
-                    _ => panic!("unexpected register read"),
-                };
+                        (ADDRESS, INT1) => self.fault,
+                        (ADDRESS, INT2) => 0,
+                        _ => panic!("unexpected register read"),
+                    };
+                }
             }
             [Operation::Write(data)] => {
                 assert_eq!(address, EXPANDER_ADDRESS);

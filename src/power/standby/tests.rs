@@ -49,31 +49,32 @@ impl I2c for Bus {
     ) -> Result<(), Self::Error> {
         match operations {
             [Operation::Write(pointer), Operation::Read(data)] => {
-                assert_eq!(pointer.len(), 1);
-                assert_eq!(data.len(), 1);
-                data[0] = match (address, pointer[0]) {
-                    (0x20, 0) => self.out & 0x7f,
-                    (0x20, 2) => self.out,
-                    (0x20, 1 | 3) => self.gate,
-                    (0x20, 6) => 0x80,
-                    (0x20, 7) => 0xfe,
-                    (0x20, 0x46) => self.pull_enable,
-                    (0x20, 0x48) => self.pull_select,
-                    (0x20, 4 | 5 | 0x44 | 0x45) => 0,
-                    (0x48, register) => {
-                        assert_eq!(self.out & 0x3f, WAKEUP);
-                        self.pmic_reads += 1;
-                        if self.fail_pmic {
-                            return Err(ErrorKind::Other);
+                let registers = crate::power::test_read_registers(address, pointer, data.len());
+                for (value, register) in data.iter_mut().zip(registers) {
+                    *value = match (address, register) {
+                        (0x20, 0) => self.out & 0x7f,
+                        (0x20, 2) => self.out,
+                        (0x20, 1 | 3) => self.gate,
+                        (0x20, 6) => 0x80,
+                        (0x20, 7) => 0xfe,
+                        (0x20, 0x46) => self.pull_enable,
+                        (0x20, 0x48) => self.pull_select,
+                        (0x20, 4 | 5 | 0x44 | 0x45) => 0,
+                        (0x48, register) => {
+                            assert_eq!(self.out & 0x3f, WAKEUP);
+                            self.pmic_reads += 1;
+                            if self.fail_pmic {
+                                return Err(ErrorKind::Other);
+                            }
+                            match register {
+                                1 => self.enable,
+                                0x0f => self.pg,
+                                _ => panic!("unexpected PMIC register"),
+                            }
                         }
-                        match register {
-                            1 => self.enable,
-                            0x0f => self.pg,
-                            _ => panic!("unexpected PMIC register"),
-                        }
-                    }
-                    _ => panic!("unexpected register"),
-                };
+                        _ => panic!("unexpected register"),
+                    };
+                }
             }
             [Operation::Write(data)] => {
                 assert_eq!(address, 0x20);
