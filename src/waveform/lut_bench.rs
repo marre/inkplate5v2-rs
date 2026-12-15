@@ -339,7 +339,10 @@ mod device {
                 iram8 as *const () as usize,
                 iram32 as *const () as usize,
             ],
-            table_bytes: [core::mem::size_of_val(&DRAM8), core::mem::size_of_val(&DRAM32)],
+            table_bytes: [
+                core::mem::size_of_val(&DRAM8),
+                core::mem::size_of_val(&DRAM32),
+            ],
         })
     }
 }
