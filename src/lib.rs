@@ -24,7 +24,7 @@ pub use transport::probe::{LogicTransportProfile, PadCounters, RowTiming};
 pub use waveform::bench::run as benchmark_rows;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use waveform::lut_bench::{LutReport, run as benchmark_luts};
+pub use waveform::lut_bench::{LutReport, run as benchmark_luts, run_dma as benchmark_dma};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod resources;
