@@ -146,3 +146,88 @@ impl<'a> EncodedFrame<'a> {
         self.bytes[offset..offset + DMA_ROW_BYTES].try_into().ok()
     }
 }
+
+/// Diagnostic traversal strategies; all produce the same phase-major layout.
+#[derive(Clone, Copy, Debug)]
+pub enum Traversal {
+    PhaseMajor,
+    RowMajor,
+    CachedRow,
+    RepeatedRow,
+}
+
+/// Compare source locality and adjacent-row reuse without changing the format.
+pub fn encode_traversal(frame: Frame<'_>, output: &mut [u8], mode: Traversal) -> bool {
+    if output.len() != ENCODED_BYTES {
+        return false;
+    }
+    let mut logical = [0; DRIVE_ROW_BYTES];
+    let rows = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
+    match mode {
+        Traversal::PhaseMajor => return encode(frame, output),
+        Traversal::RepeatedRow => {
+            for (index, phase_bytes) in output.chunks_exact_mut(HEIGHT * DMA_ROW_BYTES).enumerate() {
+                let phase = GrayPhase::new(index).expect("fixed phase");
+                let mut packed = [0; DMA_ROW_BYTES];
+                let mut previous = None;
+                for (row, dest) in rows
+                    .iter()
+                    .zip(phase_bytes.as_chunks_mut::<DMA_ROW_BYTES>().0)
+                {
+                    if previous != Some(row) {
+                        phase.encode(row, &mut logical);
+                        pack_gray_row(&logical, &mut packed);
+                    }
+                    dest.copy_from_slice(&packed);
+                    previous = Some(row);
+                }
+            }
+        }
+        Traversal::RowMajor | Traversal::CachedRow => {
+            let phases: [GrayPhase; PHASES - 1] =
+                core::array::from_fn(|i| GrayPhase::new(i).expect("fixed phase"));
+            let mut cached = [0; ROW_BYTES];
+            for (y, row) in rows.iter().enumerate() {
+                let source = if matches!(mode, Traversal::CachedRow) {
+                    cached.copy_from_slice(row);
+                    &cached
+                } else {
+                    row
+                };
+                for (index, phase) in phases.iter().enumerate() {
+                    let offset = (index * HEIGHT + y) * DMA_ROW_BYTES;
+                    let dest = (&mut output[offset..offset + DMA_ROW_BYTES])
+                        .try_into()
+                        .expect("fixed encoded length");
+                    phase.encode(source, &mut logical);
+                    pack_gray_row(&logical, dest);
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Generate each native Gray4 row once, without a full source framebuffer.
+/// The callback must initialize every byte of the row.
+pub fn encode_rows(output: &mut [u8], mut draw: impl FnMut(usize, &mut [u8; ROW_BYTES])) -> bool {
+    if output.len() != ENCODED_BYTES {
+        return false;
+    }
+    let phases: [GrayPhase; PHASES - 1] =
+        core::array::from_fn(|i| GrayPhase::new(i).expect("fixed phase"));
+    let mut row = [0; ROW_BYTES];
+    let mut logical = [0; DRIVE_ROW_BYTES];
+    for y in 0..HEIGHT {
+        draw(y, &mut row);
+        for (index, phase) in phases.iter().enumerate() {
+            let offset = (index * HEIGHT + y) * DMA_ROW_BYTES;
+            let dest = (&mut output[offset..offset + DMA_ROW_BYTES])
+                .try_into()
+                .expect("fixed encoded length");
+            phase.encode(&row, &mut logical);
+            pack_gray_row(&logical, dest);
+        }
+    }
+    true
+}
