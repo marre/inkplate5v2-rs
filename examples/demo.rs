@@ -76,6 +76,8 @@ fn main() -> ! {
         d6: p.GPIO26,
         d7: p.GPIO27,
     };
+    // Dedicated diagnostic storage: never handed to a peripheral.
+    let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -127,7 +129,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH ENCODED | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | STATUS | RECOVER"
     );
     #[cfg(feature = "encoded-demo")]
     let _ = writeln!(
@@ -219,6 +221,29 @@ fn main() -> ! {
                             let _ = writeln!(
                                 serial,
                                 "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH DMA" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            for (i, pair) in fb
+                                .as_bytes_mut()
+                                .as_chunks_mut::<2>()
+                                .0
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                pair.copy_from_slice(&(i as u16).to_be_bytes());
+                            }
+                            let result = inkplate5v2::benchmark_dma(fb.as_frame(), &mut bench_dma);
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only DMA buffer benchmark (us): {result:?}; state={:?}",
+                                board.state()
                             );
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
