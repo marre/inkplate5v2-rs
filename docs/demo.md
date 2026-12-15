@@ -108,3 +108,14 @@ The table banks are 4608 and 18432 bytes each, with both DRAM banks present in t
 The diagnostic buffer is separate from the board's production buffer, is never published to any peripheral, and cannot start DMA. It adds 336 bytes of internal buffer storage plus descriptor/alignment overhead. Validate bytes and configured length before timing. No skipped prepare is permitted in the real transfer path based on this experiment. Differences measure CPU buffer work only; actual transport, register operations, FIFO drain and physical pulse timing are excluded. Compare against staged/repeated timing from the existing strict logic check.
 
 The added table and code placement experiments increase RAM and firmware size. Record addresses, ELF section sizes, toolchain, exact SHA, serial results and actual flash partition capacity. No change to production transfer, waveform, guards or power sequencing is intended.
+
+## Encoded traversal and streaming comparisons
+
+With the encoded-demo feature, run `BENCH LOCALITY` separately from the other CPU-only commands. It uses the normal chart and reports the number of identical adjacent logical rows, out of 719 comparisons. Three rotated trials report four elapsed microsecond values:
+
+1. Phase-major baseline (ordinary encoder and packer).
+2. Row-major traversal, encoding all eight phases before advancing to the next source row.
+3. Same, but explicitly copy the source row to a 640-byte internal scratch buffer first.
+4. Phase-major traversal with exact adjacent-row equality checks and reuse of the previous encoded row.
+
+All produce the identical phase-major encoded output and compare every result to the build-time chart outside the timed interval. The row-major methods trade sequential output writes for better input locality. The streaming measurement includes drawing one Gray4 row into internal scratch and encoding it into all eight output phases; it does not read or write the full Gray4 framebuffer. Compare streaming time to gray_draw_us + encode_us from BENCH ENCODED. The overall diagnostic firmware still reserves the full reference framebuffer for other tests. Row-major and streaming methods currently use eight phase table pairs (4096 bytes) plus row scratch on the stack; validate stack headroom on target. No new flash assets or additional PSRAM allocation. This is not a generic embedded-graphics tile renderer or compressed format. Host tests check normal/inverted equivalence and reject a wrong-sized output. The outer watchdog and all panel authorization requirements remain unchanged.
