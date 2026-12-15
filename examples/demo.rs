@@ -175,6 +175,20 @@ fn main() -> ! {
                                     result[index] = start.elapsed().as_micros();
                                 }
                             }
+                            let start = Instant::now();
+                            {
+                                use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Gray4};
+                                let mut direct = inkplate5v2::encoded::EncodedFramebuffer::new(encoded_storage).unwrap();
+                                direct.clear(Gray4::new(15)).unwrap();
+                                for y in 0..inkplate5v2::HEIGHT {
+                                    for x in 0..inkplate5v2::WIDTH {
+                                        direct.set_pixel(x, y, Gray4::new(pattern::shade(x, y)));
+                                    }
+                                }
+                            }
+                            let direct_us = start.elapsed().as_micros();
+                            let direct_equal = encoded_storage == flash.as_slice();
+                            let _ = writeln!(serial, "Direct encoded drawing: equal={direct_equal} draw_us={direct_us}");
                             let _ = writeln!(serial, "Encoded CPU-only: equal={equal} encode_us={encode_us} flash/psram copy us={times:?}");
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
