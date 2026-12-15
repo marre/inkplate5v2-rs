@@ -12,8 +12,12 @@ publish = false
 embedded-hal = "1.0.0"
 embedded-graphics-core = { version = "0.4.1", default-features = false }
 
+[build-dependencies]
+embedded-graphics-core = { version = "0.4.1", default-features = false }
+
 [features]
 default = []
+encoded-demo = ["demo"]
 esp32 = ["dep:esp-hal"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 
