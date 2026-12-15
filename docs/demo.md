@@ -80,3 +80,31 @@ Build with `--features encoded-demo` instead of `--features demo`. The host buil
 This is not yet a portable serialized file format or an API for arbitrary downloaded waveform data. The diagnostic only accepts bytes equivalent to the supplied Gray4 reference. No direct DMA access to flash or PSRAM is attempted. Actual DMA overlap, compiler variants, Wi-Fi coexistence and additional transport profiling are separate experiments. The strict logic check already exercises actual staged and repeated DMA transfers without bias; it is not an end-to-end rendering benchmark. The outer watchdog and all driver timeouts remain unchanged.
 
 The strict `ARM LOGIC CHECK` also reports 16 staged and 16 repeated row durations (count, sum, min, max). Timestamps surround the actual stage/send/latch operation, excluding the PCNT setup, I2C checks and shutdown. Timing is CPU-observed, at microsecond resolution, not physical pulse-width measurement. The timing sweep remains a separate one-shot diagnostic and is not comparable to the strict check. No extra rows or changed guard values.
+
+## LUT and DMA buffer comparisons
+
+The additional commands run from Idle, clear both authorization flags, use the same repeating 16-bit Gray4 input as BENCH ROWS, and do not request panel logic or bias. Run each separately (the watchdog remains 30 seconds). All candidates process nine phases of 720 rows and must match the established logical encoder and physical packer, including zero padding. Three rotated trials report elapsed microseconds. The final zero phase is deliberately not skipped in these comparisons.
+
+`BENCH LUTS` columns:
+
+1. Generate one 8-bit table pair per phase in internal stack RAM; execute from flash (setup included).
+2. Precomputed 8-bit tables in flash; execute from flash.
+3. Precomputed 8-bit tables in internal DRAM; execute from flash.
+4. Precomputed 32-bit tables in flash; execute from flash.
+5. Precomputed 32-bit tables in internal DRAM; execute from flash.
+6. Precomputed 8-bit DRAM tables; row kernel in IRAM.
+7. Precomputed 32-bit DRAM tables; row kernel in IRAM.
+8. Precomputed 32-bit DRAM tables; explicit little-endian u32 output into an aligned word array (flash kernel).
+
+The table banks are 4608 and 18432 bytes each, with both DRAM banks present in this diagnostic build. Report includes eight addresses (flash8 bank, flash32 bank, DRAM8 bank, DRAM32 bank, flash8 function, flash32 function, IRAM8 function, IRAM32 function) to verify actual placement in the linked image. Compare emitted instructions to establish actual load/store widths. An IRAM annotation does not imply cache-off safety; PSRAM remains in use. These are row kernels, not the complete scan path.
+
+`BENCH DMA` columns:
+
+1. Fused encoder into a temporary row, HAL fill (includes length setup), per-row burst configuration, HAL descriptor prepare.
+2. Same, but burst configured only once before timing.
+3. Fused encoder directly into a dedicated DMA-capable buffer; fixed length and burst configuration before timing; HAL prepare each row.
+4. Same direct encoder but omit prepare, purely to measure its CPU cost with no live DMA.
+
+The diagnostic buffer is separate from the board's production buffer, is never published to any peripheral, and cannot start DMA. It adds 336 bytes of internal buffer storage plus descriptor/alignment overhead. Validate bytes and configured length before timing. No skipped prepare is permitted in the real transfer path based on this experiment. Differences measure CPU buffer work only; actual transport, register operations, FIFO drain and physical pulse timing are excluded. Compare against staged/repeated timing from the existing strict logic check.
+
+The added table and code placement experiments increase RAM and firmware size. Record addresses, ELF section sizes, toolchain, exact SHA, serial results and actual flash partition capacity. No change to production transfer, waveform, guards or power sequencing is intended.
