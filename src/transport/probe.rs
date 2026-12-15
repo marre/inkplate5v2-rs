@@ -9,12 +9,12 @@ use crate::{
 };
 use esp_hal::{
     gpio::Level,
-    time::Instant,
     pcnt::{
         Unit,
         channel::{CtrlMode, EdgeMode},
     },
     peripherals::{PCNT0_UNIT0, PCNT0_UNIT1, PCNT0_UNIT2, PCNT0_UNIT3, PCNT0_UNIT4},
+    time::Instant,
 };
 
 /// CPU-observed elapsed row time, including the production latch operation.
