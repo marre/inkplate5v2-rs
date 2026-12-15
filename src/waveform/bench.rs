@@ -1,28 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Demo-only CPU comparison. These candidates are not used by refresh.
+//! Demo-only CPU comparison against the historical scalar encoder.
 
-use super::{DRIVE_ROW_BYTES, GrayPhase};
+use super::{DRIVE_ROW_BYTES, GrayPhase, pair_codes};
 use crate::{
     ROW_BYTES,
     scanline::{DMA_ROW_BYTES, pack_gray_row},
 };
 
-const _: () = assert!(ROW_BYTES == DRIVE_ROW_BYTES * 2 && DRIVE_ROW_BYTES.is_multiple_of(4));
-
-struct Split {
-    high: [u8; 256],
-    low: [u8; 256],
+// Keep the pre-optimization baseline rather than silently changing
+// column zero when the production encoder changes.
+struct Legacy {
+    pairs: [u8; 256],
 }
 
-impl Split {
-    fn new(phase: &GrayPhase) -> Self {
-        Self {
-            high: phase.pairs.map(|pair| pair << 4),
-            low: phase.pairs,
-        }
+impl Legacy {
+    fn new(phase: usize) -> Option<Self> {
+        Some(Self {
+            pairs: pair_codes(phase)?,
+        })
     }
 
+    fn encode(&self, source: &[u8; ROW_BYTES], destination: &mut [u8; DRIVE_ROW_BYTES]) {
+        for (pair, output) in source.as_chunks::<2>().0.iter().zip(destination.iter_mut()) {
+            *output = (self.pairs[usize::from(pair[0])] << 4) | self.pairs[usize::from(pair[1])];
+        }
+    }
+}
+
+impl GrayPhase {
     fn scalar(&self, source: &[u8; ROW_BYTES], dest: &mut [u8; DRIVE_ROW_BYTES]) {
         for (pair, output) in source.as_chunks::<2>().0.iter().zip(dest) {
             *output = self.high[usize::from(pair[0])] | self.low[usize::from(pair[1])];
@@ -44,21 +50,6 @@ impl Split {
                 self.high[e] | self.low[f],
                 self.high[g] | self.low[h],
             ];
-        }
-    }
-
-    // Alternative spelling: convert only the two indices for each output.
-    fn direct(&self, source: &[u8; ROW_BYTES], dest: &mut [u8; DRIVE_ROW_BYTES]) {
-        for (input, output) in source
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .zip(dest.as_chunks_mut::<4>().0)
-        {
-            output[0] = self.high[usize::from(input[0])] | self.low[usize::from(input[1])];
-            output[1] = self.high[usize::from(input[2])] | self.low[usize::from(input[3])];
-            output[2] = self.high[usize::from(input[4])] | self.low[usize::from(input[5])];
-            output[3] = self.high[usize::from(input[6])] | self.low[usize::from(input[7])];
         }
     }
 }
@@ -86,21 +77,21 @@ fn lookup_pack(logical: &[u8; DRIVE_ROW_BYTES], dma: &mut [u8; DMA_ROW_BYTES]) {
     dma[DRIVE_ROW_BYTES..].fill(0);
 }
 
-fn equivalent(phase: &GrayPhase, split: &Split, row: &[u8; ROW_BYTES]) -> bool {
+fn equivalent(legacy: &Legacy, phase: &GrayPhase, row: &[u8; ROW_BYTES]) -> bool {
     let mut expected = [0; DRIVE_ROW_BYTES];
-    phase.encode(row, &mut expected);
+    legacy.encode(row, &mut expected);
     let mut actual = [0xff; DRIVE_ROW_BYTES];
-    split.scalar(row, &mut actual);
+    phase.scalar(row, &mut actual);
     if actual != expected {
         return false;
     }
     actual.fill(0xff);
-    split.grouped(row, &mut actual);
+    phase.grouped(row, &mut actual);
     if actual != expected {
         return false;
     }
     actual.fill(0xff);
-    split.direct(row, &mut actual);
+    phase.encode(row, &mut actual);
     if actual != expected {
         return false;
     }
@@ -120,14 +111,13 @@ mod device {
 
     fn encode_time<T>(
         frame: Frame<'_>,
-        setup: impl Fn(&GrayPhase) -> T,
+        setup: impl Fn(usize) -> Option<T>,
         encode: impl Fn(&T, &[u8; ROW_BYTES], &mut [u8; DRIVE_ROW_BYTES]),
     ) -> u64 {
         let start = Instant::now();
         let mut logical = [0; DRIVE_ROW_BYTES];
         for index in 0..PHASES {
-            let phase = GrayPhase::new(index).expect("fixed phase");
-            let tables = setup(&phase);
+            let tables = setup(index).expect("fixed phase");
             for row in frame.as_bytes().as_chunks::<ROW_BYTES>().0 {
                 encode(&tables, black_box(row), &mut logical);
                 black_box(&logical);
@@ -160,9 +150,9 @@ mod device {
     pub fn run(frame: Frame<'_>) -> Option<[[u64; 6]; 3]> {
         for index in 0..PHASES {
             let phase = GrayPhase::new(index)?;
-            let split = Split::new(&phase);
+            let legacy = Legacy::new(index)?;
             for row in frame.as_bytes().as_chunks::<ROW_BYTES>().0 {
-                if !equivalent(&phase, &split, row) {
+                if !equivalent(&legacy, &phase, row) {
                     return None;
                 }
             }
@@ -172,14 +162,10 @@ mod device {
             for offset in 0..6 {
                 let variant = (offset + trial * 2) % 6;
                 result[variant] = match variant {
-                    0 => encode_time(
-                        frame,
-                        |phase| GrayPhase { pairs: phase.pairs },
-                        GrayPhase::encode,
-                    ),
-                    1 => encode_time(frame, Split::new, Split::scalar),
-                    2 => encode_time(frame, Split::new, Split::grouped),
-                    3 => encode_time(frame, Split::new, Split::direct),
+                    0 => encode_time(frame, Legacy::new, Legacy::encode),
+                    1 => encode_time(frame, GrayPhase::new, GrayPhase::scalar),
+                    2 => encode_time(frame, GrayPhase::new, GrayPhase::grouped),
+                    3 => encode_time(frame, GrayPhase::new, GrayPhase::encode),
                     4 => pack_time(frame, pack_gray_row),
                     _ => pack_time(frame, lookup_pack),
                 };
@@ -202,14 +188,14 @@ mod tests {
         let mut row = [0; ROW_BYTES];
         for (index, codes) in GRAYSCALE_WAVEFORM.iter().enumerate() {
             let phase = GrayPhase::new(index).unwrap();
-            let split = Split::new(&phase);
+            let legacy = Legacy::new(index).unwrap();
             for start in (0..65536).step_by(DRIVE_ROW_BYTES) {
                 for (offset, pair) in row.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     pair.copy_from_slice(&((start + offset) as u16).to_be_bytes());
                 }
-                assert!(equivalent(&phase, &split, &row));
+                assert!(equivalent(&legacy, &phase, &row));
                 let mut actual = [0xff; DRIVE_ROW_BYTES];
-                split.direct(&row, &mut actual);
+                phase.encode(&row, &mut actual);
                 for (i, &output) in actual.iter().enumerate() {
                     let mut expected = 0;
                     let value = (start + i) as u16;
