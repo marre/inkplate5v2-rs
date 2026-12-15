@@ -166,7 +166,8 @@ pub fn encode_traversal(frame: Frame<'_>, output: &mut [u8], mode: Traversal) ->
     match mode {
         Traversal::PhaseMajor => return encode(frame, output),
         Traversal::RepeatedRow => {
-            for (index, phase_bytes) in output.chunks_exact_mut(HEIGHT * DMA_ROW_BYTES).enumerate() {
+            for (index, phase_bytes) in output.chunks_exact_mut(HEIGHT * DMA_ROW_BYTES).enumerate()
+            {
                 let phase = GrayPhase::new(index).expect("fixed phase");
                 let mut packed = [0; DMA_ROW_BYTES];
                 let mut previous = None;
