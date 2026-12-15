@@ -31,6 +31,17 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
     }
 }
 
+fn required_psram() -> usize {
+    #[cfg(feature = "encoded-demo")]
+    {
+        FRAME_BYTES + inkplate5v2::encoded::ENCODED_BYTES
+    }
+    #[cfg(not(feature = "encoded-demo"))]
+    {
+        FRAME_BYTES
+    }
+}
+
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
@@ -85,10 +96,12 @@ fn main() -> ! {
         p.PCNT0_UNIT3,
         p.PCNT0_UNIT4,
     );
+    #[cfg(feature = "encoded-demo")]
+    let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
     let psram = Psram::new(p.PSRAM, Default::default());
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
-    if ptr.is_null() || capacity < FRAME_BYTES + if cfg!(feature = "encoded-demo") { 8 * 720 * 336 } else { 0 } {
+    if ptr.is_null() || capacity < required_psram() {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
             watchdog.feed();
@@ -116,6 +129,8 @@ fn main() -> ! {
         serial,
         "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH ENCODED | STATUS | RECOVER"
     );
+    #[cfg(feature = "encoded-demo")]
+    let _ = writeln!(serial, "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM");
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -155,8 +170,9 @@ fn main() -> ! {
                         b"BENCH ENCODED" if board.state() == BoardState::Idle => {
                             logic_passed = false;
                             bias_passed = false;
-                            let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
+                            let start = Instant::now();
                             pattern::draw(&mut fb, false);
+                            let draw_us = start.elapsed().as_micros();
                             let start = Instant::now();
                             assert!(inkplate5v2::encoded::encode(fb.as_frame(), encoded_storage));
                             let encode_us = start.elapsed().as_micros();
@@ -189,7 +205,7 @@ fn main() -> ! {
                             let direct_us = start.elapsed().as_micros();
                             let direct_equal = encoded_storage == flash.as_slice();
                             let _ = writeln!(serial, "Direct encoded drawing: equal={direct_equal} draw_us={direct_us}");
-                            let _ = writeln!(serial, "Encoded CPU-only: equal={equal} encode_us={encode_us} flash/psram copy us={times:?}");
+                            let _ = writeln!(serial, "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}");
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }
@@ -309,6 +325,30 @@ fn main() -> ! {
                                     serial,
                                     "Verify physical rails before separately authorizing refresh"
                                 );
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"ARM ENCODED FLASH" | b"ARM ENCODED PSRAM"
+                            if logic_passed && bias_passed && board.state() == BoardState::Idle =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            pattern::draw(&mut fb, false);
+                            let source: &[u8] = if &line[..len] == b"ARM ENCODED FLASH" {
+                                flash
+                            } else {
+                                encoded_storage.copy_from_slice(flash);
+                                encoded_storage
+                            };
+                            // Validate every byte before any panel power request.
+                            if let Some(frame) = inkplate5v2::encoded::EncodedFrame::checked_against(source, fb.as_frame()) {
+                                let result = board.display().refresh_encoded_profiled(frame);
+                                let _ = writeln!(serial, "Encoded refresh: {result:?}; state={:?}", board.state());
+                            } else {
+                                let _ = writeln!(serial, "Rejected: encoded image differs from reference");
                             }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
