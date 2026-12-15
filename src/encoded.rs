@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Experimental phase-major encoded image, for CPU-only diagnostics.
-use crate::{Frame, HEIGHT, ROW_BYTES, scanline::{DMA_ROW_BYTES, pack_gray_row}, waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES}};
+//! Experimental phase-major encoded image for diagnostic comparisons.
+use crate::{
+    Frame, HEIGHT, ROW_BYTES,
+    scanline::{DMA_ROW_BYTES, pack_gray_row},
+    waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES},
+};
+use core::convert::Infallible;
+use embedded_graphics_core::{
+    Pixel,
+    draw_target::DrawTarget,
+    geometry::{OriginDimensions, Size},
+    pixelcolor::{Gray4, GrayColor},
+};
 
 pub const ENCODED_BYTES: usize = (PHASES - 1) * HEIGHT * DMA_ROW_BYTES;
 
@@ -12,16 +23,19 @@ pub fn encode(frame: Frame<'_>, output: &mut [u8]) -> bool {
     let mut logical = [0; DRIVE_ROW_BYTES];
     for (index, phase_bytes) in output.chunks_exact_mut(HEIGHT * DMA_ROW_BYTES).enumerate() {
         let phase = GrayPhase::new(index).expect("fixed phase");
-        for (row, dest) in frame.as_bytes().as_chunks::<ROW_BYTES>().0.iter().zip(phase_bytes.as_chunks_mut::<DMA_ROW_BYTES>().0) {
+        for (row, dest) in frame
+            .as_bytes()
+            .as_chunks::<ROW_BYTES>()
+            .0
+            .iter()
+            .zip(phase_bytes.as_chunks_mut::<DMA_ROW_BYTES>().0)
+        {
             phase.encode(row, &mut logical);
             pack_gray_row(&logical, dest);
         }
     }
     true
 }
-
-use embedded_graphics_core::{Pixel, draw_target::DrawTarget, geometry::{OriginDimensions, Size}, pixelcolor::{Gray4, GrayColor}};
-use core::convert::Infallible;
 
 /// Experimental draw target; initialize with clear before drawing.
 pub struct EncodedFramebuffer<'a> {
@@ -34,9 +48,9 @@ impl<'a> EncodedFramebuffer<'a> {
         if bytes.len() != ENCODED_BYTES {
             return None;
         }
-        let codes = core::array::from_fn(|phase| core::array::from_fn(|shade| {
-            crate::waveform::pixel_code(phase, shade)
-        }));
+        let codes = core::array::from_fn(|phase| {
+            core::array::from_fn(|shade| crate::waveform::pixel_code(phase, shade))
+        });
         Some(Self { bytes, codes })
     }
 
@@ -64,7 +78,10 @@ impl DrawTarget for EncodedFramebuffer<'_> {
     type Color = Gray4;
     type Error = Infallible;
 
-    fn draw_iter<I: IntoIterator<Item = Pixel<Gray4>>>(&mut self, pixels: I) -> Result<(), Infallible> {
+    fn draw_iter<I: IntoIterator<Item = Pixel<Gray4>>>(
+        &mut self,
+        pixels: I,
+    ) -> Result<(), Infallible> {
         for Pixel(point, shade) in pixels {
             if let (Ok(x), Ok(y)) = (usize::try_from(point.x), usize::try_from(point.y)) {
                 self.set_pixel(x, y, shade);
@@ -76,7 +93,9 @@ impl DrawTarget for EncodedFramebuffer<'_> {
     fn clear(&mut self, shade: Gray4) -> Result<(), Infallible> {
         for (phase, codes) in self.codes.iter().enumerate() {
             let value = codes[usize::from(shade.luma())] * 0x55;
-            for row in self.bytes[phase * HEIGHT * DMA_ROW_BYTES..(phase + 1) * HEIGHT * DMA_ROW_BYTES].chunks_exact_mut(DMA_ROW_BYTES) {
+            for row in self.bytes[phase * HEIGHT * DMA_ROW_BYTES..(phase + 1) * HEIGHT * DMA_ROW_BYTES]
+                .chunks_exact_mut(DMA_ROW_BYTES)
+            {
                 row[..DRIVE_ROW_BYTES].fill(value);
                 row[DRIVE_ROW_BYTES..].fill(0);
             }
@@ -101,7 +120,13 @@ impl<'a> EncodedFrame<'a> {
         let mut packed = [0; DMA_ROW_BYTES];
         for (index, phase_bytes) in bytes.chunks_exact(HEIGHT * DMA_ROW_BYTES).enumerate() {
             let phase = GrayPhase::new(index)?;
-            for (row, actual) in frame.as_bytes().as_chunks::<ROW_BYTES>().0.iter().zip(phase_bytes.chunks_exact(DMA_ROW_BYTES)) {
+            for (row, actual) in frame
+                .as_bytes()
+                .as_chunks::<ROW_BYTES>()
+                .0
+                .iter()
+                .zip(phase_bytes.chunks_exact(DMA_ROW_BYTES))
+            {
                 phase.encode(row, &mut logical);
                 pack_gray_row(&logical, &mut packed);
                 if actual != packed {
