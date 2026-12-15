@@ -4,7 +4,7 @@
 
 use inkplate5v2::{Framebuffer, HEIGHT, WIDTH};
 
-fn shade(x: usize, y: usize) -> u8 {
+pub fn shade(x: usize, y: usize) -> u8 {
     // White margin, black border, asymmetric corners.
     if !(12..WIDTH - 12).contains(&x) || !(12..HEIGHT - 12).contains(&y) {
         return 15;
