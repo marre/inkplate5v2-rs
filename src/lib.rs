@@ -8,6 +8,8 @@
 //! initialization and blocking full refresh.
 
 pub mod framebuffer;
+#[cfg(feature = "encoded-demo")]
+pub mod encoded;
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
