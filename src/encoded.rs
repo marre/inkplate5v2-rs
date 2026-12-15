@@ -19,3 +19,68 @@ pub fn encode(frame: Frame<'_>, output: &mut [u8]) -> bool {
     }
     true
 }
+
+use embedded_graphics_core::{Pixel, draw_target::DrawTarget, geometry::{OriginDimensions, Size}, pixelcolor::{Gray4, GrayColor}};
+use core::convert::Infallible;
+
+/// Experimental draw target; initialize with clear before drawing.
+pub struct EncodedFramebuffer<'a> {
+    bytes: &'a mut [u8],
+    codes: [[u8; 16]; PHASES - 1],
+}
+
+impl<'a> EncodedFramebuffer<'a> {
+    pub fn new(bytes: &'a mut [u8]) -> Option<Self> {
+        if bytes.len() != ENCODED_BYTES {
+            return None;
+        }
+        let codes = core::array::from_fn(|phase| core::array::from_fn(|shade| {
+            crate::waveform::pixel_code(phase, shade)
+        }));
+        Some(Self { bytes, codes })
+    }
+
+    pub fn set_pixel(&mut self, x: usize, y: usize, shade: Gray4) {
+        if x >= crate::WIDTH || y >= HEIGHT {
+            return;
+        }
+        let wire = crate::WIDTH - 1 - x;
+        let offset = y * DMA_ROW_BYTES + ((wire / 4) ^ 2);
+        let shift = 6 - 2 * (wire % 4);
+        for (phase, codes) in self.codes.iter().enumerate() {
+            let byte = &mut self.bytes[phase * HEIGHT * DMA_ROW_BYTES + offset];
+            *byte = (*byte & !(3 << shift)) | (codes[usize::from(shade.luma())] << shift);
+        }
+    }
+}
+
+impl OriginDimensions for EncodedFramebuffer<'_> {
+    fn size(&self) -> Size {
+        Size::new(crate::WIDTH as u32, HEIGHT as u32)
+    }
+}
+
+impl DrawTarget for EncodedFramebuffer<'_> {
+    type Color = Gray4;
+    type Error = Infallible;
+
+    fn draw_iter<I: IntoIterator<Item = Pixel<Gray4>>>(&mut self, pixels: I) -> Result<(), Infallible> {
+        for Pixel(point, shade) in pixels {
+            if let (Ok(x), Ok(y)) = (usize::try_from(point.x), usize::try_from(point.y)) {
+                self.set_pixel(x, y, shade);
+            }
+        }
+        Ok(())
+    }
+
+    fn clear(&mut self, shade: Gray4) -> Result<(), Infallible> {
+        for (phase, codes) in self.codes.iter().enumerate() {
+            let value = codes[usize::from(shade.luma())] * 0x55;
+            for row in self.bytes[phase * HEIGHT * DMA_ROW_BYTES..(phase + 1) * HEIGHT * DMA_ROW_BYTES].chunks_exact_mut(DMA_ROW_BYTES) {
+                row[..DRIVE_ROW_BYTES].fill(value);
+                row[DRIVE_ROW_BYTES..].fill(0);
+            }
+        }
+        Ok(())
+    }
+}
