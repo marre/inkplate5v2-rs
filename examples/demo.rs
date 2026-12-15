@@ -88,7 +88,7 @@ fn main() -> ! {
     let psram = Psram::new(p.PSRAM, Default::default());
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
-    if ptr.is_null() || capacity < FRAME_BYTES {
+    if ptr.is_null() || capacity < FRAME_BYTES + if cfg!(feature = "encoded-demo") { 8 * 720 * 336 } else { 0 } {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
             watchdog.feed();
@@ -100,6 +100,11 @@ fn main() -> ! {
     // accesses it; the production BSP stages rows into internal SRAM.
     let bytes = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
     let mut fb = Framebuffer::new(bytes).unwrap();
+    #[cfg(feature = "encoded-demo")]
+    // SAFETY: disjoint checked region of exclusively owned PSRAM.
+    let encoded_storage = unsafe {
+        core::slice::from_raw_parts_mut(ptr.add(FRAME_BYTES), inkplate5v2::encoded::ENCODED_BYTES)
+    };
 
     // Discard input queued before preflight. Commands are complete lines,
     // with an exact match; malformed or overlong lines cannot arm a scan.
@@ -109,7 +114,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH ENCODED | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -145,6 +150,35 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"BENCH ENCODED" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
+                            pattern::draw(&mut fb, false);
+                            let start = Instant::now();
+                            assert!(inkplate5v2::encoded::encode(fb.as_frame(), encoded_storage));
+                            let encode_us = start.elapsed().as_micros();
+                            let equal = encoded_storage == flash.as_slice();
+                            let mut row = [0; DMA_ROW_BYTES];
+                            let mut times = [[0u64; 2]; 3];
+                            for (trial, result) in times.iter_mut().enumerate() {
+                                for offset in 0..2 {
+                                    let index = (trial + offset) % 2;
+                                    let source: &[u8] = if index == 0 { flash } else { encoded_storage };
+                                    let start = Instant::now();
+                                    for input in source.chunks_exact(DMA_ROW_BYTES) {
+                                        row.copy_from_slice(core::hint::black_box(input));
+                                        core::hint::black_box(&row);
+                                    }
+                                    result[index] = start.elapsed().as_micros();
+                                }
+                            }
+                            let _ = writeln!(serial, "Encoded CPU-only: equal={equal} encode_us={encode_us} flash/psram copy us={times:?}");
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
                         }
                         b"BENCH ROWS" if board.state() == BoardState::Idle => {
                             // CPU-only workload. No hardware method is called,
