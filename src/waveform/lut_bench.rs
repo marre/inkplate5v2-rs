@@ -117,11 +117,7 @@ fn iram32(tables: &Tables<u32>, source: &[u8; ROW_BYTES], dest: &mut [u8; DMA_RO
 }
 
 #[inline(never)]
-fn words32(
-    tables: &Tables<u32>,
-    source: &[u8; ROW_BYTES],
-    dest: &mut [u32; DMA_ROW_BYTES / 4],
-) {
+fn words32(tables: &Tables<u32>, source: &[u8; ROW_BYTES], dest: &mut [u32; DMA_ROW_BYTES / 4]) {
     for (input, output) in source
         .as_chunks::<8>()
         .0
@@ -168,7 +164,10 @@ mod device {
     use super::*;
     use crate::{Frame, scanline::pack_gray_row, waveform::GrayPhase};
     use core::hint::black_box;
-    use esp_hal::time::Instant;
+    use esp_hal::{
+        dma::{BurstConfig, DmaTxBuf, DmaTxBuffer},
+        time::Instant,
+    };
 
     // Initialized read-only data in internal DRAM, not large stack arrays.
     #[esp_hal::ram]
@@ -229,6 +228,71 @@ mod device {
         start.elapsed().as_micros()
     }
 
+    // The caller supplies a dedicated, never-connected diagnostic DMA buffer.
+    // prepare() may publish descriptor ownership bits in RAM, but no link
+    // address is ever programmed and no DMA engine has access to this buffer.
+    fn dma_time(frame: Frame<'_>, buffer: &mut DmaTxBuf, variant: usize) -> Option<u64> {
+        let mut packed = AlignedRow([0; DMA_ROW_BYTES]);
+        buffer.set_length(DMA_ROW_BYTES);
+        buffer.set_burst_config(BurstConfig::Enabled).ok()?;
+        let start = Instant::now();
+        for table in black_box(&DRAM8) {
+            for row in frame.as_bytes().as_chunks::<ROW_BYTES>().0 {
+                let row = black_box(row);
+                if variant <= 1 {
+                    flash8(table, row, &mut packed.0);
+                    buffer.fill(black_box(&packed.0));
+                    if variant == 0 {
+                        buffer.set_burst_config(BurstConfig::Enabled).ok()?;
+                    }
+                } else {
+                    flash8(table, row, buffer.as_mut_slice().try_into().ok()?);
+                }
+                if variant != 3 {
+                    black_box(buffer.prepare());
+                }
+                black_box(buffer.as_slice());
+            }
+        }
+        Some(start.elapsed().as_micros())
+    }
+
+    /// Compare real buffer and descriptor CPU costs without starting I2S.
+    pub fn run_dma(frame: Frame<'_>, buffer: &mut DmaTxBuf) -> Option<[[u64; 4]; 3]> {
+        if buffer.capacity() != DMA_ROW_BYTES {
+            return None;
+        }
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut expected = [0; DMA_ROW_BYTES];
+        buffer.set_length(DMA_ROW_BYTES);
+        buffer.set_burst_config(BurstConfig::Enabled).ok()?;
+        for (index, table) in DRAM8.iter().enumerate() {
+            let phase = GrayPhase::new(index)?;
+            for row in frame.as_bytes().as_chunks::<ROW_BYTES>().0 {
+                phase.encode(row, &mut logical);
+                pack_gray_row(&logical, &mut expected);
+                flash8(table, row, buffer.as_mut_slice().try_into().ok()?);
+                if buffer.as_slice() != expected {
+                    return None;
+                }
+                buffer.fill(&expected);
+                buffer.set_burst_config(BurstConfig::Enabled).ok()?;
+                black_box(buffer.prepare());
+                if buffer.as_slice() != expected || buffer.len() != DMA_ROW_BYTES {
+                    return None;
+                }
+            }
+        }
+        let mut results = [[0; 4]; 3];
+        for (trial, result) in results.iter_mut().enumerate() {
+            for offset in 0..4 {
+                let variant = (trial + offset) % 4;
+                result[variant] = dma_time(frame, buffer, variant)?;
+            }
+        }
+        Some(results)
+    }
+
     /// No board access or DMA. Validate every row before measuring.
     pub fn run(frame: Frame<'_>) -> Option<LutReport> {
         let mut logical = [0; DRIVE_ROW_BYTES];
@@ -275,16 +339,13 @@ mod device {
                 iram8 as *const () as usize,
                 iram32 as *const () as usize,
             ],
-            table_bytes: [
-                core::mem::size_of_val(&DRAM8),
-                core::mem::size_of_val(&DRAM32),
-            ],
+            table_bytes: [core::mem::size_of_val(&DRAM8), core::mem::size_of_val(&DRAM32)],
         })
     }
 }
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use device::{LutReport, run};
+pub use device::{LutReport, run, run_dma};
 
 #[cfg(test)]
 mod tests {
