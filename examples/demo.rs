@@ -129,7 +129,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
     );
     #[cfg(feature = "encoded-demo")]
     let _ = writeln!(
@@ -170,6 +170,62 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"BENCH LOCALITY" if board.state() == BoardState::Idle => {
+                            use inkplate5v2::encoded::{Traversal, encode_rows, encode_traversal};
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            pattern::draw(&mut fb, false);
+                            let mut times = [[0u64; 4]; 3];
+                            let mut equal = true;
+                            let modes = [
+                                Traversal::PhaseMajor,
+                                Traversal::RowMajor,
+                                Traversal::CachedRow,
+                                Traversal::RepeatedRow,
+                            ];
+                            let repeated = fb
+                                .as_bytes_mut()
+                                .as_chunks::<{ inkplate5v2::ROW_BYTES }>()
+                                .0
+                                .windows(2)
+                                .filter(|pair| pair[0] == pair[1])
+                                .count();
+                            for (trial, result) in times.iter_mut().enumerate() {
+                                for offset in 0..4 {
+                                    let index = (trial + offset) % 4;
+                                    let start = Instant::now();
+                                    let ok = encode_traversal(
+                                        fb.as_frame(),
+                                        encoded_storage,
+                                        modes[index],
+                                    );
+                                    result[index] = start.elapsed().as_micros();
+                                    equal &= ok && encoded_storage == flash.as_slice();
+                                }
+                            }
+                            let start = Instant::now();
+                            let ok = encode_rows(encoded_storage, |y, row| {
+                                for (i, byte) in row.iter_mut().enumerate() {
+                                    *byte = pattern::shade(i * 2, y) << 4
+                                        | pattern::shade(i * 2 + 1, y);
+                                }
+                            });
+                            let streaming_us = start.elapsed().as_micros();
+                            let stream_equal = ok && encoded_storage == flash.as_slice();
+                            let _ = writeln!(
+                                serial,
+                                "Locality chart (us): equal={equal} repeated_rows={repeated} trials={times:?}"
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "Streaming row chart (us): equal={stream_equal} time={streaming_us}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
                         }
                         #[cfg(feature = "encoded-demo")]
                         b"BENCH ENCODED" if board.state() == BoardState::Idle => {
