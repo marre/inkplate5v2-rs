@@ -17,7 +17,7 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets -- -D warnings
       - run: cargo +stable test
-      - run: cargo +stable test --features encoded-demo
+      - run: cargo +stable test --lib --tests --features encoded-demo
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
