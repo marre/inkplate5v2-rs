@@ -13,7 +13,10 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) enum Source<'a> {
     Uniform(u8),
-    Image { frame: Frame<'a>, phase: usize },
+    Image {
+        frame: Frame<'a>,
+        phase: usize,
+    },
     #[cfg(feature = "encoded-demo")]
     Encoded {
         frame: crate::encoded::EncodedFrame<'a>,
