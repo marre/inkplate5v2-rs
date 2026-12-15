@@ -84,3 +84,39 @@ impl DrawTarget for EncodedFramebuffer<'_> {
         Ok(())
     }
 }
+
+/// Immutable diagnostic image, checked against the ordinary framebuffer.
+/// No arbitrary external drive data may enter the powered refresh path.
+#[derive(Clone, Copy)]
+pub struct EncodedFrame<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> EncodedFrame<'a> {
+    pub fn checked_against(bytes: &'a [u8], frame: Frame<'_>) -> Option<Self> {
+        if bytes.len() != ENCODED_BYTES {
+            return None;
+        }
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut packed = [0; DMA_ROW_BYTES];
+        for (index, phase_bytes) in bytes.chunks_exact(HEIGHT * DMA_ROW_BYTES).enumerate() {
+            let phase = GrayPhase::new(index)?;
+            for (row, actual) in frame.as_bytes().as_chunks::<ROW_BYTES>().0.iter().zip(phase_bytes.chunks_exact(DMA_ROW_BYTES)) {
+                phase.encode(row, &mut logical);
+                pack_gray_row(&logical, &mut packed);
+                if actual != packed {
+                    return None;
+                }
+            }
+        }
+        Some(Self { bytes })
+    }
+
+    pub(crate) fn row(self, phase: usize, y: usize) -> Option<&'a [u8; DMA_ROW_BYTES]> {
+        if phase >= PHASES - 1 || y >= HEIGHT {
+            return None;
+        }
+        let offset = (phase * HEIGHT + y) * DMA_ROW_BYTES;
+        self.bytes[offset..offset + DMA_ROW_BYTES].try_into().ok()
+    }
+}
