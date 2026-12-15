@@ -751,6 +751,7 @@ fn refresh_profile_groups_frames_and_preserves_normal_scan() {
 
 #[cfg(feature = "encoded-demo")]
 mod encoded_refresh {
+    use super::std::{vec, vec::Vec};
     use super::*;
     use crate::{
         Frame, HEIGHT, ROW_BYTES,
@@ -758,7 +759,6 @@ mod encoded_refresh {
         refresh_plan::FrameStep,
         scanline::DMA_ROW_BYTES,
     };
-    use super::std::{vec, vec::Vec};
 
     fn image_bytes() -> Vec<u8> {
         // Encode the row index into the first pixels, then vary shades
@@ -793,9 +793,14 @@ mod encoded_refresh {
         c.scan.trace = Some(Vec::new());
         c.scan.timing_trace = Some(Vec::new());
         let mut gray_events = Vec::new();
-        c.refresh_observed(gray, &mut delay, || time.get(), |event| {
-            gray_events.push(event);
-        })
+        c.refresh_observed(
+            gray,
+            &mut delay,
+            || time.get(),
+            |event| {
+                gray_events.push(event);
+            },
+        )
         .unwrap();
         assert_eq!(c.state(), State::Idle);
         let gray_trace = c.scan.trace.take().unwrap();
@@ -808,9 +813,14 @@ mod encoded_refresh {
         c.scan.trace = Some(Vec::new());
         c.scan.timing_trace = Some(Vec::new());
         let mut encoded_events = Vec::new();
-        c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |event| {
-            encoded_events.push(event);
-        })
+        c.refresh_encoded_observed(
+            encoded,
+            &mut delay,
+            || time.get(),
+            |event| {
+                encoded_events.push(event);
+            },
+        )
         .unwrap();
         let trace = c.scan.trace.take().unwrap();
         assert_eq!(trace.len(), 58 * HEIGHT);
@@ -888,10 +898,12 @@ mod encoded_refresh {
                 Err(RefreshError::Frame {
                     index: 51,
                     step: FrameStep::Image(3),
-                    primary: OperationError::Frame {
-                        primary: frame_scan::Error::Io(FrameIoError::Transport(ErrorKind::Other)),
-                        cleanup,
-                    },
+                    primary:
+                        OperationError::Frame {
+                            primary:
+                                frame_scan::Error::Io(FrameIoError::Transport(ErrorKind::Other)),
+                            cleanup,
+                        },
                 }) => {
                     assert_eq!(cleanup.verified(), !fail_stop);
                     assert_eq!(
@@ -920,7 +932,9 @@ mod encoded_refresh {
             ));
             assert!(matches!(
                 c.refresh(gray, &mut delay, || time.get()),
-                Err(RefreshError::Start(OperationError::InvalidState(State::Faulted)))
+                Err(RefreshError::Start(OperationError::InvalidState(
+                    State::Faulted
+                )))
             ));
             assert_eq!(c.scan.rows, failed_row);
             assert_eq!(c.scan.starts, 1);
