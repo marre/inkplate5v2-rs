@@ -15,7 +15,10 @@ pub(crate) enum Source<'a> {
     Uniform(u8),
     Image { frame: Frame<'a>, phase: usize },
     #[cfg(feature = "encoded-demo")]
-    Encoded { frame: crate::encoded::EncodedFrame<'a>, phase: usize },
+    Encoded {
+        frame: crate::encoded::EncodedFrame<'a>,
+        phase: usize,
+    },
 }
 
 pub(crate) enum Event<'a> {
