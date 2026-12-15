@@ -17,6 +17,9 @@ pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport
 pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use transport::probe::PadCounters;
+#[cfg(all(feature = "demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use waveform::bench::run as benchmark_rows;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod resources;

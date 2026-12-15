@@ -4,6 +4,9 @@
 
 mod inkplate5v2;
 
+#[cfg(any(test, all(feature = "demo", target_arch = "xtensa")))]
+pub(crate) mod bench;
+
 use crate::{ROW_BYTES, WIDTH};
 use inkplate5v2::GRAYSCALE_WAVEFORM;
 

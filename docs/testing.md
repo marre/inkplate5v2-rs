@@ -101,3 +101,7 @@ Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp
 | Image rows | 1262946.5 |
 
 The rail and SPV savings account for 219440.5 us of the 220641 us scan reduction. Row processing is essentially unchanged. Use this baseline for the next narrow transport experiment; do not treat the separate historical sender timings as identical measurement boundaries.
+
+## Rejected encoder experiment (#47)
+
+[Hardware report](https://github.com/marre/inkplate5v2-rs/pull/47#issuecomment-7718161667), inferred head 84e1ffdcf829c4a2e37dbe96aaa53c88929edf31. Strict logic check 691554 us, bias check 773397 us and two successful refreshes 4801734/4801730 us; verified digital shutdown, Idle. Exact ELF identity, optical result for this revision and physical measurements unverified. Mean full refresh 4801732 us (+412608 us, 9.40% regression from #46), image row loop 1593706 us (+411329 us, 34.79%), uniform row loop 1882524.5 us (+368.5 us). CI green but PR rejected and closed without merge; no review needed for rejected candidate. Whole-build profile does not isolate encoder execution from other image-row processing. Benchmark candidates in one CPU-only build before changing production again. #46 remains the baseline (4389124 us outer; 1182377 us image rows). No powered test requested for CPU benchmark.

@@ -109,7 +109,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -145,6 +145,31 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        b"BENCH ROWS" if board.state() == BoardState::Idle => {
+                            // CPU-only workload. No hardware method is called,
+                            // and this command cannot authorize a powered test.
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            for (i, pair) in fb
+                                .as_bytes_mut()
+                                .as_chunks_mut::<2>()
+                                .0
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                pair.copy_from_slice(&(i as u16).to_be_bytes());
+                            }
+                            let result = inkplate5v2::benchmark_rows(fb.as_frame());
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only row benchmark (us): {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
                         }
                         b"ARM TIMING CHECK" if board.state() == BoardState::Idle => {
                             watchdog.feed();
