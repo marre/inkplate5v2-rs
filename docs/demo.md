@@ -78,3 +78,5 @@ Build with `--features encoded-demo` instead of `--features demo`. The host buil
 - `ARM DEMO NORMAL`: existing reference refresh with ordinary Gray4 encoding.
 
 This is not yet a portable serialized file format or an API for arbitrary downloaded waveform data. The diagnostic only accepts bytes equivalent to the supplied Gray4 reference. No direct DMA access to flash or PSRAM is attempted. Actual DMA overlap, compiler variants, Wi-Fi coexistence and additional transport profiling are separate experiments. The strict logic check already exercises actual staged and repeated DMA transfers without bias; it is not an end-to-end rendering benchmark. The outer watchdog and all driver timeouts remain unchanged.
+
+The strict `ARM LOGIC CHECK` also reports 16 staged and 16 repeated row durations (count, sum, min, max). Timestamps surround the actual stage/send/latch operation, excluding the PCNT setup, I2C checks and shutdown. Timing is CPU-observed, at microsecond resolution, not physical pulse-width measurement. The timing sweep remains a separate one-shot diagnostic and is not comparable to the strict check. No extra rows or changed guard values.
