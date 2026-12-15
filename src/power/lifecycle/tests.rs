@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
+#[cfg(feature = "encoded-demo")]
+extern crate std;
+
 use super::refresh::{DeadlineReason, RefreshError};
 use super::*;
 use core::cell::Cell;
@@ -23,6 +26,10 @@ struct Scan<'a> {
     stops: usize,
     fail_row: Option<usize>,
     bad_count_row: Option<usize>,
+    #[cfg(feature = "encoded-demo")]
+    trace: Option<std::vec::Vec<[u8; crate::scanline::DMA_ROW_BYTES]>>,
+    #[cfg(feature = "encoded-demo")]
+    timing_trace: Option<std::vec::Vec<(usize, crate::timing::Step)>>,
 }
 
 impl ScanControl for Scan<'_> {
@@ -54,11 +61,19 @@ impl ScanControl for Scan<'_> {
 impl FrameScan for Scan<'_> {
     fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
         assert!(!matches!(step, crate::timing::Step::Spv(_)));
+        #[cfg(feature = "encoded-demo")]
+        if let Some(trace) = &mut self.timing_trace {
+            trace.push((self.rows, step));
+        }
         Ok(())
     }
 
     fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error> {
         assert_eq!(&row[320..], &[0; 16]);
+        #[cfg(feature = "encoded-demo")]
+        if let Some(trace) = &mut self.trace {
+            trace.push(*row);
+        }
         self.last_row = Some(*row);
         self.rows += 1;
         self.event.set(Some(Event::Scan));
@@ -263,6 +278,10 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             stops: 0,
             fail_row: None,
             bad_count_row: None,
+            #[cfg(feature = "encoded-demo")]
+            trace: None,
+            #[cfg(feature = "encoded-demo")]
+            timing_trace: None,
         },
     )
 }
@@ -728,4 +747,174 @@ fn refresh_profile_groups_frames_and_preserves_normal_scan() {
     profile.record(ProfileEvent::Begin, 10);
     profile.record(ProfileEvent::ScanBegin, 9);
     assert!(!profile.finish().valid);
+}
+
+#[cfg(feature = "encoded-demo")]
+mod encoded_refresh {
+    use super::*;
+    use crate::{
+        Frame, HEIGHT, ROW_BYTES,
+        encoded::{ENCODED_BYTES, EncodedFrame, encode},
+        refresh_plan::FrameStep,
+        scanline::DMA_ROW_BYTES,
+    };
+    use std::{vec, vec::Vec};
+
+    fn image_bytes() -> Vec<u8> {
+        // Encode the row index into the first pixels, then vary shades
+        // across the rest of the row. Rows and phases must be distinguishable.
+        let mut bytes = vec![0; crate::FRAME_BYTES];
+        for (y, row) in bytes.chunks_exact_mut(ROW_BYTES).enumerate() {
+            for (x, byte) in row.iter_mut().enumerate() {
+                *byte = ((x * 19 + y * 31 + (x ^ y) * 7) & 255) as u8;
+            }
+            for (bit, byte) in row[..10].iter_mut().enumerate() {
+                *byte = if y & (1 << bit) == 0 { 0x00 } else { 0xff };
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn encoded_consumer_matches_complete_gray_scan() {
+        use super::refresh::ProfileEvent;
+
+        let bytes = image_bytes();
+        let gray = Frame::from_bytes(&bytes).unwrap();
+        let mut storage = vec![0; ENCODED_BYTES];
+        assert!(encode(gray, &mut storage));
+        let encoded = EncodedFrame::checked_against(&storage, gray).unwrap();
+
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut delay = Delay(&time);
+        let mut c = controller(&event);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.scan.trace = Some(Vec::new());
+        c.scan.timing_trace = Some(Vec::new());
+        let mut gray_events = Vec::new();
+        c.refresh_observed(gray, &mut delay, || time.get(), |event| {
+            gray_events.push(event);
+        })
+        .unwrap();
+        assert_eq!(c.state(), State::Idle);
+        let gray_trace = c.scan.trace.take().unwrap();
+        let gray_timing = c.scan.timing_trace.take().unwrap();
+        assert_eq!(gray_trace.len(), 58 * HEIGHT);
+        assert_eq!(c.scan.repeats, 49 * (HEIGHT - 1));
+
+        let mut c = controller(&event);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.scan.trace = Some(Vec::new());
+        c.scan.timing_trace = Some(Vec::new());
+        let mut encoded_events = Vec::new();
+        c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |event| {
+            encoded_events.push(event);
+        })
+        .unwrap();
+        let trace = c.scan.trace.take().unwrap();
+        assert_eq!(trace.len(), 58 * HEIGHT);
+        assert_eq!(trace, gray_trace);
+        assert_eq!(c.scan.timing_trace.take().unwrap(), gray_timing);
+        assert_eq!(encoded_events, gray_events);
+        assert_eq!(
+            encoded_events
+                .iter()
+                .filter(|event| **event == ProfileEvent::FrameBegin(false))
+                .count(),
+            9
+        );
+
+        // Independently specify the cleaning passes and final park.
+        let mut cleaning = vec![0xaa];
+        cleaning.extend([0x55; 11]);
+        cleaning.push(0);
+        cleaning.extend([0xaa; 11]);
+        cleaning.push(0);
+        cleaning.extend([0x55; 11]);
+        cleaning.push(0);
+        cleaning.extend([0xaa; 11]);
+        assert_eq!(cleaning.len(), 48);
+        for (index, value) in cleaning.into_iter().enumerate() {
+            for row in &trace[index * HEIGHT..(index + 1) * HEIGHT] {
+                assert_eq!(&row[..320], &[value; 320]);
+                assert_eq!(&row[320..], &[0; 16]);
+            }
+        }
+        for (phase, rows) in trace[48 * HEIGHT..56 * HEIGHT]
+            .chunks_exact(HEIGHT)
+            .enumerate()
+        {
+            for (y, row) in rows.iter().enumerate() {
+                let offset = (phase * HEIGHT + y) * DMA_ROW_BYTES;
+                assert_eq!(row.as_slice(), &storage[offset..offset + DMA_ROW_BYTES]);
+            }
+        }
+        assert!(trace[56 * HEIGHT..57 * HEIGHT].iter().all(|row| *row == [0; DMA_ROW_BYTES]));
+        for row in &trace[57 * HEIGHT..] {
+            assert_eq!(&row[..320], &[0xff; 320]);
+            assert_eq!(&row[320..], &[0; 16]);
+        }
+        assert_eq!(c.scan.repeats, 50 * (HEIGHT - 1));
+        assert_eq!(c.scan.starts, 1);
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Idle);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+    }
+
+    #[test]
+    fn encoded_row_failure_preserves_primary_and_cleanup_errors() {
+        let bytes = image_bytes();
+        let gray = Frame::from_bytes(&bytes).unwrap();
+        let mut storage = vec![0; ENCODED_BYTES];
+        assert!(encode(gray, &mut storage));
+        let encoded = EncodedFrame::checked_against(&storage, gray).unwrap();
+
+        for fail_stop in [false, true] {
+            let event = Cell::new(None);
+            let time = Cell::new(0);
+            let mut c = controller(&event);
+            let mut delay = Delay(&time);
+            c.initialize(&mut delay, || time.get()).unwrap();
+            let failed_row = 51 * HEIGHT + 17;
+            c.scan.fail_row = Some(failed_row);
+            c.scan.fail_stop = fail_stop;
+            match c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |_| {}) {
+                Err(RefreshError::Frame {
+                    index: 51,
+                    step: FrameStep::Image(3),
+                    primary: OperationError::Frame {
+                        primary: frame_scan::Error::Io(FrameIoError::Transport(ErrorKind::Other)),
+                        cleanup,
+                    },
+                }) => {
+                    assert_eq!(cleanup.verified(), !fail_stop);
+                    assert_eq!(
+                        cleanup.transport,
+                        if fail_stop { Err(ErrorKind::Other) } else { Ok(()) }
+                    );
+                    assert!(cleanup.power.as_ref().unwrap().digital_shutdown_verified());
+                }
+                result => panic!("unexpected encoded failure: {result:?}"),
+            }
+            assert_eq!(c.scan.rows, failed_row);
+            assert_eq!(c.scan.starts, 1);
+            assert_eq!(c.scan.stops, 1);
+            assert_eq!(c.state(), State::Faulted);
+            assert_eq!(c.bus.out, 0xc0);
+            assert_eq!(c.bus.gate, 0xfe);
+            assert!(matches!(
+                c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |_| {}),
+                Err(RefreshError::Start(OperationError::InvalidState(State::Faulted)))
+            ));
+            assert!(matches!(
+                c.refresh(gray, &mut delay, || time.get()),
+                Err(RefreshError::Start(OperationError::InvalidState(State::Faulted)))
+            ));
+            assert_eq!(c.scan.rows, failed_row);
+            assert_eq!(c.scan.starts, 1);
+            assert_eq!(c.scan.stops, 1);
+        }
+    }
 }
