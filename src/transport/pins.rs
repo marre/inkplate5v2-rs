@@ -102,6 +102,10 @@ impl DetachedScan<'_> {
         self.state = TransferState::Faulted;
         self.stop().map_err(RouteError::Stop)?;
         self.pins.route();
+        #[cfg(feature = "transport-profile")]
+        {
+            self.row_profile = crate::TransportBreakdown::default();
+        }
         self.routed = true;
         self.state = TransferState::Ready;
         Ok(())

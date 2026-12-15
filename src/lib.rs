@@ -11,6 +11,11 @@
 pub mod encoded;
 pub mod framebuffer;
 
+#[cfg(feature = "transport-profile")]
+mod row_profile;
+#[cfg(all(feature = "transport-profile", target_arch = "xtensa"))]
+pub use row_profile::{RowBreakdown, TransportBreakdown};
+
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]

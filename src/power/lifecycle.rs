@@ -358,6 +358,16 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
     }
 }
 
+#[cfg(all(feature = "transport-profile", target_arch = "xtensa"))]
+impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
+    pub(crate) fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
+        if self.state != State::Idle {
+            return None;
+        }
+        self.scan.transport_breakdown()
+    }
+}
+
 pub(crate) mod refresh;
 
 #[cfg(any(test, feature = "demo"))]

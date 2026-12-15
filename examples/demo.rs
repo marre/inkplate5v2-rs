@@ -411,6 +411,12 @@ fn main() -> ! {
                                     "Logic-only DMA row timing (us): {:?}",
                                     counters.transport_profile()
                                 );
+                                #[cfg(feature = "transport-profile")]
+                                let _ = writeln!(
+                                    serial,
+                                    "Transport breakdown (us): {:?}",
+                                    board.display().transport_breakdown()
+                                );
                                 let _ = writeln!(
                                     serial,
                                     "32 rows; counts match; bias never requested; digital shutdown verified"
@@ -477,6 +483,14 @@ fn main() -> ! {
                                     "Encoded refresh: {result:?}; state={:?}",
                                     board.state()
                                 );
+                                #[cfg(feature = "transport-profile")]
+                                if result.is_ok() {
+                                    let _ = writeln!(
+                                        serial,
+                                        "Transport breakdown (us): {:?}",
+                                        board.display().transport_breakdown()
+                                    );
+                                }
                             } else {
                                 let _ = writeln!(
                                     serial,
@@ -514,6 +528,12 @@ fn main() -> ! {
                                 );
                                 let _ = writeln!(serial, "Uniform: {:?}", profile.uniform);
                                 let _ = writeln!(serial, "Image: {:?}", profile.image);
+                                #[cfg(feature = "transport-profile")]
+                                let _ = writeln!(
+                                    serial,
+                                    "Transport breakdown (us): {:?}",
+                                    board.display().transport_breakdown()
+                                );
                             } else {
                                 let _ = writeln!(serial, "Fault; no automatic retry");
                             }
