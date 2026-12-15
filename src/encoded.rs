@@ -93,7 +93,8 @@ impl DrawTarget for EncodedFramebuffer<'_> {
     fn clear(&mut self, shade: Gray4) -> Result<(), Infallible> {
         for (phase, codes) in self.codes.iter().enumerate() {
             let value = codes[usize::from(shade.luma())] * 0x55;
-            for row in self.bytes[phase * HEIGHT * DMA_ROW_BYTES..(phase + 1) * HEIGHT * DMA_ROW_BYTES]
+            for row in self.bytes
+                [phase * HEIGHT * DMA_ROW_BYTES..(phase + 1) * HEIGHT * DMA_ROW_BYTES]
                 .chunks_exact_mut(DMA_ROW_BYTES)
             {
                 row[..DRIVE_ROW_BYTES].fill(value);
