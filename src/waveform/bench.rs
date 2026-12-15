@@ -77,7 +77,6 @@ fn lookup_pack(logical: &[u8; DRIVE_ROW_BYTES], dma: &mut [u8; DMA_ROW_BYTES]) {
     dma[DRIVE_ROW_BYTES..].fill(0);
 }
 
-
 // Each table reverses the two pixel fields within its source byte.
 struct Fused {
     high: [u8; 256],
