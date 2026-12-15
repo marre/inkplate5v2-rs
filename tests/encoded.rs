@@ -7,7 +7,10 @@ mod pattern;
 use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Gray4};
 use inkplate5v2::{
     FRAME_BYTES, Framebuffer, HEIGHT, WIDTH,
-    encoded::{ENCODED_BYTES, EncodedFrame, EncodedFramebuffer, encode},
+    encoded::{
+        ENCODED_BYTES, EncodedFrame, EncodedFramebuffer, Traversal, encode, encode_rows,
+        encode_traversal,
+    },
 };
 
 #[test]
@@ -41,4 +44,35 @@ fn build_time_and_direct_drawing_match_reference() {
         assert!(EncodedFrame::checked_against(&actual, fb.as_frame()).is_none());
         actual[index] ^= 1;
     }
+}
+
+#[test]
+fn traversal_and_streaming_preserve_encoded_bytes() {
+    let mut gray = vec![0; FRAME_BYTES];
+    let mut fb = Framebuffer::new(&mut gray).unwrap();
+    let mut expected = vec![0; ENCODED_BYTES];
+    let mut actual = vec![0; ENCODED_BYTES];
+    for inverted in [false, true] {
+        pattern::draw(&mut fb, inverted);
+        assert!(encode(fb.as_frame(), &mut expected));
+        for mode in [
+            Traversal::PhaseMajor,
+            Traversal::RowMajor,
+            Traversal::CachedRow,
+            Traversal::RepeatedRow,
+        ] {
+            actual.fill(0xff);
+            assert!(encode_traversal(fb.as_frame(), &mut actual, mode));
+            assert_eq!(actual, expected);
+        }
+        actual.fill(0xff);
+        assert!(encode_rows(&mut actual, |y, row| {
+            for (i, byte) in row.iter_mut().enumerate() {
+                let value = pattern::shade(i * 2, y) << 4 | pattern::shade(i * 2 + 1, y);
+                *byte = if inverted { !value } else { value };
+            }
+        }));
+        assert_eq!(actual, expected);
+    }
+    assert!(!encode_rows(&mut actual[1..], |_, _| unreachable!()));
 }
