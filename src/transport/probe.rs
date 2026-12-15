@@ -9,12 +9,37 @@ use crate::{
 };
 use esp_hal::{
     gpio::Level,
+    time::Instant,
     pcnt::{
         Unit,
         channel::{CtrlMode, EdgeMode},
     },
     peripherals::{PCNT0_UNIT0, PCNT0_UNIT1, PCNT0_UNIT2, PCNT0_UNIT3, PCNT0_UNIT4},
 };
+
+/// CPU-observed elapsed row time, including the production latch operation.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RowTiming {
+    pub count: usize,
+    pub total_us: u64,
+    pub min_us: u64,
+    pub max_us: u64,
+}
+
+impl RowTiming {
+    fn record(&mut self, us: u64) {
+        self.min_us = if self.count == 0 { us } else { self.min_us.min(us) };
+        self.max_us = self.max_us.max(us);
+        self.total_us += us;
+        self.count += 1;
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LogicTransportProfile {
+    pub staged: RowTiming,
+    pub repeated: RowTiming,
+}
 
 /// Owns five otherwise unused pulse-counter units for the demo only.
 /// The application retains the remaining units.
@@ -24,6 +49,7 @@ pub struct PadCounters<'d> {
     le: Unit<'d>,
     d0_high: Unit<'d>,
     d1_high: Unit<'d>,
+    profile: LogicTransportProfile,
 }
 
 impl<'d> PadCounters<'d> {
@@ -40,9 +66,15 @@ impl<'d> PadCounters<'d> {
             le: Unit::new(le),
             d0_high: Unit::new(d0_high),
             d1_high: Unit::new(d1_high),
+            profile: LogicTransportProfile::default(),
         };
         counters.disconnect();
         counters
+    }
+
+    /// Only interpret after a successful strict logic check.
+    pub fn transport_profile(&self) -> LogicTransportProfile {
+        self.profile
     }
 
     fn units(&self) -> [&Unit<'d>; 5] {
@@ -93,6 +125,7 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
 
     fn attach_probe(&mut self, probe: &mut Self::Probe) -> Result<(), Self::Error> {
         let scan = self.active()?;
+        probe.profile = LogicTransportProfile::default();
         // peripheral_input() is the HAL's frozen read-only GPIO route.
         // It enables the input buffer without changing the existing output.
         probe
@@ -153,6 +186,7 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
     ) -> Result<TimingSample, Self::Error> {
         let scan = self.active()?;
         probe.begin_row();
+        let start = Instant::now();
         let result = if repeat {
             scan.send_repeated().map_err(ScanError::Transfer)
         } else {
@@ -161,6 +195,14 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
                     .map_err(ScanError::Transfer)
             })
         };
+        let elapsed = start.elapsed().as_micros();
+        if result.is_ok() {
+            if repeat {
+                probe.profile.repeated.record(elapsed);
+            } else {
+                probe.profile.staged.record(elapsed);
+            }
+        }
         // Pause even on error, retaining the original transport failure.
         let sample = probe.end_row(row[0], guard_periods);
         result.map(|()| sample)
