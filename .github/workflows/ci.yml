@@ -17,6 +17,7 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets -- -D warnings
       - run: cargo +stable test
+      - run: cargo +stable test --features encoded-demo
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -34,4 +35,4 @@ jobs:
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build on-device demo
-        run: cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+        run: cargo build --release --example demo --features encoded-demo --target xtensa-esp32-none-elf -Zbuild-std=core
