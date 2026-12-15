@@ -758,7 +758,7 @@ mod encoded_refresh {
         refresh_plan::FrameStep,
         scanline::DMA_ROW_BYTES,
     };
-    use std::{vec, vec::Vec};
+    use super::std::{vec, vec::Vec};
 
     fn image_bytes() -> Vec<u8> {
         // Encode the row index into the first pixels, then vary shades
@@ -850,7 +850,11 @@ mod encoded_refresh {
                 assert_eq!(row.as_slice(), &storage[offset..offset + DMA_ROW_BYTES]);
             }
         }
-        assert!(trace[56 * HEIGHT..57 * HEIGHT].iter().all(|row| *row == [0; DMA_ROW_BYTES]));
+        assert!(
+            trace[56 * HEIGHT..57 * HEIGHT]
+                .iter()
+                .all(|row| *row == [0; DMA_ROW_BYTES])
+        );
         for row in &trace[57 * HEIGHT..] {
             assert_eq!(&row[..320], &[0xff; 320]);
             assert_eq!(&row[320..], &[0; 16]);
@@ -892,7 +896,11 @@ mod encoded_refresh {
                     assert_eq!(cleanup.verified(), !fail_stop);
                     assert_eq!(
                         cleanup.transport,
-                        if fail_stop { Err(ErrorKind::Other) } else { Ok(()) }
+                        if fail_stop {
+                            Err(ErrorKind::Other)
+                        } else {
+                            Ok(())
+                        }
                     );
                     assert!(cleanup.power.as_ref().unwrap().digital_shutdown_verified());
                 }
@@ -906,7 +914,9 @@ mod encoded_refresh {
             assert_eq!(c.bus.gate, 0xfe);
             assert!(matches!(
                 c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |_| {}),
-                Err(RefreshError::Start(OperationError::InvalidState(State::Faulted)))
+                Err(RefreshError::Start(OperationError::InvalidState(
+                    State::Faulted
+                )))
             ));
             assert!(matches!(
                 c.refresh(gray, &mut delay, || time.get()),
