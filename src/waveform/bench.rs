@@ -214,8 +214,7 @@ mod tests {
                     let mut expected = 0;
                     let value = (start + i) as u16;
                     for shift in [12, 8, 4, 0] {
-                        expected = (expected << 2)
-                            | codes[usize::from((value >> shift) & 15) / 2];
+                        expected = (expected << 2) | codes[usize::from((value >> shift) & 15) / 2];
                     }
                     assert_eq!(output, expected);
                 }
