@@ -127,7 +127,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH ENCODED | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH ENCODED | STATUS | RECOVER"
     );
     #[cfg(feature = "encoded-demo")]
     let _ = writeln!(
@@ -219,6 +219,29 @@ fn main() -> ! {
                             let _ = writeln!(
                                 serial,
                                 "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH LUTS" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            for (i, pair) in fb
+                                .as_bytes_mut()
+                                .as_chunks_mut::<2>()
+                                .0
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                pair.copy_from_slice(&(i as u16).to_be_bytes());
+                            }
+                            let result = inkplate5v2::benchmark_luts(fb.as_frame());
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only LUT benchmark: {result:?}; state={:?}",
+                                board.state()
                             );
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
@@ -363,12 +386,10 @@ fn main() -> ! {
                                 &*encoded_storage
                             };
                             // Validate every byte before any panel power request.
-                            if let Some(frame) =
-                                inkplate5v2::encoded::EncodedFrame::checked_against(
-                                    source,
-                                    fb.as_frame(),
-                                )
-                            {
+                            if let Some(frame) = inkplate5v2::encoded::EncodedFrame::checked_against(
+                                source,
+                                fb.as_frame(),
+                            ) {
                                 let result = board.display().refresh_encoded_profiled(frame);
                                 let _ = writeln!(
                                     serial,
