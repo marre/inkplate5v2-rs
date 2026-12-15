@@ -130,7 +130,10 @@ fn main() -> ! {
         "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH ENCODED | STATUS | RECOVER"
     );
     #[cfg(feature = "encoded-demo")]
-    let _ = writeln!(serial, "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM");
+    let _ = writeln!(
+        serial,
+        "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
+    );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -182,7 +185,8 @@ fn main() -> ! {
                             for (trial, result) in times.iter_mut().enumerate() {
                                 for offset in 0..2 {
                                     let index = (trial + offset) % 2;
-                                    let source: &[u8] = if index == 0 { flash } else { encoded_storage };
+                                    let source: &[u8] =
+                                        if index == 0 { flash } else { &*encoded_storage };
                                     let start = Instant::now();
                                     for input in source.chunks_exact(DMA_ROW_BYTES) {
                                         row.copy_from_slice(core::hint::black_box(input));
@@ -193,8 +197,12 @@ fn main() -> ! {
                             }
                             let start = Instant::now();
                             {
-                                use embedded_graphics_core::{draw_target::DrawTarget, pixelcolor::Gray4};
-                                let mut direct = inkplate5v2::encoded::EncodedFramebuffer::new(encoded_storage).unwrap();
+                                use embedded_graphics_core::{
+                                    draw_target::DrawTarget, pixelcolor::Gray4,
+                                };
+                                let mut direct =
+                                    inkplate5v2::encoded::EncodedFramebuffer::new(encoded_storage)
+                                        .unwrap();
                                 direct.clear(Gray4::new(15)).unwrap();
                                 for y in 0..inkplate5v2::HEIGHT {
                                     for x in 0..inkplate5v2::WIDTH {
@@ -204,8 +212,14 @@ fn main() -> ! {
                             }
                             let direct_us = start.elapsed().as_micros();
                             let direct_equal = encoded_storage == flash.as_slice();
-                            let _ = writeln!(serial, "Direct encoded drawing: equal={direct_equal} draw_us={direct_us}");
-                            let _ = writeln!(serial, "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}");
+                            let _ = writeln!(
+                                serial,
+                                "Direct encoded drawing: equal={direct_equal} draw_us={direct_us}"
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}"
+                            );
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }
@@ -341,14 +355,26 @@ fn main() -> ! {
                                 flash
                             } else {
                                 encoded_storage.copy_from_slice(flash);
-                                encoded_storage
+                                &*encoded_storage
                             };
                             // Validate every byte before any panel power request.
-                            if let Some(frame) = inkplate5v2::encoded::EncodedFrame::checked_against(source, fb.as_frame()) {
+                            if let Some(frame) =
+                                inkplate5v2::encoded::EncodedFrame::checked_against(
+                                    source,
+                                    fb.as_frame(),
+                                )
+                            {
                                 let result = board.display().refresh_encoded_profiled(frame);
-                                let _ = writeln!(serial, "Encoded refresh: {result:?}; state={:?}", board.state());
+                                let _ = writeln!(
+                                    serial,
+                                    "Encoded refresh: {result:?}; state={:?}",
+                                    board.state()
+                                );
                             } else {
-                                let _ = writeln!(serial, "Rejected: encoded image differs from reference");
+                                let _ = writeln!(
+                                    serial,
+                                    "Rejected: encoded image differs from reference"
+                                );
                             }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
