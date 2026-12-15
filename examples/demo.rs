@@ -304,6 +304,11 @@ fn main() -> ! {
                             if logic_passed {
                                 let _ = writeln!(
                                     serial,
+                                    "Logic-only DMA row timing (us): {:?}",
+                                    counters.transport_profile()
+                                );
+                                let _ = writeln!(
+                                    serial,
                                     "32 rows; counts match; bias never requested; digital shutdown verified"
                                 );
                                 let _ = writeln!(
