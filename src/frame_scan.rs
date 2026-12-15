@@ -14,6 +14,8 @@ use crate::{
 pub(crate) enum Source<'a> {
     Uniform(u8),
     Image { frame: Frame<'a>, phase: usize },
+    #[cfg(feature = "encoded-demo")]
+    Encoded { frame: crate::encoded::EncodedFrame<'a>, phase: usize },
 }
 
 pub(crate) enum Event<'a> {
@@ -53,6 +55,8 @@ pub(crate) fn run<E>(
 ) -> Result<(), Error<E>> {
     let (image, phase) = match source {
         Source::Uniform(_) => (None, None),
+        #[cfg(feature = "encoded-demo")]
+        Source::Encoded { .. } => (None, None),
         Source::Image { frame, phase } => (
             Some(frame),
             Some(GrayPhase::new(phase).ok_or(Error::InvalidPhase)?),
@@ -81,6 +85,13 @@ pub(crate) fn run<E>(
             Event::RepeatRow
         } else {
             Event::Row(&packed)
+        };
+        #[cfg(feature = "encoded-demo")]
+        let event = match source {
+            Source::Encoded { frame, phase } => {
+                Event::Row(frame.row(phase, y).ok_or(Error::InvalidPhase)?)
+            }
+            _ => event,
         };
         perform(event).map_err(Error::Io)?;
     }
