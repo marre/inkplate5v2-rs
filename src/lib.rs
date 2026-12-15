@@ -7,9 +7,9 @@
 //! The portable image types are available on the host. The target-only board API provides checked
 //! initialization and blocking full refresh.
 
-pub mod framebuffer;
 #[cfg(feature = "encoded-demo")]
 pub mod encoded;
+pub mod framebuffer;
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
