@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Reuse the exact portable encoder and demo chart on the build host.
+#![allow(dead_code)]
 #[cfg(feature = "encoded-demo")]
 extern crate self as inkplate5v2;
 #[cfg(feature = "encoded-demo")]
