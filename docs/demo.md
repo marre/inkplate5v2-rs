@@ -54,4 +54,17 @@ The demo uses the demo-only `refresh_profiled` entry point, which shares the nor
 
 ## CPU-only row benchmark
 
-After CI and independent review, boot the demo and use `BENCH ROWS` only from Idle. This does not request panel logic, bias, OE or DMA; boot preflight still applies. It clears both staged authorization flags, writes deterministic sequential 16-bit pixel combinations into existing PSRAM, validates each candidate against the historical scalar encoder and current bitwise packer outputs across every row and phase, then times three rotated trials. The six columns are historical scalar encoder, split scalar, #47 grouped unroll, production direct unroll, production bitwise pack, reversal-table pack. Each encoder measurement includes phase-table setup and 6480 rows; packing measures 6480 operations on deterministic 320-byte input segments, without encoding. All variants use black_box and the same release profile; times include loop overhead and may not transfer to the live scanner. None means a comparison failed and no timing is accepted. No automatic selection or powered test required by this command. The watchdog remains at 30 s; if the diagnostic stalls, stop and investigate. Record commit, toolchain and complete result. Do not arm bias or refresh for this experiment.
+After green CI and independent review, boot the demo and use `BENCH ROWS` from Idle. Do not send any ARM commands. The existing command clears both authorization flags and fills the existing PSRAM framebuffer. No panel logic, bias, OE or DMA is requested by the benchmark. Boot preflight still applies.
+
+Three rotated trials report eight columns, in microseconds:
+
+1. Current direct-unrolled encoder plus bitwise pack.
+2. Current encoder plus reversal LUT pack.
+3. Fused scalar encoder.
+4. Fused unrolled encoder.
+5. Fused unrolled encoder with sequential output stores.
+6. Variant 5 with constant final phase reuse.
+7. Variant 1 plus simulated staging copy.
+8. Variant 6 plus simulated staging copy.
+
+All include phase setup and nine phases of 720 rows. Constant reuse prepares one zero row for the final phase and retains 720 iterations. Staging is a CPU memory copy into a separate local array, not actual DMA ownership or transfer. All candidates must match the existing encoder and packer for every row and phase before timing; None means equivalence failed. Host tests also exercise every four-pixel combination. No automatic selection, production changes, timing guard changes or powered test. Compiler layout, memory placement and transport overhead may affect live results. The 30-second watchdog remains unchanged. Record the exact commit, toolchain and complete serial result.
