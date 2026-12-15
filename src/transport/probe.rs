@@ -28,7 +28,11 @@ pub struct RowTiming {
 
 impl RowTiming {
     fn record(&mut self, us: u64) {
-        self.min_us = if self.count == 0 { us } else { self.min_us.min(us) };
+        self.min_us = if self.count == 0 {
+            us
+        } else {
+            self.min_us.min(us)
+        };
         self.max_us = self.max_us.max(us);
         self.total_us += us;
         self.count += 1;
