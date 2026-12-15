@@ -9,17 +9,17 @@ mod framebuffer;
 #[cfg(feature = "encoded-demo")]
 pub use framebuffer::*;
 #[cfg(feature = "encoded-demo")]
-#[path = "src/waveform/mod.rs"]
-mod waveform;
-#[cfg(feature = "encoded-demo")]
-#[path = "src/scanline.rs"]
-mod scanline;
-#[cfg(feature = "encoded-demo")]
 #[path = "src/encoded.rs"]
 mod encoded;
 #[cfg(feature = "encoded-demo")]
 #[path = "examples/demo/pattern.rs"]
 mod pattern;
+#[cfg(feature = "encoded-demo")]
+#[path = "src/scanline.rs"]
+mod scanline;
+#[cfg(feature = "encoded-demo")]
+#[path = "src/waveform/mod.rs"]
+mod waveform;
 
 fn main() {
     println!("cargo:rerun-if-changed=src");
