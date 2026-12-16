@@ -87,3 +87,28 @@ mod row_attempt;
 // Fixed complete-frame scanner, shared with host tests.
 #[allow(dead_code)]
 mod frame_scan;
+
+/// Fixed logic-only timing trials. Each uses the same four pattern batches.
+#[cfg(feature = "uniform-fast-probe")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FastTrial {
+    Control,
+    Guard1,
+    Guard2,
+    Guard3,
+    LongerDwell,
+}
+
+#[cfg(feature = "uniform-fast-probe")]
+impl FastTrial {
+    /// Nominal EOF-to-SPH guard in CL periods and SPH-to-stop dwell in us.
+    pub const fn timing(self) -> (u32, u32) {
+        match self {
+            Self::Control => (0, 1),
+            Self::Guard1 => (1, 1),
+            Self::Guard2 => (2, 1),
+            Self::Guard3 => (3, 1),
+            Self::LongerDwell => (0, 2),
+        }
+    }
+}

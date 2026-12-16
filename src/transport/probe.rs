@@ -217,6 +217,7 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
     #[cfg(feature = "uniform-fast-probe")]
     fn measured_fast_uniform(
         &mut self,
+        trial: crate::FastTrial,
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
         start_ms: u64,
@@ -231,9 +232,9 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
         let scan = self.active()?;
         scan.stage(row).map_err(ScanError::Stage)?;
         let start = Instant::now();
-        let result = scan.send_fast_uniform_rows(start_ms, |index, after| {
+        let result = scan.send_fast_uniform_rows(trial, start_ms, |index, after| {
             if after {
-                let sample = probe.end_row(row[0], 0);
+                let sample = probe.end_row(row[0], trial.timing().0);
                 if !report.record(sample) {
                     return Err(TransferError::UniformCounts { index, sample });
                 }

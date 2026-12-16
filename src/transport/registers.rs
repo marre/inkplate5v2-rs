@@ -360,6 +360,7 @@ impl DetachedScan<'_> {
     #[esp_hal::ram]
     pub(super) fn send_fast_uniform_rows(
         &mut self,
+        trial: crate::FastTrial,
         start_ms: u64,
         mut observe: impl FnMut(usize, bool) -> Result<(), TransferError>,
     ) -> Result<(), FailedTransfer> {
@@ -381,7 +382,7 @@ impl DetachedScan<'_> {
                 || now_us() / 1000,
                 |index| {
                     observe(index, false)?;
-                    self.fast_uniform_row(descriptor)?;
+                    self.fast_uniform_row(descriptor, trial)?;
                     self.pins.latch_row();
                     observe(index, true)
                 },
@@ -416,7 +417,12 @@ impl DetachedScan<'_> {
 
     #[cfg(feature = "uniform-fast-probe")]
     #[esp_hal::ram]
-    fn fast_uniform_row(&mut self, descriptor: usize) -> Result<(), TransferError> {
+    fn fast_uniform_row(
+        &mut self,
+        descriptor: usize,
+        trial: crate::FastTrial,
+    ) -> Result<(), TransferError> {
+        let (guard, dwell_us) = trial.timing();
         reset_stopped();
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
@@ -436,11 +442,11 @@ impl DetachedScan<'_> {
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
 
-        // Omit the separate FIFO readiness wait, release SPH promptly at
+        // Omit the separate FIFO readiness wait, apply the selected guard at
         // fresh EOF, then allow nominal trailing clocks before stopping.
         // This is not a proof of physical drain.
-        start_and_release(&mut self.pins, 0).map_err(TransferError::Poll)?;
-        esp_hal::delay::Delay::new().delay_micros(1);
+        start_and_release(&mut self.pins, guard).map_err(TransferError::Poll)?;
+        esp_hal::delay::Delay::new().delay_micros(dwell_us);
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(ROW_TIMEOUT_US, now_us, || {

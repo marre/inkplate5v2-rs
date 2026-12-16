@@ -230,13 +230,14 @@ impl<'d> Display<'_, 'd> {
     #[cfg(feature = "uniform-fast-probe")]
     pub fn uniform_fast_check(
         &mut self,
+        trial: crate::FastTrial,
         counters: &mut crate::PadCounters<'d>,
     ) -> Result<[crate::power::lifecycle::diagnostic::FastUniformReport; 4], LogicCheckFailure>
     {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
-        let result = controller.uniform_fast_check(counters, &mut Delay::new(), now_ms);
+        let result = controller.uniform_fast_check(trial, counters, &mut Delay::new(), now_ms);
         counters.disconnect();
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }

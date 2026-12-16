@@ -93,7 +93,7 @@ For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writ
 
 The separate uniform-fast-probe feature exposes only a demo diagnostic.
 It uses one prepared finite descriptor per 720 rows, disables TX_STOP_EN
-while stopped, starts TX without the separate FIFO-ready wait, releases
+while stopped and starts TX without the separate FIFO-ready wait. The control releases
 SPH on observed EOF with zero additional guard, and keeps a nominal 1 us
 post-release dwell before explicitly clearing TX_START and stopping the
 link. Fresh EOF, descriptor status, TX_START clear, TX_IDLE and a fence
@@ -121,3 +121,31 @@ characterization only. This is not a production refresh benchmark.
 The ordinary strict 336/320/1 check and powered scan behavior are unchanged.
 Physical characterization is required before a future PR can consider
 using this mode in a refresh.
+
+### Isolating release and stop timing
+
+The [PR #63 operator report](https://github.com/marre/inkplate5v2-rs/pull/63)
+identified 9d65533 as the intended build (running ELF hash unavailable).
+Each pattern had CL 364–383 and SPH-low 317–317, with expected data and LE.
+AA, 55, 00 and FF took 33431, 33373, 33368 and 33367 us respectively with
+per-row counters. Digital shutdown was reported verified and state Faulted.
+These observations miss the strict 336/320 clock targets.
+
+After the same review and operator gates, use one command per fresh boot
+from verified Idle. Repeat the control on the same ELF as the variants.
+
+| Command | Nominal guard after EOF (CL periods) | Dwell after SPH release (us) |
+| --- | ---: | ---: |
+| `ARM UNIFORM FAST CHECK` | 0 | 1 |
+| `ARM UNIFORM FAST G1` | 1 | 1 |
+| `ARM UNIFORM FAST G2` | 2 | 1 |
+| `ARM UNIFORM FAST G3` | 3 | 1 |
+| `ARM UNIFORM FAST D2` | 0 | 2 |
+
+Compare each pattern against its control with identical instrumentation.
+G1–G3 test how the SPH-low range responds to the guard. Three nominal
+periods at 16 MHz are 187.5 ns, but software overhead and phase can change
+the observed count. D2 tests the effect of a longer dwell on total CL
+without shortening the original trailing interval. Record both ranges,
+elapsed time, ELF hash and shutdown status for every trial. No result
+arms a refresh or establishes physical drain.

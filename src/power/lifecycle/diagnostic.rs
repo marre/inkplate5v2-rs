@@ -123,6 +123,7 @@ pub(crate) trait DiagnosticScan: FrameScan {
     #[cfg(feature = "uniform-fast-probe")]
     fn measured_fast_uniform(
         &mut self,
+        trial: crate::FastTrial,
         probe: &mut Self::Probe,
         row: &[u8; DMA_ROW_BYTES],
         start_ms: u64,
@@ -196,6 +197,7 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
     #[cfg(feature = "uniform-fast-probe")]
     pub(crate) fn uniform_fast_check<D: DelayNs>(
         &mut self,
+        trial: crate::FastTrial,
         probe: &mut T::Probe,
         delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
@@ -229,7 +231,10 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
                 });
             }
             uniform_row(pattern, &mut row);
-            *report = match self.scan.measured_fast_uniform(probe, &row, now_ms()) {
+            *report = match self
+                .scan
+                .measured_fast_uniform(trial, probe, &row, now_ms())
+            {
                 Ok(report) => report,
                 Err(primary) => {
                     return Err(Error::Row {

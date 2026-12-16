@@ -26,6 +26,8 @@ struct Scan<'a> {
     stops: usize,
     fail_row: Option<usize>,
     bad_count_row: Option<usize>,
+    #[cfg(feature = "uniform-fast-probe")]
+    trials: [Option<crate::FastTrial>; 4],
     diagnostic_guards: [Option<(u32, bool)>; 32],
     #[cfg(feature = "encoded-demo")]
     trace: Option<std::vec::Vec<[u8; crate::scanline::DMA_ROW_BYTES]>>,
@@ -124,10 +126,12 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
     #[cfg(feature = "uniform-fast-probe")]
     fn measured_fast_uniform(
         &mut self,
+        trial: crate::FastTrial,
         _: &mut (),
         row: &[u8; crate::scanline::DMA_ROW_BYTES],
         start_ms: u64,
     ) -> Result<diagnostic::FastUniformReport, Self::Error> {
+        self.trials[self.rows / crate::HEIGHT] = Some(trial);
         self.uniform_rows(row, start_ms)?;
         Ok(diagnostic::FastUniformReport {
             pattern: row[0],
@@ -322,6 +326,8 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             stops: 0,
             fail_row: None,
             bad_count_row: None,
+            #[cfg(feature = "uniform-fast-probe")]
+            trials: [None; 4],
             diagnostic_guards: [None; 32],
             #[cfg(feature = "encoded-demo")]
             trace: None,
@@ -628,25 +634,36 @@ fn uniform_batch_failure_does_not_authorize_bias() {
 #[cfg(feature = "uniform-fast-probe")]
 #[test]
 fn fast_uniform_characterization_never_arms_bias() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    c.bus.forbid_oe = true;
-    let reports = c
-        .uniform_fast_check(&mut (), &mut delay, || time.get())
-        .unwrap();
-    for (report, pattern) in reports.iter().zip([0xaa, 0x55, 0, 0xff]) {
-        assert_eq!(report.pattern, pattern);
-        assert_eq!(report.rows, 720);
+    use crate::FastTrial::*;
+    for (trial, guard, dwell) in [
+        (Control, 0, 1),
+        (Guard1, 1, 1),
+        (Guard2, 2, 1),
+        (Guard3, 3, 1),
+        (LongerDwell, 0, 2),
+    ] {
+        assert_eq!(trial.timing(), (guard, dwell));
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        assert!(c.initialize(&mut delay, || time.get()).is_ok());
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let reports = c
+            .uniform_fast_check(trial, &mut (), &mut delay, || time.get())
+            .unwrap();
+        for (report, pattern) in reports.iter().zip([0xaa, 0x55, 0, 0xff]) {
+            assert_eq!(report.pattern, pattern);
+            assert_eq!(report.rows, 720);
+        }
+        assert_eq!(c.scan.trials, [Some(trial); 4]);
+        assert_eq!(c.scan.rows, 4 * 720);
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert!(c.bias_check(&mut delay, || time.get()).is_err());
+        assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
     }
-    assert_eq!(c.scan.rows, 4 * 720);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Faulted);
-    assert!(c.bias_check(&mut delay, || time.get()).is_err());
-    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
 }
 
 #[cfg(feature = "uniform-fast-probe")]
@@ -660,7 +677,7 @@ fn fast_uniform_failure_aborts_and_contains() {
     c.bus.forbid_bias = true;
     c.bus.forbid_oe = true;
     c.scan.fail_row = Some(17);
-    match c.uniform_fast_check(&mut (), &mut delay, || time.get()) {
+    match c.uniform_fast_check(crate::FastTrial::Guard3, &mut (), &mut delay, || time.get()) {
         Err(diagnostic::Error::Row {
             index: 0, cleanup, ..
         }) => assert!(cleanup.verified()),

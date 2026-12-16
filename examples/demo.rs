@@ -59,7 +59,10 @@ fn main() -> ! {
     #[cfg(feature = "uniform-frame")]
     let _ = writeln!(serial, "EXPERIMENTAL uniform-frame: finite auto-stop rows");
     #[cfg(feature = "uniform-fast-probe")]
-    let _ = writeln!(serial, "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK");
+    let _ = writeln!(
+        serial,
+        "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK | G1 | G2 | G3 | D2"
+    );
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -358,14 +361,28 @@ fn main() -> ! {
                             }
                         }
                         #[cfg(feature = "uniform-fast-probe")]
-                        b"ARM UNIFORM FAST CHECK" if board.state() == BoardState::Idle => {
+                        command @ (b"ARM UNIFORM FAST CHECK"
+                        | b"ARM UNIFORM FAST G1"
+                        | b"ARM UNIFORM FAST G2"
+                        | b"ARM UNIFORM FAST G3"
+                        | b"ARM UNIFORM FAST D2")
+                            if board.state() == BoardState::Idle =>
+                        {
+                            use inkplate5v2::FastTrial;
+                            let trial = match command {
+                                b"ARM UNIFORM FAST G1" => FastTrial::Guard1,
+                                b"ARM UNIFORM FAST G2" => FastTrial::Guard2,
+                                b"ARM UNIFORM FAST G3" => FastTrial::Guard3,
+                                b"ARM UNIFORM FAST D2" => FastTrial::LongerDwell,
+                                _ => FastTrial::Control,
+                            };
                             watchdog.feed();
                             logic_passed = false;
                             bias_passed = false;
-                            let result = board.display().uniform_fast_check(&mut counters);
+                            let result = board.display().uniform_fast_check(trial, &mut counters);
                             let _ = writeln!(
                                 serial,
-                                "Fast uniform characterization: {result:?}; state={:?}",
+                                "Fast uniform {trial:?}: {result:?}; state={:?}",
                                 board.state()
                             );
                             if result.is_ok() {
