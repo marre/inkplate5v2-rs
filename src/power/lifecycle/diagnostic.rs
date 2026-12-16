@@ -220,7 +220,8 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
         }
         let mut row = [0; DMA_ROW_BYTES];
         let mut reports = [FastUniformReport::default(); 4];
-        for (index, (report, pattern)) in reports.iter_mut().zip([0xaa, 0x55, 0, 0xff]).enumerate() {
+        for (index, (report, pattern)) in reports.iter_mut().zip([0xaa, 0x55, 0, 0xff]).enumerate()
+        {
             if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
                 return Err(Error::Logic {
                     primary,

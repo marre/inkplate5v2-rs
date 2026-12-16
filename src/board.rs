@@ -231,7 +231,8 @@ impl<'d> Display<'_, 'd> {
     pub fn uniform_fast_check(
         &mut self,
         counters: &mut crate::PadCounters<'d>,
-    ) -> Result<[crate::power::lifecycle::diagnostic::FastUniformReport; 4], LogicCheckFailure> {
+    ) -> Result<[crate::power::lifecycle::diagnostic::FastUniformReport; 4], LogicCheckFailure>
+    {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
