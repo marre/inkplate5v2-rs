@@ -81,7 +81,7 @@ The next separately armed diagnostic varies only a bounded nominal cycle guard t
 
 ## First uniform-row reuse experiment
 
-The operator-observed functional baseline in PR #41 was 4.769853 s mean full refresh. The EPDPi [historical worklog](https://github.com/marre/epdpi/blob/22a495983d5052c9d03289d4d4eb15dc0f379b89/firmware/inkplate5v2-bringup/BRINGUP-HISTORY.md) reports a separate repeated-frame optimization saving 884376 us of scan time. The current BSP already uses a two-pixel grayscale lookup table. It sends 49 uniform frames and nine image frames. Every uniform frame now stages its first row and repeats the remaining 719 without copying data or reconfiguring the burst layout. The repeat is allowed only after successful finite transfer, fresh EOF, separate idle and stop confirmation. Faulted, detached or pending DMA cannot repeat. The pinned HAL DmaTxBuffer::prepare still runs for every transfer to obtain the descriptor address and transfer configuration. At this pinned revision, the TX descriptor owner and EOF flags are set when the length/burst layout is configured, not by prepare itself (see ScopedDmaTxBuf in the pinned HAL). All local resets, FIFO readiness waits, status clears, descriptor address checks, transfer fences, SPH/LE guards, deadlines and per-frame rail checks are preserved. No circular list, auto-stop changes, raw descriptor writes or relaxed safety checks. Image rows remain independently staged. This is original implementation from this BSP and pinned HAL API; historical EPDPi results are comparison evidence only, not imported implementation. The prior 884 ms gain included a more aggressive scanner and is not a forecast for this change. Strict logic check now sends adjacent pairs of each pattern to test the ordinary and repeat paths, still requiring all 32 rows to match 336/320/1 and both data counts. The guard sweep is unchanged. Require reviewed green CI and hardware logic-only acceptance before separately authorized bias and optical tests; no performance gain claimed until measured.
+The operator-observed functional baseline in PR #41 was 4.769853 s mean full refresh. The EPDPi [historical worklog](https://github.com/marre/epdpi/blob/22a495983d5052c9d03289d4d4eb15dc0f379b89/firmware/inkplate5v2-bringup/BRINGUP-HISTORY.md) reports a separate repeated-frame optimization saving 884376 us of scan time. The current BSP already uses a two-pixel grayscale lookup table. It sends 49 uniform frames and nine image frames. Every uniform frame now stages its first row and repeats the remaining 719 without copying data or reconfiguring the burst layout. The repeat is allowed only after successful finite transfer, fresh EOF, separate idle and stop confirmation. Faulted, detached or pending DMA cannot repeat. The pinned HAL DmaTxBuffer::prepare still runs for every transfer to obtain the descriptor address and transfer configuration. At this pinned revision, the TX descriptor owner and EOF flags are set when the length/burst layout is configured, not by prepare itself (see ScopedDmaTxBuf in the pinned HAL). All local resets, FIFO readiness waits, status clears, descriptor address checks, transfer fences, SPH/LE guards, deadlines and per-frame rail checks are preserved. No circular list, auto-stop changes, raw descriptor writes or relaxed safety checks. Image rows remain independently staged. This is original implementation from this BSP and pinned HAL API; historical EPDPi results are comparison evidence only, not imported implementation. The prior 884 ms gain included a more aggressive scanner and is not a forecast for this change. Strict logic check now sends adjacent pairs of each pattern to test the ordinary and repeat paths, still requiring all 32 rows to match 336/320/1 and both data counts. The guard sweep is unchanged. Require hardware logic-only acceptance before separately authorized bias and optical tests; no performance gain claimed until measured.
 
 ## Repeated-row stop-command experiment
 
@@ -113,7 +113,7 @@ equivalence. No bias or OE is requested, no vertical start is sent, and
 a successful characterization still leaves the controller Faulted.
 
 Build encoded-demo,uniform-fast-probe using the size-optimized release.
-After exact-head CI and independent review, boot to verified Idle and send
+Follow the [device validation gates](testing.md#device-validation-gates). Boot to verified Idle and send
 ARM UNIFORM FAST CHECK. Four 720-row pattern batches report CL/SPH ranges
 and instrumented elapsed time. Reject CL below 336, data mismatch, invalid
 SPH counts and LE mismatch; extra clocks and non-320 SPH counts are
@@ -131,7 +131,7 @@ AA, 55, 00 and FF took 33431, 33373, 33368 and 33367 us respectively with
 per-row counters. Digital shutdown was reported verified and state Faulted.
 These observations miss the strict 336/320 clock targets.
 
-After the same review and operator gates, use one command per fresh boot
+After the same local checks and operator authorization, use one command per fresh boot
 from verified Idle. Repeat the control on the same ELF as the variants.
 
 | Command | Nominal guard after EOF (CL periods) | Dwell after SPH release (us) |
@@ -170,7 +170,7 @@ shutdown and Faulted. No bias or refresh was requested.
 G2 met the SPH target but exceeded 336 CL by 31–50 clocks. To isolate
 software delay overhead, repeat `ARM UNIFORM FAST G2` on the new ELF,
 then use these one-shot commands on separate verified Idle boots under
-the same review and operator gates. All retain guard 2.
+the same device validation gates. All retain guard 2.
 
 | Command | Delay after SPH release before requesting stop |
 | --- | --- |

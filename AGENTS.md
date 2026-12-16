@@ -8,6 +8,7 @@ Read docs/architecture.md, docs/roadmap.md, and docs/provenance.md before changi
 - Never claim hardware validation from host tests. No panel power until explicit operator authorization and staged validation. No VCOM calibration/EEPROM writes.
 - Keep changes small and reviewable. Report exact test outcomes and hardware evidence. No optimization during initial equivalence validation.
 - Do not depend on upstream HAL changes or acceptance of external contributions. Use the validated unmodified esp-hal revision and isolate I2S-specific register access; revisit upstream integration after a working BSP. Do not bypass shared HAL clock management.
+- CI and independent Codex review are merge requirements only. Do not wait for them or ask for an override during local development, including local builds, flashing and supervised device tests. Follow docs/testing.md for local checks, hardware safety and operator authorization at each stage.
 - Before merging any PR, require successful CI and a completed independent Codex review on the exact final head SHA. Request review with `@codex review` after CI is green; inspect the bot summary and inline findings, address and resolve findings, and repeat CI and review after any substantive or formatting change. Merge ready PRs in dependency order; never substitute a stale review or a posted request for a completed review.
 
 ## Code Review Rules

@@ -20,7 +20,9 @@ Use independent expected values, protocol traces or documented reference vectors
 
 ## Device validation gates
 
-Current development is staged; this document does not authorize energizing hardware. Do not flash unreviewed firmware, bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), a reviewed build and a safe test procedure before device work.
+CI and independent Codex review are required for merging. Local flashing and supervised testing may proceed before either completes. Run the applicable local checks and review the intended firmware and test procedure for safety.
+
+This document does not authorize energizing hardware. Do not bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), the build identity and a safe test procedure before device work.
 
 Advance only with explicit operator authorization for the relevant stage, successful earlier gates and documented acceptance criteria:
 
