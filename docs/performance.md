@@ -117,6 +117,6 @@ scan or physical timing qualification. ARM TIMING CHECK stays unchanged.
 The printed ordinary row profile excludes these groups.
 
 Compare against lean-transport main, not other pending experiments.
-Require green exact-head CI and independent Codex review before flash,
-physical timing and rail measurements before separately authorized bias
+Follow the [device validation gates](testing.md#device-validation-gates) before flashing.
+Require physical timing and rail measurements before separately authorized bias
 and normal/inverted refresh. No measured improvement yet.

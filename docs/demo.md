@@ -26,7 +26,7 @@ After refresh, serial reports elapsed microseconds, result and board state. Succ
 
 ## First hardware session
 
-1. Build and flash the example only after CI and independent review of the exact commit, and confirmation of flash backup/recovery. Record the commit SHA and boot output. No automatic powered refresh.
+1. Build the example locally. Before flashing, follow the [device validation gates](testing.md#device-validation-gates) and confirm flash backup and ROM recovery. Record the commit SHA and boot output. No automatic powered refresh.
 2. Send `ARM LOGIC CHECK`. The diagnostic uses the production DMA and GPIO path with WAKEUP and logic supply on, but leaves OE, GMODE, SPV, PWRUP and VCOM low. It sends 32 rows in adjacent pairs of AA, 55, 00 and FF (16 freshly staged and 16 repeated rows) and verifies the logic-only state around every row. Five exclusively owned PCNT units count CL rising edges, CL rising edges while SPH is low, LE rising edges, and CL rising edges while D0 or D1 is high at the ESP32 pads. Each row must match 336/320/1 and the expected 0 or 320 data-high counts; a mismatch reports the zero-based row index and measured counts, attempts containment and latches the fault. The counters are disconnected afterwards and are not used in ordinary refresh. It requires verified digital shutdown before reporting success. On error, stop and retain the complete serial log; no retries.
 3. Compare CL, SPH and LE at the pads using suitable measurement equipment (expected 336 CL cycles per row, 320 while SPH low, one LE pulse). Check actual rail voltages and timing against the validated board baseline. The PCNT results measure edge counts, not pulse width, setup/hold, rail voltage or signal integrity. Use external measurements as needed; a successful count check alone is not authorization for bias testing.
 4. Only after independent logic-only validation, physical timing verification, safety-relevant MMIO and watchdog/panic behavior review, and explicit operator authorization, send `ARM BIAS CHECK`. The shared production ramp establishes the checked bias state with OE low; it verifies PGOOD, PMIC PG and enable bits, relevant fault indicators and control readback, then immediately attempts ordinary ordered shutdown. No row, vertical scan, waveform, VCOM calibration or EEPROM write is issued. Capture rail conditions with suitable equipment during this transient operation where available; do not hold rails on while waiting for input. A successful result is digital evidence only. Stop and document the result; do not proceed automatically.
@@ -42,7 +42,7 @@ A panic or hang after watchdog setup will trigger a reset, not a guaranteed rail
 
 ## Logic-only timing characterization
 
-After CI and independent review, boot and explicitly send `ARM TIMING CHECK` instead of `ARM LOGIC CHECK`. The same bounded logic-only lifecycle sends the four AA/55/00/FF rows at each of eight nominal post-EOF guards (0, 1, 2, 3, 4, 6, 8, 12 source periods; one period is 62.5 ns at the intended 16 MHz). All samples use the same compiled transport. No timing values can be supplied through the serial interface. Only SPH-low counts may vary; all 336 CL, one LE, D0/D1-high counts and logic checks must pass. Any impossible count, data mismatch, DMA or logic fault stops the sweep and attempts containment. Serial samples are printed only after verified digital shutdown; a failure reports the first hard failure and cleanup status. The completed sweep deliberately leaves the controller Faulted as a one-shot diagnostic lockout, even with verified shutdown. It never sets the powered demo prerequisite, never adjusts the normal guard or changes the exact acceptance criterion, and is not a successful ordinary logic check. Do not retry or arm the powered demo. The additional PCNT inputs are owned only by the demo and use frozen pad routes. Data-high counts do not prove ordering, physical setup/hold or all eight data lines.
+Boot and explicitly send `ARM TIMING CHECK` instead of `ARM LOGIC CHECK`. The same bounded logic-only lifecycle sends the four AA/55/00/FF rows at each of eight nominal post-EOF guards (0, 1, 2, 3, 4, 6, 8, 12 source periods; one period is 62.5 ns at the intended 16 MHz). All samples use the same compiled transport. No timing values can be supplied through the serial interface. Only SPH-low counts may vary; all 336 CL, one LE, D0/D1-high counts and logic checks must pass. Any impossible count, data mismatch, DMA or logic fault stops the sweep and attempts containment. Serial samples are printed only after verified digital shutdown; a failure reports the first hard failure and cleanup status. The completed sweep deliberately leaves the controller Faulted as a one-shot diagnostic lockout, even with verified shutdown. It never sets the powered demo prerequisite, never adjusts the normal guard or changes the exact acceptance criterion, and is not a successful ordinary logic check. Do not retry or arm the powered demo. The additional PCNT inputs are owned only by the demo and use frozen pad routes. Data-high counts do not prove ordering, physical setup/hold or all eight data lines.
 
 ## Bias-only diagnostic limits
 
@@ -54,7 +54,7 @@ The demo uses the demo-only `refresh_profiled` entry point, which shares the nor
 
 ## CPU-only row benchmark
 
-After green CI and independent review, boot the demo and use `BENCH ROWS` from Idle. Do not send any ARM commands. The existing command clears both authorization flags and fills the existing PSRAM framebuffer. No panel logic, bias, OE or DMA is requested by the benchmark. Boot preflight still applies.
+Boot the demo and use `BENCH ROWS` from Idle. Do not send any ARM commands. The existing command clears both authorization flags and fills the existing PSRAM framebuffer. No panel logic, bias, OE or DMA is requested by the benchmark. Boot preflight still applies.
 
 Three rotated trials report eight columns, in microseconds:
 
@@ -143,8 +143,7 @@ logic-only result, which has I2C checks and PCNT operations between rows.
 Clock regression invalidates the profile; only completed rows are counted.
 The non-profiling build has no added row timestamp calls or storage.
 
-Do not flash before CI and independent review of the exact revision. Run
-separate logic/bias gates and explicitly authorize each powered comparison
+Follow the local flashing procedure above. Run separate logic/bias gates and explicitly authorize each powered comparison
 only after confirming physical timing and rails. Existing A/B/C results
 serve as uninstrumented baselines; no need to rerun CPU benchmarks.
 
@@ -223,7 +222,7 @@ clock regression and stalled clock. No claim of cache-off safety.
 The previous IRAM strict check passed 32 rows 336/320/1 and the encoded
 refresh completed digitally. Optical confirmation, exact ELF identity
 and physical timing/rail measurements remain outstanding. New build
-layout may shift SPH timing: after exact-head CI and Codex review, perform
+layout may shift SPH timing. Perform
 the strict logic-only check first, stop on any mismatch, use the separate
 timing sweep if needed, and independently authorize each powered stage.
 Do not enable additional instrumentation for the first comparison.
@@ -240,6 +239,6 @@ first/subsequent staged rows, repeated rows, preflight failure, explicit stop
 failure, invalid ownership/guard and transfer failure. The target adapter
 uses that same sequencing, with unchanged low-level reset, descriptor,
 DMA and pin operations. This is a timing-sensitive refactor; repeat strict
-logic checks and optical validation after exact-head CI and Codex review.
+logic checks and separately authorized optical validation.
 
 See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
