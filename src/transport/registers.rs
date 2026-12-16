@@ -104,6 +104,19 @@ pub(crate) enum TransferError {
 
 pub(crate) type FailedTransfer = row_attempt::Failure<TransferError, StopFailure>;
 
+/// Keep each existing one-microsecond guard, but test the cheaper core
+/// cycle counter on the fixed-clock ESP32. No change to DMA deadlines.
+/// The application must exclude clock changes and sleep during a scan.
+#[inline(always)]
+pub(super) fn row_guard() {
+    #[cfg(feature = "cycle-row-guards")]
+    esp_hal::xtensa_lx::timer::delay(crate::scan_profile::row_guard_cycles(
+        esp_hal::clock::cpu_clock().as_hz(),
+    ));
+    #[cfg(not(feature = "cycle-row-guards"))]
+    esp_hal::delay::Delay::new().delay_micros(1);
+}
+
 fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
 }
@@ -118,7 +131,7 @@ fn reset_stopped() {
     regs.lc_conf().modify(|_, w| w.out_rst().set_bit());
     regs.lc_conf().modify(|_, w| w.out_rst().clear_bit());
     regs.conf().modify(|_, w| w.tx_reset().set_bit());
-    esp_hal::delay::Delay::new().delay_micros(1);
+    row_guard();
     regs.conf().modify(|_, w| w.tx_reset().clear_bit());
     fence(Ordering::SeqCst);
 }
@@ -333,7 +346,7 @@ impl DetachedScan<'_> {
             }
         })
         .map_err(TransferError::Poll)?;
-        esp_hal::delay::Delay::new().delay_micros(1);
+        row_guard();
         #[cfg(feature = "transport-profile")]
         {
             stamps[4] = now_us();
@@ -347,7 +360,7 @@ impl DetachedScan<'_> {
         }
         // TX_IDLE may initially be high after TX_START. Preserve the
         // HAL-derived guard before testing idle, not before the SPH edge.
-        esp_hal::delay::Delay::new().delay_micros(1);
+        row_guard();
         // The HAL supplies a finite, non-circular descriptor list. Wait
         // for its fresh total EOF and the distinct transmitter-idle event
         // before clearing TX_START; never infer completion from STOP alone.
