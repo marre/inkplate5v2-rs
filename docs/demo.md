@@ -169,3 +169,31 @@ production default selected until device evidence and review. For a secondary
 diagnostic only, combine iram-transport with transport-profile; the resulting
 timestamps perturb the row timing and are not directly comparable with the
 uninstrumented run.
+
+### IRAM guard characterization
+
+On intended revision 5747d2db (ELF identity not supplied), the operator
+reported a strict logic failure at guard 1: CL=336, SPH-low=319, LE=1,
+verified digital cleanup and Faulted. The subsequent logic-only sweep
+reported the following counts, identical for patterns AA,55,00,FF:
+
+| Guard | SPH-low |
+| --- | ---: |
+| 0 | 317 |
+| 1 | 319 |
+| 2 | 320 |
+| 3 | 321 |
+| 4 | 322 |
+| 6 | 324 |
+| 8 | 326 |
+| 12 | 330 |
+
+All 32 rows had CL=336, LE=1 and expected D0/D1 counts; digital shutdown
+verified, state Faulted. Select guard 2 as the IRAM-only candidate. Both
+normal row paths and the strict diagnostic use the same constant; the
+original build retains guard 1 and the sweep retains its explicit guards.
+This intentionally supersedes the earlier unchanged-guard experiment.
+The correction itself changes the binary, so rerun strict checks on the
+new exact build. No bias or powered refresh on a count mismatch. Combined
+profiling/IRAM builds also require independent timing validation. The
+sweep does not prove physical timing or qualify powered operation.

@@ -5,7 +5,9 @@
 
 use super::{DetachedScan, Pins, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
-use crate::scan_profile::{PROFILE, Register, clock_matches, source_release_guard_cycles};
+use crate::scan_profile::{
+    PROFILE, Register, SOURCE_RELEASE_GUARD_PERIODS, clock_matches, source_release_guard_cycles,
+};
 use core::sync::atomic::{Ordering, fence};
 use esp_hal::{
     dma::{BurstConfig, DmaTxBuffer},
@@ -240,7 +242,7 @@ impl DetachedScan<'_> {
     /// Failure attempts stop, retains both outcomes, and permanently
     /// faults this owner. There is no buffer release or retry path yet.
     pub(crate) fn send_staged(&mut self) -> Result<(), FailedTransfer> {
-        self.send_staged_with_guard(1)
+        self.send_staged_with_guard(SOURCE_RELEASE_GUARD_PERIODS)
     }
 
     /// The fixed logic-only diagnostic may vary the guard for one row.
@@ -257,7 +259,7 @@ impl DetachedScan<'_> {
     /// still prepares descriptors and the peripheral completes a fresh
     /// finite transfer, including all reset/idle checks and post-row stop.
     pub(super) fn send_repeated(&mut self) -> Result<(), FailedTransfer> {
-        self.send_row_with_guard(1, true)
+        self.send_row_with_guard(SOURCE_RELEASE_GUARD_PERIODS, true)
     }
 
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]

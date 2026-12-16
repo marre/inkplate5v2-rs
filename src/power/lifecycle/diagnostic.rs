@@ -3,7 +3,9 @@
 //! Fixed demo-only logic and separately armed bias diagnostics.
 
 use super::{Cleanup, Controller, FrameScan, OperationError, ScanControl, State, logic};
-use crate::{refresh_plan::uniform_row, scanline::DMA_ROW_BYTES};
+use crate::{
+    refresh_plan::uniform_row, scan_profile::SOURCE_RELEASE_GUARD_PERIODS, scanline::DMA_ROW_BYTES,
+};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 pub(crate) const ROWS: usize = 32;
@@ -173,7 +175,11 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
             let pattern_index = if sweep { index } else { index / 2 };
             let repeat = !sweep && index % 2 == 1;
             uniform_row([0xaa, 0x55, 0, 0xff][pattern_index % 4], &mut row);
-            let guard = if sweep { GUARD_PERIODS[index / 4] } else { 1 };
+            let guard = if sweep {
+                GUARD_PERIODS[index / 4]
+            } else {
+                SOURCE_RELEASE_GUARD_PERIODS
+            };
             *sample = match self.scan.measured_row(probe, &row, guard, repeat) {
                 Ok(actual) => actual,
                 Err(primary) => {
