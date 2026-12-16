@@ -51,11 +51,7 @@ pub(crate) trait RowIo {
 type AttemptResult<I> = Result<(), Failure<<I as RowIo>::Error, <I as RowIo>::StopError>>;
 
 #[inline(always)]
-pub(crate) fn run<I: RowIo>(
-    io: &mut I,
-    guard_periods: u32,
-    repeat: bool,
-) -> AttemptResult<I> {
+pub(crate) fn run<I: RowIo>(io: &mut I, guard_periods: u32, repeat: bool) -> AttemptResult<I> {
     let (state, dma_pending, routed) = io.status();
     let required = if repeat {
         TransferState::Completed

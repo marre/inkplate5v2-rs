@@ -241,3 +241,5 @@ failure, invalid ownership/guard and transfer failure. The target adapter
 uses that same sequencing, with unchanged low-level reset, descriptor,
 DMA and pin operations. This is a timing-sensitive refactor; repeat strict
 logic checks and optical validation after exact-head CI and Codex review.
+
+See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
