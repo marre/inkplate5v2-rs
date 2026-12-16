@@ -264,8 +264,12 @@ impl I2c for Bus<'_> {
                         self.out = data[1];
                         #[cfg(feature = "lean-spv")]
                         if spv_fall {
-                            if let Some(loss) = self.config_loss_on_spv.take() {
-                                self.config_loss = Some(loss);
+                            if let Some((register, value)) = self.config_loss_on_spv.take() {
+                                if register == 0x46 {
+                                    self.pull_enable = value;
+                                } else {
+                                    self.config_loss = Some((register, value));
+                                }
                             }
                             if self.fail_spv_write {
                                 return Err(ErrorKind::Other);
@@ -1026,7 +1030,7 @@ fn configuration_loss_with_matching_levels_is_detected_at_frame_boundary() {
     // Model configuration-only failures with still-matching observed levels.
     // These are intentional detection gaps of the experimental path, not
     // evidence that such a frame is electrically safe.
-    for (register, value) in [(6, 0xff), (4, 0x80), (0x44, 0x80), (0x46, 0)] {
+    for (register, value) in [(6, 0xff), (4, 0x80), (0x44, 0x80), (0x46, 0x55)] {
         let event = Cell::new(None);
         let time = Cell::new(0);
         let mut c = controller(&event);
