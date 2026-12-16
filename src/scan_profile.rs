@@ -56,6 +56,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn source_release_guard_matches_characterized_feature() {
+        #[cfg(feature = "iram-transport")]
+        assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 2);
+        #[cfg(not(feature = "iram-transport"))]
+        assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 1);
+    }
+
+    #[test]
     fn source_guard_tracks_supported_cpu_frequencies() {
         assert_eq!(source_release_guard_cycles(80_000_000), 5);
         assert_eq!(source_release_guard_cycles(160_000_000), 10);
