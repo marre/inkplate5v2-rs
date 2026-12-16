@@ -326,7 +326,10 @@ mod tests {
         let clock = Cell::new(0);
         let start = clock.get();
         clock.set(12_000);
-        assert_eq!(wait_from(start, 25_000, || clock.get(), || Ok(true)), Ok(()));
+        assert_eq!(
+            wait_from(start, 25_000, || clock.get(), || Ok(true)),
+            Ok(())
+        );
         clock.set(24_999);
         assert_eq!(deadline(start, clock.get(), 25_000), Ok(()));
         clock.set(25_000);
@@ -349,7 +352,11 @@ mod tests {
             wait_from(
                 100,
                 25_000,
-                || if samples.get() == CLOCK_INTERVAL { 25_100 } else { 100 },
+                || if samples.get() == CLOCK_INTERVAL {
+                    25_100
+                } else {
+                    100
+                },
                 || {
                     samples.set(samples.get() + 1);
                     Ok(false)
