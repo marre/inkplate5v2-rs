@@ -147,3 +147,53 @@ Do not flash before CI and independent review of the exact revision. Run
 separate logic/bias gates and explicitly authorize each powered comparison
 only after confirming physical timing and rails. Existing A/B/C results
 serve as uninstrumented baselines; no need to rerun CPU benchmarks.
+
+## IRAM transport placement experiment
+
+Build with `--features encoded-demo,iram-transport` (without transport-profile
+for the initial comparison). The opt-in feature places the owned row transfer,
+stop/check, reset, link-stop and latch functions in IRAM using the pinned HAL
+ram attribute, and requests inlining of the small polling helpers. No change
+to register operations, delays, timeout values, GPIO routes, buffer ownership,
+waveform, PMIC checks or shutdown dwell. The original timing-sensitive
+start_and_release function remains in IRAM unchanged. HAL calls may still
+execute from flash; this does not establish cache-off safety.
+
+Compare ordinary and encoded flash refreshes with the uninstrumented A/B
+baseline on e790f524. Verify linked addresses and IRAM/DRAM section sizes with
+the Xtensa ELF tools; record toolchain and exact SHA. Rerun the strict logic
+check and verify physical timing before independently authorizing bias/refresh.
+No assumption that faster code preserves SPH placement or optical response.
+If a mismatch occurs stop, record the error and do not proceed. No new
+production default selected until device evidence and review. For a secondary
+diagnostic only, combine iram-transport with transport-profile; the resulting
+timestamps perturb the row timing and are not directly comparable with the
+uninstrumented run.
+
+### IRAM guard characterization
+
+On intended revision 5747d2db (ELF identity not supplied), the operator
+reported a strict logic failure at guard 1: CL=336, SPH-low=319, LE=1,
+verified digital cleanup and Faulted. The subsequent logic-only sweep
+reported the following counts, identical for patterns AA,55,00,FF:
+
+| Guard | SPH-low |
+| --- | ---: |
+| 0 | 317 |
+| 1 | 319 |
+| 2 | 320 |
+| 3 | 321 |
+| 4 | 322 |
+| 6 | 324 |
+| 8 | 326 |
+| 12 | 330 |
+
+All 32 rows had CL=336, LE=1 and expected D0/D1 counts; digital shutdown
+verified, state Faulted. Select guard 2 as the IRAM-only candidate. Both
+normal row paths and the strict diagnostic use the same constant; the
+original build retains guard 1 and the sweep retains its explicit guards.
+This intentionally supersedes the earlier unchanged-guard experiment.
+The correction itself changes the binary, so rerun strict checks on the
+new exact build. No bias or powered refresh on a count mismatch. Combined
+profiling/IRAM builds also require independent timing validation. The
+sweep does not prove physical timing or qualify powered operation.

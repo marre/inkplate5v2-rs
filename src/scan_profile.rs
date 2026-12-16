@@ -35,6 +35,16 @@ pub(crate) const fn clock_matches(value: u32) -> bool {
     value & CLOCK_FIELDS == CLOCK_EXPECTED
 }
 
+// The uninstrumented IRAM build's logic-only sweep found guard 2
+// produced 320 SPH-low clocks for all four patterns, versus 319 at 1.
+// This is a build-specific candidate, not a hardware-synchronized edge.
+// Revalidate strict counts and physical timing after any build change.
+pub(crate) const SOURCE_RELEASE_GUARD_PERIODS: u32 = if cfg!(feature = "iram-transport") {
+    2
+} else {
+    1
+};
+
 /// Nominal CPU cycles per 16 MHz source clock. This is a timing guard,
 /// not a hardware-synchronized edge; pad counts must validate its effect.
 pub(crate) const fn source_release_guard_cycles(cpu_hz: u32) -> u32 {
@@ -44,6 +54,14 @@ pub(crate) const fn source_release_guard_cycles(cpu_hz: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_release_guard_matches_characterized_feature() {
+        #[cfg(feature = "iram-transport")]
+        assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 2);
+        #[cfg(not(feature = "iram-transport"))]
+        assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 1);
+    }
 
     #[test]
     fn source_guard_tracks_supported_cpu_frequencies() {

@@ -11,6 +11,10 @@ pub(crate) enum PollError {
 }
 
 /// A TX idle indication alone says nothing about DMA ownership.
+#[cfg_attr(
+    all(feature = "iram-transport", target_arch = "xtensa"),
+    inline(always)
+)]
 pub(crate) fn stopped(
     dma_pending: bool,
     tx_started: bool,
@@ -27,6 +31,10 @@ pub(crate) fn stopped(
 
 /// A finite TX descriptor list must finish without descriptor errors,
 /// and the transmitter must independently drain.
+#[cfg_attr(
+    all(feature = "iram-transport", target_arch = "xtensa"),
+    inline(always)
+)]
 pub(crate) fn completed(
     total_eof: bool,
     tx_idle: bool,
@@ -44,6 +52,10 @@ pub(crate) fn completed(
 const POLL_LIMIT: usize = 1_000_000;
 const CLOCK_INTERVAL: usize = 256;
 
+#[cfg_attr(
+    all(feature = "iram-transport", target_arch = "xtensa"),
+    inline(always)
+)]
 fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
     match now.checked_sub(start) {
         None => Err(PollError::ClockRegressed),
@@ -52,6 +64,10 @@ fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
     }
 }
 
+#[cfg_attr(
+    all(feature = "iram-transport", target_arch = "xtensa"),
+    inline(always)
+)]
 pub(crate) fn wait(
     timeout_us: u64,
     mut now_us: impl FnMut() -> u64,
