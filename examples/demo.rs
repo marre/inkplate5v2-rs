@@ -56,6 +56,8 @@ fn main() -> ! {
         .with_rx(p.GPIO3);
     let delay = Delay::new();
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
+    #[cfg(feature = "fixed-row-layout")]
+    let _ = writeln!(serial, "EXPERIMENTAL fixed-row-layout: 336 byte finite DMA");
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,

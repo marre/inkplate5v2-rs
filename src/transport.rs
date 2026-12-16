@@ -146,7 +146,10 @@ impl DetachedScan<'_> {
         if !self.state.can_stage(self.dma_pending) {
             return Err(registers::TransferError::InvalidState);
         }
+        #[cfg(not(feature = "fixed-row-layout"))]
         self.buffer.fill(packed);
+        #[cfg(feature = "fixed-row-layout")]
+        self.buffer.as_mut_slice()[..DMA_ROW_BYTES].copy_from_slice(packed);
         self.state = TransferState::Staged;
         Ok(())
     }

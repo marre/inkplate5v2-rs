@@ -123,3 +123,13 @@ Promote the direct-store loop developed independently in this repository's #48 C
 ## LUT and DMA preparation performance hypotheses
 
 Reference inspected: [Soldered Arduino Inkplate5V2 driver](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/boards/Inkplate5V2/Inkplate5V2Driver.cpp) and [UtilI2S](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/system/UtilI2S/UtilI2S.cpp). Observations only: 32-bit lookup entries, tables generated outside scan, instruction RAM annotations, one DMA row buffer and reusable descriptor layout. No LGPL code or tables imported. The diagnostic kernels derive from this BSP's MIT waveform, existing Gray4 mapping and tested physical row contract. Data and instruction placement use the pinned HAL ram attribute; the isolated DMA buffer test uses public HAL buffer operations without connecting a peripheral. No claim of formal clean-room development or electrical equivalence to the vendor sender.
+
+## Fixed row layout experiment
+
+Original BSP changes use the existing pinned esp-hal DmaTxBuf public
+methods and documented finite TX descriptor preparation semantics
+([scoped.rs](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs),
+[buffers/mod.rs](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/mod.rs)).
+No copied third-party implementation. The fixed board row size is
+unchanged; no HAL modifications or raw descriptor access. See
+[i2s-transport.md](i2s-transport.md) for limitations and validation.

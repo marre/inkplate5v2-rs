@@ -20,6 +20,8 @@ use esp_hal::{
 pub(crate) enum ConfigError {
     UnexpectedClock(u32),
     Busy,
+    #[cfg(feature = "fixed-row-layout")]
+    BurstConfiguration,
     Readback {
         register: Register,
         expected: u32,
@@ -84,6 +86,18 @@ impl DetachedScan<'_> {
         let clock = regs.clkm_conf().read().bits();
         if !clock_matches(clock) {
             return Err(ConfigError::UnexpectedClock(clock));
+        }
+        #[cfg(feature = "fixed-row-layout")]
+        {
+            // Capacity was checked before constructing this detached owner.
+            // Classic ESP32 TX alignment is four bytes; the fixed row
+            // length is compatible with either HAL burst configuration.
+            // No DMA has started. Establish the finite descriptor layout
+            // once, before Ready, using the existing HAL APIs.
+            self.buffer.set_length(crate::scanline::DMA_ROW_BYTES);
+            self.buffer
+                .set_burst_config(BurstConfig::Enabled)
+                .map_err(|_| ConfigError::BurstConfiguration)?;
         }
         self.state = TransferState::Ready;
         Ok(())
@@ -286,7 +300,11 @@ impl DetachedScan<'_> {
         }
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
-        if !repeat {
+        // The fixed-layout experiment establishes the same configuration
+        // while detached; staging then updates only the owned row bytes.
+        // Auto write-back remains disabled. Still call prepare and validate
+        // the descriptor head on every transfer, including repeats.
+        if !repeat && !cfg!(feature = "fixed-row-layout") {
             self.buffer
                 .set_burst_config(BurstConfig::Enabled)
                 .map_err(|_| TransferError::BurstConfiguration)?;

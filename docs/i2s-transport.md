@@ -88,3 +88,52 @@ The operator-observed functional baseline in PR #41 was 4.769853 s mean full ref
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+## Experimental fixed row layout
+
+The opt-in `fixed-row-layout` feature depends on lean-transport and
+changes only HAL buffer layout setup. All padded rows are exactly 336
+bytes. Current fresh-row staging calls DmaTxBuf::fill(), which calls
+set_length(), and the sender then calls set_burst_config(Enabled), which
+configures the descriptors again. The pinned
+[HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs)
+sets owner/EOF flags during length configuration and explicitly documents
+that they only need resetting after a significant length change because
+prepare() disables auto write-back. The
+[public wrapper and alignment implementation](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/mod.rs)
+exposes set_length, set_burst_config and as_mut_slice. Classic ESP32 TX
+requires four-byte size/address alignment with or without burst.
+
+Set the fixed length and burst mode once in configure_scan_profile while
+detached, after capacity validation, before Ready. A burst error retains
+the faulted owner and existing initialization containment. Stage then
+copies exactly 336 bytes to the start of the exclusively owned buffer,
+including all trailing padding, leaving any excess capacity untouched.
+The existing can_stage check still rejects pending DMA or faulted state.
+Every transfer still calls HAL prepare, checks the descriptor head,
+clears stale status and verifies readback, waits for FIFO readiness,
+fresh EOF and TX idle, explicitly stops and fences before releasing DMA
+ownership. No raw descriptor writes, cached addresses, circular DMA,
+modified guards, deadline or power changes. The same layout remains
+valid after successful quiescence/re-routing; faulted owners cannot stage.
+The default fill/configure path is unchanged.
+
+This is primarily a fresh-row optimization (6480 image rows plus 49
+initial uniform rows in an ordinary refresh), not a repeated-row speedup.
+HAL setup is target-only; existing host ownership/row-attempt and
+scanline tests cover the unchanged preconditions and fixed row content,
+not actual descriptor reuse. CI links the separate feature build.
+Hardware acceptance must exercise successive different staged patterns,
+repeated rows, the full strict 32-row diagnostic, repeated logic checks
+across quiescence, and separately authorized optical tests. Verify the
+fixed transfer length including excess buffer capacity in a target
+test before production promotion. No measured improvement yet.
+
+Compare on the same board/toolchain against encoded-demo,lean-transport
+without cycle-row-guards or lean-spv. Candidate build:
+```sh
+cargo +esp build --release --example demo --features encoded-demo,fixed-row-layout --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+Require exact-head green CI and independent Codex review before flashing.
+Record exact ELF, strict counts and physical timing first; no powered
+test without the existing staged authorization and physical prerequisites.
