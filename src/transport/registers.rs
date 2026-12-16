@@ -109,6 +109,7 @@ pub(crate) enum TransferError {
 
 pub(crate) type FailedTransfer = row_attempt::Failure<TransferError, StopFailure>;
 
+#[cfg_attr(feature = "uniform-auto-stop", esp_hal::ram)]
 fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
 }
