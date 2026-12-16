@@ -56,6 +56,8 @@ fn main() -> ! {
         .with_rx(p.GPIO3);
     let delay = Delay::new();
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
+    #[cfg(feature = "uniform-frame")]
+    let _ = writeln!(serial, "EXPERIMENTAL uniform-frame: finite auto-stop rows");
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -420,6 +422,11 @@ fn main() -> ! {
                                 let _ = writeln!(
                                     serial,
                                     "32 rows; counts match; bias never requested; digital shutdown verified"
+                                );
+                                #[cfg(feature = "uniform-frame")]
+                                let _ = writeln!(
+                                    serial,
+                                    "Uniform batch check: 4 x 720 rows; counts match; digital shutdown verified"
                                 );
                                 let _ = writeln!(
                                     serial,

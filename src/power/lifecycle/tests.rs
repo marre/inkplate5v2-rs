@@ -89,6 +89,19 @@ impl FrameScan for Scan<'_> {
         self.repeats += 1;
         self.send_row(&row)
     }
+
+    #[cfg(feature = "uniform-frame")]
+    fn uniform_rows(
+        &mut self,
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        _start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        self.send_row(row)?;
+        for _ in 1..crate::HEIGHT {
+            self.repeat_row()?;
+        }
+        Ok(())
+    }
 }
 
 impl diagnostic::DiagnosticScan for Scan<'_> {
@@ -96,6 +109,16 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
 
     fn attach_probe(&mut self, _: &mut ()) -> Result<(), Self::Error> {
         Ok(())
+    }
+
+    #[cfg(feature = "uniform-frame")]
+    fn measured_uniform(
+        &mut self,
+        _: &mut (),
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        self.uniform_rows(row, start_ms)
     }
 
     fn measured_row(
@@ -468,23 +491,31 @@ fn refresh_failure_reports_frame_and_preserves_cleanup() {
 fn refresh_deadline_contains_before_the_next_frame() {
     let event = Cell::new(None);
     let time = Cell::new(0);
-    let queries = Cell::new(0u64);
+    let completed_frames = Cell::new(0u64);
     let mut c = controller(&event);
     let mut delay = Delay(&time);
     let bytes = [0xff; crate::FRAME_BYTES];
     let frame = crate::Frame::from_bytes(&bytes).unwrap();
     assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    let result = c.refresh(frame, &mut delay, || {
-        queries.set(queries.get() + 1);
-        time.get() + queries.get() / 2
-    });
+    // Model elapsed time at frame boundaries, independent of how many
+    // timestamp reads the selected row transport makes within a frame.
+    let result = c.refresh_observed(
+        frame,
+        &mut delay,
+        || time.get() + completed_frames.get() * 400,
+        |event| {
+            if event == refresh::ProfileEvent::FrameDone {
+                completed_frames.set(completed_frames.get() + 1);
+            }
+        },
+    );
     match result {
         Err(RefreshError::Deadline {
             completed,
             reason: DeadlineReason::Timeout,
             cleanup,
         }) => {
-            assert!(completed > 0 && completed < 58);
+            assert_eq!(completed, 38);
             assert_eq!(c.scan.rows, completed * 720);
             assert!(cleanup.verified());
         }
@@ -514,8 +545,16 @@ fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
     for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
         assert_eq!(*actual, Some((expected_guard, index % 2 == 1)));
     }
-    assert_eq!(c.scan.rows, 32);
-    assert_eq!(c.scan.repeats, 16);
+    #[cfg(not(feature = "uniform-frame"))]
+    {
+        assert_eq!(c.scan.rows, 32);
+        assert_eq!(c.scan.repeats, 16);
+    }
+    #[cfg(feature = "uniform-frame")]
+    {
+        assert_eq!(c.scan.rows, 32 + 4 * 720);
+        assert_eq!(c.scan.repeats, 16 + 4 * 719);
+    }
     assert_eq!(c.scan.starts, 1);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Idle);
@@ -543,6 +582,28 @@ fn logic_demo_failure_retains_cleanup_and_never_rearms() {
     assert_eq!(c.state(), State::Faulted);
     assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
     assert_eq!(c.scan.rows, 3);
+}
+
+#[cfg(feature = "uniform-frame")]
+#[test]
+fn uniform_batch_failure_does_not_authorize_bias() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.scan.fail_row = Some(32 + 17);
+    match c.logic_check(&mut (), &mut delay, || time.get()) {
+        Err(diagnostic::Error::Row {
+            index: 32, cleanup, ..
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected first uniform batch failure"),
+    }
+    assert_eq!(c.scan.rows, 49);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.bias_check(&mut delay, || time.get()).is_err());
 }
 
 #[test]

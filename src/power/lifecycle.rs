@@ -39,6 +39,12 @@ pub(crate) trait FrameScan: ScanControl {
     fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error>;
     fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error>;
     fn repeat_row(&mut self) -> Result<(), Self::Error>;
+    #[cfg(feature = "uniform-frame")]
+    fn uniform_rows(
+        &mut self,
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error>;
 }
 
 #[derive(Debug)]
@@ -261,7 +267,11 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             });
         }
         observe(refresh::ProfileEvent::RailBeforeDone);
-        let result = frame_scan::run(source, &mut now_ms, |event| match event {
+        #[cfg(not(feature = "uniform-frame"))]
+        use frame_scan::run as run_frame;
+        #[cfg(feature = "uniform-frame")]
+        use frame_scan::run_batched as run_frame;
+        let result = run_frame(source, &mut now_ms, |event| match event {
             Event::Timing(crate::timing::Step::Spv(high)) => {
                 observe(refresh::ProfileEvent::SpvStart);
                 let result = bias::set_scan_spv(&mut self.bus, high).map_err(FrameIoError::Power);
@@ -271,6 +281,11 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             Event::Timing(step) => self.scan.direct_step(step).map_err(FrameIoError::Transport),
             Event::Row(row) => self.scan.send_row(row).map_err(FrameIoError::Transport),
             Event::RepeatRow => self.scan.repeat_row().map_err(FrameIoError::Transport),
+            #[cfg(feature = "uniform-frame")]
+            Event::UniformRows { row, start_ms } => self
+                .scan
+                .uniform_rows(row, start_ms)
+                .map_err(FrameIoError::Transport),
             Event::RowsStart => {
                 observe(refresh::ProfileEvent::RowsStart);
                 Ok(())

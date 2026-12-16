@@ -91,3 +91,32 @@ and minimum physical guards must be verified, not inferred.
   optical regression only after appropriate physical checks. No automatic
   flash or panel power. Merge in dependency order. A successful old device
   run is not proof of edge timing after a refactor.
+
+## Uniform-frame batch experiment
+
+Opt-in uniform-frame (lean-transport, size-optimized release) dispatches
+one immutable 720-row group after the existing vertical start. Stage and
+validate the HAL finite descriptor once, keep the same buffer until the
+group finishes, and preflight once instead of every row. Each row still
+resets, clears/checks status, waits for FIFO readiness, releases SPH,
+requires fresh EOF and TX idle, explicitly stops and fences before latch.
+The private sender stays faulted throughout the group, becomes Completed
+only after a final verified stop, and retains ownership on uncertain DMA.
+The same outer monotonic frame timestamp bounds each row and the final
+check; frame-level rail checks, guards, settle and waveform are unchanged.
+No continuous-clock mode or clock-rate change yet. The instrumentation
+feature retains row stamps if combined, but compare without it.
+
+ARM LOGIC CHECK first checks the ordinary 32 rows, then four 720-row
+uniform groups (AA/55/00/FF) using the same batch sender with per-row PCNT
+callbacks, no vertical start, bias or OE. Abort on the first mismatch
+including CL=336, SPH-low=320, LE=1 and D0/D1 counts. Full group and
+shutdown must succeed before the command qualifies the digital gate.
+Callback instrumentation may perturb timing and is not a full vertical
+scan or physical timing qualification. ARM TIMING CHECK stays unchanged.
+The printed ordinary row profile excludes these groups.
+
+Compare against lean-transport main, not other pending experiments.
+Require green exact-head CI and independent Codex review before flash,
+physical timing and rail measurements before separately authorized bias
+and normal/inverted refresh. No measured improvement yet.

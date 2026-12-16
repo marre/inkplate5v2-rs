@@ -55,7 +55,7 @@ impl TimingSample {
         d1_high: 0,
     };
 
-    fn data_matches(&self) -> bool {
+    pub(crate) fn data_matches(&self) -> bool {
         let d0 = if self.pattern & 1 != 0 { 320 } else { 0 };
         let d1 = if self.pattern & 2 != 0 { 320 } else { 0 };
         self.d0_high == d0 && self.d1_high == d1
@@ -71,6 +71,13 @@ pub(crate) trait DiagnosticScan: FrameScan {
     type Probe;
 
     fn attach_probe(&mut self, probe: &mut Self::Probe) -> Result<(), Self::Error>;
+    #[cfg(feature = "uniform-frame")]
+    fn measured_uniform(
+        &mut self,
+        probe: &mut Self::Probe,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error>;
     fn measured_row(
         &mut self,
         probe: &mut Self::Probe,
@@ -210,6 +217,27 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
                     actual: *sample,
                     cleanup: self.cleanup(delay, now_ms),
                 });
+            }
+        }
+        #[cfg(feature = "uniform-frame")]
+        if !sweep {
+            // Exercise the identical 720-row sender for each pattern,
+            // without vertical scan start, bias or OE. Each row is counted.
+            for (group, pattern) in [0xaa, 0x55, 0, 0xff].into_iter().enumerate() {
+                if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                    return Err(Error::Logic {
+                        primary,
+                        cleanup: self.cleanup(delay, now_ms),
+                    });
+                }
+                uniform_row(pattern, &mut row);
+                if let Err(primary) = self.scan.measured_uniform(probe, &row, now_ms()) {
+                    return Err(Error::Row {
+                        index: ROWS + group * crate::HEIGHT,
+                        primary,
+                        cleanup: self.cleanup(delay, now_ms),
+                    });
+                }
             }
         }
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
