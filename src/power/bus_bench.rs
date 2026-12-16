@@ -3,7 +3,8 @@
 //! Standby-only read benchmark. No register data writes or PMIC accesses.
 
 use super::{
-    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, PGOOD, Port, Snapshot, cold_start, inspect, read_register,
+    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, PGOOD, Port, Snapshot, cold_start, inspect,
+    read_register,
 };
 use embedded_hal::i2c::{I2c, Operation};
 
