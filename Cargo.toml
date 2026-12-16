@@ -22,6 +22,7 @@ transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
 lean-transport = ["iram-transport"]
 uniform-frame = ["lean-transport"]
+uniform-auto-stop = ["uniform-frame"]
 esp32 = ["dep:esp-hal"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 

@@ -117,6 +117,64 @@ scan or physical timing qualification. ARM TIMING CHECK stays unchanged.
 The printed ordinary row profile excludes these groups.
 
 Compare against lean-transport main, not other pending experiments.
-Require green exact-head CI and independent Codex review before flash,
-physical timing and rail measurements before separately authorized bias
+Follow the [device validation gates](testing.md#device-validation-gates) before flashing.
+Require physical timing and rail measurements before separately authorized bias
 and normal/inverted refresh. No measured improvement yet.
+
+## Automatic-stop uniform sender, 2026-12-16
+
+The opt-in `uniform-auto-stop` feature extends #62. Both builds use
+automatic TX stop. The candidate specializes the immutable batch transfer,
+reset and latch in IRAM. Only batch rows use the cycle-counted guards
+from this project's #58. At fixed CPU frequency, round up to one us of
+cycles at each of TX reset, FIFO ready, post-SPH release and the three
+latch guards. The pinned HAL's Xtensa delay uses wrapping cycle subtraction.
+Clock changes and sleep remain excluded. The shared monotonic timestamp
+helper also moves to IRAM. The ordinary rows retain HAL delays. No change
+to register order, DMA ownership, polling deadlines, edge guard, waveform,
+power checks or defaults. No third-party code or data added.
+
+For a matched logic-only comparison, build the release demo with
+`encoded-demo,uniform-frame` for the control or
+`encoded-demo,uniform-auto-stop` for the candidate. Follow the
+[device gates](testing.md#device-validation-gates) and run
+`ARM LOGIC CHECK` from verified Idle. The PCNT checks cover every row.
+Read the timing report only on success. Divide uniform_samples.total_us
+by 180 (indices 0, 16, …, 704 in each of four patterns). These timestamps
+bracket transfer and latch inside the counter callbacks. Divide
+uniform_batches.total_us by 2880 for whole groups including descriptor
+preparation, deadlines, PCNT callbacks and sampling overhead. Neither
+measurement includes panel drive or establishes full-refresh performance.
+
+Attached Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash,
+espflash 4.7.0, Xtensa rustc 1.100.0-nightly (860c29730), pinned esp-hal
+7d89defe, size-optimized release with build-std=core. Three fresh boots
+per build. Means in us/row, including ordinary 16-row controls.
+
+| Revision | Uniform sample | Whole batch / row | Staged | Repeated |
+| --- | ---: | ---: | ---: | ---: |
+| 7e3a1a7 control | 45.31 | 55.61 | 59.23 | 49.83 |
+| 68ffc9c cycle guards | 39.59 | 47.30 | 73.52 | 64.65 |
+| a7e276d cycle guards and IRAM timer | 39.57 | 47.31 | 58.15 | 48.71 |
+
+Each of these nine runs passed 32 ordinary and 2880 uniform rows at
+336 CL, 320 SPH-low and one LE, with expected D0/D1 counts, digital
+shutdown and Idle. The final candidate cut sampled time by 12.7% and
+instrumented batch time by 14.9%. It missed the 35 us sample target.
+The ordinary-row slowdown seen in the intermediate ELF disappeared
+with timer relocation. Layout sensitivity prevents isolating the cause.
+No bias or refresh was requested. Pulse widths, rail voltages, optics,
+interrupt coexistence and sustained powered performance remain unverified.
+
+ELF SHA-256 values in table order:
+
+- `a19d2da87a73b18ce94848e524c6ffa71ab8ec886ef2043d4b8f0a25e5a0f876`
+- `fb9ecc1c32cb7b703eead14de9464f2f63482814adbeeab74a2f24d9773142d9`
+- `8f24b39914c8a83cbc6e8015858d9cc67cfa182608d1f9e903c74aee3bb8904c`
+
+A subsequent local shared-deadline trial based on a7e276d and #60
+(ELF `324f6b4eaccf40c62699d541dcfc4ee8b594aaac70dd13acf44cbf39b70c341c`)
+failed ordinary row zero at 336/321/1 before any batch. Suppression,
+transport and power cleanup reported success, state Faulted. Testing
+stopped without retry. This variant was discarded. Rebuilding the retained
+source reproduced the a7e276d ELF hash. Keep the candidate opt-in.

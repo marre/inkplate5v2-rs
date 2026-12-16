@@ -51,6 +51,13 @@ pub(crate) const fn source_release_guard_cycles(cpu_hz: u32) -> u32 {
     cpu_hz.div_ceil(16_000_000)
 }
 
+/// Round up the nominal cycles needed for a one-microsecond guard.
+#[cfg(any(test, all(feature = "uniform-auto-stop", target_arch = "xtensa")))]
+#[inline(always)]
+pub(crate) const fn row_guard_cycles(cpu_hz: u32) -> u32 {
+    cpu_hz.div_ceil(1_000_000)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +68,19 @@ mod tests {
         assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 2);
         #[cfg(not(feature = "iram-transport"))]
         assert_eq!(SOURCE_RELEASE_GUARD_PERIODS, 1);
+    }
+
+    #[test]
+    fn row_guard_rounds_up_at_supported_and_fractional_mhz() {
+        for (hz, cycles) in [
+            (80_000_000, 80),
+            (160_000_000, 160),
+            (240_000_000, 240),
+            (80_000_001, 81),
+        ] {
+            assert_eq!(row_guard_cycles(hz), cycles);
+            assert!(u64::from(cycles) * 1_000_000 >= u64::from(hz));
+        }
     }
 
     #[test]

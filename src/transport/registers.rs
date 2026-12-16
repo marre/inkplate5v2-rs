@@ -109,21 +109,35 @@ pub(crate) enum TransferError {
 
 pub(crate) type FailedTransfer = row_attempt::Failure<TransferError, StopFailure>;
 
+#[cfg_attr(feature = "uniform-auto-stop", esp_hal::ram)]
 fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
+}
+
+// Only the opt-in immutable batch uses cycle guards. CPU frequency
+// must remain fixed during scan. All deadlines use the monotonic timer.
+#[inline(always)]
+pub(super) fn row_guard<const BATCH: bool>() {
+    #[cfg(feature = "uniform-auto-stop")]
+    if BATCH {
+        let cycles = crate::scan_profile::row_guard_cycles(esp_hal::clock::cpu_clock().as_hz());
+        esp_hal::xtensa_lx::timer::delay(cycles);
+        return;
+    }
+    esp_hal::delay::Delay::new().delay_micros(1);
 }
 
 /// Reset only after DMA quiescence has been established. The time guard ensures
 /// TX_RESET is held for more than a module-clock period.
 #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
-fn reset_stopped() {
+fn reset_stopped<const BATCH: bool>() {
     let regs = I2S1::regs();
     regs.conf().modify(|_, w| w.tx_fifo_reset().set_bit());
     regs.conf().modify(|_, w| w.tx_fifo_reset().clear_bit());
     regs.lc_conf().modify(|_, w| w.out_rst().set_bit());
     regs.lc_conf().modify(|_, w| w.out_rst().clear_bit());
     regs.conf().modify(|_, w| w.tx_reset().set_bit());
-    esp_hal::delay::Delay::new().delay_micros(1);
+    row_guard::<BATCH>();
     regs.conf().modify(|_, w| w.tx_reset().clear_bit());
     fence(Ordering::SeqCst);
 }
@@ -313,17 +327,20 @@ impl DetachedScan<'_> {
                     }
                     #[cfg(feature = "transport-profile")]
                     let mut stamps = self.begin_context();
-                    self.transfer(
+                    self.transfer::<{ cfg!(feature = "uniform-auto-stop") }>(
                         SOURCE_RELEASE_GUARD_PERIODS,
                         index != 0,
                         Some(descriptor),
                         #[cfg(feature = "transport-profile")]
                         &mut stamps,
                     )?;
+                    self.pins
+                        .latch_row::<{ cfg!(feature = "uniform-auto-stop") }>();
                     #[cfg(feature = "transport-profile")]
-                    self.latch(index != 0, stamps);
-                    #[cfg(not(feature = "transport-profile"))]
-                    self.pins.latch_row();
+                    {
+                        stamps[8] = now_us();
+                        self.row_profile.record(index != 0, stamps);
+                    }
                     if let Some(callback) = observe.as_mut() {
                         callback(index, true)?;
                     }
@@ -354,7 +371,7 @@ impl DetachedScan<'_> {
     }
 
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
-    fn transfer(
+    fn transfer<const BATCH: bool>(
         &mut self,
         guard_periods: u32,
         repeat: bool,
@@ -365,7 +382,7 @@ impl DetachedScan<'_> {
         {
             stamps[1] = now_us();
         }
-        reset_stopped();
+        reset_stopped::<BATCH>();
         #[cfg(feature = "transport-profile")]
         {
             stamps[2] = now_us();
@@ -415,7 +432,7 @@ impl DetachedScan<'_> {
             }
         })
         .map_err(TransferError::Poll)?;
-        esp_hal::delay::Delay::new().delay_micros(1);
+        row_guard::<BATCH>();
         #[cfg(feature = "transport-profile")]
         {
             stamps[4] = now_us();
@@ -429,7 +446,7 @@ impl DetachedScan<'_> {
         }
         // TX_IDLE may initially be high after TX_START. Preserve the
         // HAL-derived guard before testing idle, not before the SPH edge.
-        esp_hal::delay::Delay::new().delay_micros(1);
+        row_guard::<BATCH>();
         // The HAL supplies a finite, non-circular descriptor list. Wait
         // for its fresh total EOF and the distinct transmitter-idle event
         // before clearing TX_START; never infer completion from STOP alone.
@@ -520,7 +537,7 @@ impl RowIo for DetachedScan<'_> {
         repeat: bool,
         _context: &mut Self::Context,
     ) -> Result<(), Self::Error> {
-        self.transfer(
+        self.transfer::<false>(
             guard_periods,
             repeat,
             #[cfg(feature = "uniform-frame")]
@@ -532,7 +549,7 @@ impl RowIo for DetachedScan<'_> {
 
     #[inline(always)]
     fn latch(&mut self, _repeat: bool, _context: Self::Context) {
-        self.pins.latch_row();
+        self.pins.latch_row::<false>();
         #[cfg(feature = "transport-profile")]
         {
             let mut stamps = _context;

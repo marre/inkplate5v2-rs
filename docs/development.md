@@ -26,7 +26,7 @@ Use the export file reported by espup if customized; on Windows use the platform
 
 ## Reproducibility
 
-The checked-in [CI workflow](../.github/workflows/ci.yml) is the authoritative set of mandatory checks. Keep local commands aligned with it. CI currently selects stable Rust and the ESP32 toolchain through the Xtensa action; neither compiler is pinned to an exact release. The esp-hal git revision is pinned in Cargo.toml. Record actual versions (including `rustc +stable -Vv`, `rustc +esp -Vv`, and espflash version when used), resolved dependencies, commit and relevant build flags when reporting results. Do not claim reproducibility beyond what has been pinned or recorded. Investigate dependency/toolchain drift separately from driver changes; do not silently change versions to make a check pass. A future exact toolchain pin should be coordinated with CI and validated on both targets.
+The checked-in [CI workflow](../.github/workflows/ci.yml) is the authoritative set of mandatory checks for merging. Keep local commands aligned with it. CI currently selects stable Rust and the ESP32 toolchain through the Xtensa action; neither compiler is pinned to an exact release. The esp-hal git revision is pinned in Cargo.toml. Record actual versions (including `rustc +stable -Vv`, `rustc +esp -Vv`, and espflash version when used), resolved dependencies, commit and relevant build flags when reporting results. Do not claim reproducibility beyond what has been pinned or recorded. Investigate dependency/toolchain drift separately from driver changes; do not silently change versions to make a check pass. A future exact toolchain pin should be coordinated with CI and validated on both targets.
 
 ## Rust and BSP conventions
 
@@ -50,6 +50,10 @@ Choose by capability and risk, not a fixed vendor model identifier. If an enviro
 | Independent review | Codex review separate from implementation, on final exact commit |
 
 Give agents the relevant contracts, current branch and acceptance criteria. Prefer a single focused change over broad speculative refactors. Agents must distinguish executed tests from proposed tests and facts from inferences. Escalate unresolved hardware safety, licensing or contradictory evidence rather than guessing. AI cannot authorize powering a panel or invent test results. A self-review is useful but does not replace independent Codex review. If the necessary tools or reviewer are unavailable, report the limitation and leave the merge gate intact.
+
+## Local development
+
+Local builds, flashing and supervised hardware tests can proceed without waiting for GitHub CI or independent Codex review, even with an open PR. No override is needed. Run the applicable local checks and follow the [device validation gates](testing.md#device-validation-gates). Report local results separately from CI and review status.
 
 ## Pull request workflow
 
