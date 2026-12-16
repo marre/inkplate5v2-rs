@@ -1002,9 +1002,7 @@ fn uncertain_spv_write_stops_frame_before_rows_and_keeps_both_errors() {
     c.scan.fail_stop = true;
     match c.scan_frame(Source::Uniform(0xaa), &mut delay, || time.get(), |_| {}) {
         Err(OperationError::Frame {
-            primary: frame_scan::Error::Io(FrameIoError::Power(bias::Error::Bus(
-                ErrorKind::Other,
-            ))),
+            primary: frame_scan::Error::Io(FrameIoError::Power(bias::Error::Bus(ErrorKind::Other))),
             cleanup,
         }) => {
             assert_eq!(cleanup.transport, Err(ErrorKind::Other));

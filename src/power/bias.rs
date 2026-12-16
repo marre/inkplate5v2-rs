@@ -6,9 +6,9 @@
 //! before calling this module, supervise the ramp, and quiesce the transport
 //! before invoking recovery on failure. No public activation entry point.
 
-use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
 #[cfg(feature = "lean-spv")]
 use super::{CLOCK_GATE, read_pair};
+use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;

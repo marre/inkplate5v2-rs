@@ -134,10 +134,7 @@ fn rejects_bad_control_or_gate_readback_and_pgood_at_each_boundary() {
                 }
                 let mut bus = SpvBus::new(high, 0xc0);
                 bus.corrupt = Some((index, port, mask));
-                assert_eq!(
-                    set_scan_spv(&mut bus, high),
-                    Err(Error::ControlMismatch)
-                );
+                assert_eq!(set_scan_spv(&mut bus, high), Err(Error::ControlMismatch));
                 assert_eq!(bus.calls, index + 1);
                 assert_eq!(bus.writes, usize::from(index >= 2));
             }
