@@ -135,10 +135,20 @@ fn request_link_stop() {
 /// instruction-cache stalls in the short trailing-clock window. The caller
 /// still requires normal cache access for the rest of the transfer.
 #[esp_hal::ram]
-fn start_and_release(pins: &mut Pins<'_>, guard_periods: u32) -> Result<(), PollError> {
+fn start_and_release(
+    pins: &mut Pins<'_>,
+    guard_periods: u32,
+    #[cfg(feature = "shared-transfer-deadline")] transfer_started: u64,
+) -> Result<(), PollError> {
     let regs = I2S1::regs();
     let guard = source_release_guard_cycles(esp_hal::clock::cpu_clock().as_hz()) * guard_periods;
     let start = now_us();
+    #[cfg(feature = "shared-transfer-deadline")]
+    let start = {
+        // Check the existing budget before driving SPH/CKV and starting TX.
+        crate::dma_poll::deadline(transfer_started, start, ROW_TIMEOUT_US)?;
+        transfer_started
+    };
     pins.begin_row();
     regs.conf().modify(|_, w| w.tx_start().set_bit());
 
@@ -315,6 +325,8 @@ impl DetachedScan<'_> {
         if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
             return Err(TransferError::StaleDmaStatus(raw.bits()));
         }
+        #[cfg(feature = "shared-transfer-deadline")]
+        let transfer_started = now_us();
         self.dma_pending = true;
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
@@ -324,15 +336,19 @@ impl DetachedScan<'_> {
         }
         // The HAL waits for FIFO readiness before starting TX. Preserve
         // that requirement without its unbounded polling loop.
-        wait(ROW_TIMEOUT_US, now_us, || {
+        let fifo = || {
             let raw = regs.int_raw().read();
             if raw.out_dscr_err().bit_is_set() {
                 Err(PollError::Descriptor)
             } else {
                 Ok(raw.tx_rempty().bit_is_set())
             }
-        })
-        .map_err(TransferError::Poll)?;
+        };
+        #[cfg(feature = "shared-transfer-deadline")]
+        let ready = crate::dma_poll::wait_from(transfer_started, ROW_TIMEOUT_US, now_us, fifo);
+        #[cfg(not(feature = "shared-transfer-deadline"))]
+        let ready = wait(ROW_TIMEOUT_US, now_us, fifo);
+        ready.map_err(TransferError::Poll)?;
         esp_hal::delay::Delay::new().delay_micros(1);
         #[cfg(feature = "transport-profile")]
         {
@@ -340,7 +356,13 @@ impl DetachedScan<'_> {
         }
         // EOF is a descriptor event, not an idle-transmitter indication.
         // The short trailing-clock window requires a prompt SPH release.
-        start_and_release(&mut self.pins, guard_periods).map_err(TransferError::Poll)?;
+        start_and_release(
+            &mut self.pins,
+            guard_periods,
+            #[cfg(feature = "shared-transfer-deadline")]
+            transfer_started,
+        )
+        .map_err(TransferError::Poll)?;
         #[cfg(feature = "transport-profile")]
         {
             stamps[5] = now_us();
@@ -351,15 +373,20 @@ impl DetachedScan<'_> {
         // The HAL supplies a finite, non-circular descriptor list. Wait
         // for its fresh total EOF and the distinct transmitter-idle event
         // before clearing TX_START; never infer completion from STOP alone.
-        wait(ROW_TIMEOUT_US, now_us, || {
+        let drained = || {
             let raw = regs.int_raw().read();
             completed(
                 raw.out_total_eof().bit_is_set(),
                 regs.state().read().tx_idle().bit_is_set(),
                 raw.out_dscr_err().bit_is_set(),
             )
-        })
-        .map_err(TransferError::Poll)?;
+        };
+        #[cfg(feature = "shared-transfer-deadline")]
+        let completion =
+            crate::dma_poll::wait_from(transfer_started, ROW_TIMEOUT_US, now_us, drained);
+        #[cfg(not(feature = "shared-transfer-deadline"))]
+        let completion = wait(ROW_TIMEOUT_US, now_us, drained);
+        completion.map_err(TransferError::Poll)?;
         #[cfg(feature = "transport-profile")]
         {
             stamps[6] = now_us();

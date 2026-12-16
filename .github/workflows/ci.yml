@@ -18,6 +18,8 @@ jobs:
       - run: cargo +stable clippy --all-targets -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features transport-profile,lean-transport
+      - run: cargo +stable clippy --lib --tests --features shared-transfer-deadline -- -D warnings
+      - run: cargo +stable test --lib --tests --features shared-transfer-deadline
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -43,3 +45,5 @@ jobs:
         run: cargo build --release --example demo --features encoded-demo,iram-transport --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build lean transport experiment
         run: cargo build --release --example demo --features encoded-demo,lean-transport --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build shared transfer deadline experiment
+        run: cargo build --release --example demo --features encoded-demo,shared-transfer-deadline --target xtensa-esp32-none-elf -Zbuild-std=core
