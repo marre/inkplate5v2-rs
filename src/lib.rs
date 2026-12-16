@@ -80,6 +80,10 @@ mod scan_profile;
 #[allow(dead_code)]
 mod dma_poll;
 
+// Shared row-attempt sequencing and host fault-injection tests.
+#[allow(dead_code)]
+mod row_attempt;
+
 // Fixed complete-frame scanner, shared with host tests.
 #[allow(dead_code)]
 mod frame_scan;
