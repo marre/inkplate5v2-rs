@@ -119,3 +119,31 @@ With the encoded-demo feature, run `BENCH LOCALITY` separately from the other CP
 4. Phase-major traversal with exact adjacent-row equality checks and reuse of the previous encoded row.
 
 All produce the identical phase-major encoded output and compare every result to the build-time chart outside the timed interval. The row-major methods trade sequential output writes for better input locality. The streaming measurement includes drawing one Gray4 row into internal scratch and encoding it into all eight output phases; it does not read or write the full Gray4 framebuffer. Compare streaming time to gray_draw_us + encode_us from BENCH ENCODED. The overall diagnostic firmware still reserves the full reference framebuffer for other tests. Row-major and streaming methods currently use eight phase table pairs (4096 bytes) plus row scratch on the stack; validate stack headroom on target. No new flash assets or additional PSRAM allocation. This is not a generic embedded-graphics tile renderer or compressed format. Host tests check normal/inverted equivalence and reject a wrong-sized output. The outer watchdog and all panel authorization requirements remain unchanged.
+
+## Live transport profiling (opt-in)
+
+Build with `--features transport-profile` (includes encoded-demo). This adds
+CPU timestamps to the actual row sender, not to the CPU-only DMA benchmark.
+Run the strict logic check first. Exact pad counts, all existing deadlines,
+DMA ownership rules, guards, frame plan and power sequencing remain mandatory.
+No extra clock edges, no timestamp between EOF observation and SPH release,
+no serial output while powered. The profiling build changes timing and code
+layout: do not infer physical equivalence from host tests or assume an
+instrumented duration is the uninstrumented duration. Stop on any mismatch.
+
+After successful checked shutdown the demo prints a TransportBreakdown with
+staged/repeated counts and eight cumulative phase durations in microseconds:
+pre-stop/check, reset, descriptor/link setup, FIFO readiness plus pre-TX guard,
+TX start through SPH release, drain plus post-release guard, stop/fence, latch.
+The staging copy and encoder are outside these buckets. Divide by the relevant
+row count, not total rows. The strict check expects 16 staged and 16 repeated;
+ordinary refresh expects 6529 staged and 35231 repeated; encoded refresh
+expects 5810 staged and 35950 repeated. Compare the sustained rows with the
+logic-only result, which has I2C checks and PCNT operations between rows.
+Clock regression invalidates the profile; only completed rows are counted.
+The non-profiling build has no added row timestamp calls or storage.
+
+Do not flash before CI and independent review of the exact revision. Run
+separate logic/bias gates and explicitly authorize each powered comparison
+only after confirming physical timing and rails. Existing A/B/C results
+serve as uninstrumented baselines; no need to rerun CPU benchmarks.

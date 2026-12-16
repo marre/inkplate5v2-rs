@@ -274,9 +274,21 @@ impl DetachedScan<'_> {
             });
         }
         self.state = TransferState::Faulted;
-        match self.transfer(guard_periods, repeat) {
+        #[cfg(feature = "transport-profile")]
+        let mut stamps = [now_us(); 9];
+        match self.transfer(
+            guard_periods,
+            repeat,
+            #[cfg(feature = "transport-profile")]
+            &mut stamps,
+        ) {
             Ok(()) => {
                 self.pins.latch_row();
+                #[cfg(feature = "transport-profile")]
+                {
+                    stamps[8] = now_us();
+                    self.row_profile.record(repeat, stamps);
+                }
                 self.state = TransferState::Completed;
                 Ok(())
             }
@@ -287,7 +299,12 @@ impl DetachedScan<'_> {
         }
     }
 
-    fn transfer(&mut self, guard_periods: u32, repeat: bool) -> Result<(), TransferError> {
+    fn transfer(
+        &mut self,
+        guard_periods: u32,
+        repeat: bool,
+        #[cfg(feature = "transport-profile")] stamps: &mut [u64; 9],
+    ) -> Result<(), TransferError> {
         if repeat {
             // Completed is reachable only after the previous row's finite
             // EOF, drain, explicit stop/clear and latch. No other owner can
@@ -298,7 +315,15 @@ impl DetachedScan<'_> {
         } else {
             self.stop().map_err(TransferError::Stop)?;
         }
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[1] = now_us();
+        }
         reset_stopped();
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[2] = now_us();
+        }
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
         if !repeat {
@@ -333,6 +358,10 @@ impl DetachedScan<'_> {
         self.dma_pending = true;
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[3] = now_us();
+        }
         // The HAL waits for FIFO readiness before starting TX. Preserve
         // that requirement without its unbounded polling loop.
         wait(ROW_TIMEOUT_US, now_us, || {
@@ -345,9 +374,17 @@ impl DetachedScan<'_> {
         })
         .map_err(TransferError::Poll)?;
         esp_hal::delay::Delay::new().delay_micros(1);
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[4] = now_us();
+        }
         // EOF is a descriptor event, not an idle-transmitter indication.
         // The short trailing-clock window requires a prompt SPH release.
         start_and_release(&mut self.pins, guard_periods).map_err(TransferError::Poll)?;
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[5] = now_us();
+        }
         // TX_IDLE may initially be high after TX_START. Preserve the
         // HAL-derived guard before testing idle, not before the SPH edge.
         esp_hal::delay::Delay::new().delay_micros(1);
@@ -363,6 +400,10 @@ impl DetachedScan<'_> {
             )
         })
         .map_err(TransferError::Poll)?;
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[6] = now_us();
+        }
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(ROW_TIMEOUT_US, now_us, || {
@@ -376,6 +417,10 @@ impl DetachedScan<'_> {
         .map_err(TransferError::Poll)?;
         fence(Ordering::SeqCst);
         self.dma_pending = false;
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[7] = now_us();
+        }
         Ok(())
     }
 }

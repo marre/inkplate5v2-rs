@@ -254,6 +254,15 @@ impl<'d> Display<'_, 'd> {
             .map_err(|error| BiasCheckFailure(Some(error)))
     }
 
+    /// Demo-only row timings, available only after a successful shutdown.
+    #[cfg(feature = "transport-profile")]
+    pub fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_ref() else {
+            return None;
+        };
+        controller.transport_breakdown()
+    }
+
     /// Attempt containment; success never clears the fault or rearms.
     /// Returns None when no I2C controller could be constructed.
     pub fn recover(&mut self) -> Option<RecoveryOutcome> {

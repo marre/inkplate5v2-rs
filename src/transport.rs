@@ -101,6 +101,8 @@ pub(crate) struct DetachedScan<'d> {
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
     routed: bool,
+    #[cfg(feature = "transport-profile")]
+    row_profile: crate::TransportBreakdown,
 }
 
 impl<'d> PendingScan<'d> {
@@ -137,6 +139,8 @@ impl<'d> PendingScan<'d> {
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
             routed: false,
+            #[cfg(feature = "transport-profile")]
+            row_profile: crate::TransportBreakdown::default(),
         })
     }
 }
@@ -216,6 +220,11 @@ impl<'d> ScanSlot<'d> {
             pending: Some(pending),
             active: None,
         }
+    }
+
+    #[cfg(feature = "transport-profile")]
+    pub(crate) fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
+        self.active.as_ref().map(|scan| scan.row_profile)
     }
 
     fn active(&mut self) -> Result<&mut DetachedScan<'d>, ScanError> {
