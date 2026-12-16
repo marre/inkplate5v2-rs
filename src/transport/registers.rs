@@ -111,6 +111,7 @@ fn now_us() -> u64 {
 
 /// Reset only after DMA quiescence has been established. The time guard ensures
 /// TX_RESET is held for more than a module-clock period.
+#[cfg_attr(feature = "iram-transport", esp_hal::ram)]
 fn reset_stopped() {
     let regs = I2S1::regs();
     regs.conf().modify(|_, w| w.tx_fifo_reset().set_bit());
@@ -123,6 +124,7 @@ fn reset_stopped() {
     fence(Ordering::SeqCst);
 }
 
+#[cfg_attr(feature = "iram-transport", esp_hal::ram)]
 fn request_link_stop() {
     I2S1::regs().out_link().modify(|_, w| {
         w.outlink_stop().set_bit();
@@ -205,6 +207,7 @@ impl DetachedScan<'_> {
     /// No PARK indication is assumed. The HAL resets DMA at construction;
     /// after a start, only a successful finite transfer proves quiescence.
     /// A stop request or TX_IDLE alone cannot release DMA ownership.
+    #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     pub(super) fn stop(&mut self) -> Result<(), StopFailure> {
         let regs = I2S1::regs();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
@@ -215,6 +218,7 @@ impl DetachedScan<'_> {
     /// Check the same bounded stop predicate without issuing commands.
     /// This does not establish DMA completion: dma_pending must already
     /// be false, based on the owner's successful finite-transfer evidence.
+    #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     fn verify_stopped(&self) -> Result<(), StopFailure> {
         let regs = I2S1::regs();
         wait(ROW_TIMEOUT_US, now_us, || {
@@ -256,6 +260,7 @@ impl DetachedScan<'_> {
         self.send_row_with_guard(1, true)
     }
 
+    #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     fn send_row_with_guard(
         &mut self,
         guard_periods: u32,
@@ -299,6 +304,7 @@ impl DetachedScan<'_> {
         }
     }
 
+    #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     fn transfer(
         &mut self,
         guard_periods: u32,

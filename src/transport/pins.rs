@@ -81,6 +81,7 @@ impl Pins<'_> {
         self.sph.set_high();
     }
 
+    #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     pub(super) fn latch_row(&mut self) {
         self.ckv.set_low();
         let delay = Delay::new();
