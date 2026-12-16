@@ -101,3 +101,22 @@ Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp
 | Image rows | 1262946.5 |
 
 The rail and SPV savings account for 219440.5 us of the 220641 us scan reduction. Row processing is essentially unchanged. Use this baseline for the next narrow transport experiment; do not treat the separate historical sender timings as identical measurement boundaries.
+
+## Rejected encoder experiment (#47)
+
+[Hardware report](https://github.com/marre/inkplate5v2-rs/pull/47#issuecomment-7718161667), inferred head 84e1ffdcf829c4a2e37dbe96aaa53c88929edf31. Strict logic check 691554 us, bias check 773397 us and two successful refreshes 4801734/4801730 us; verified digital shutdown, Idle. Exact ELF identity, optical result for this revision and physical measurements unverified. Mean full refresh 4801732 us (+412608 us, 9.40% regression from #46), image row loop 1593706 us (+411329 us, 34.79%), uniform row loop 1882524.5 us (+368.5 us). CI green but PR rejected and closed without merge; no review needed for rejected candidate. Whole-build profile does not isolate encoder execution from other image-row processing. Benchmark candidates in one CPU-only build before changing production again. #46 remains the baseline (4389124 us outer; 1182377 us image rows). No powered test requested for CPU benchmark.
+
+## CPU-only row benchmark (#48)
+
+Operator reported `CPU-only row benchmark (us): Some([[524008, 515968, 718218, 428623, 354547, 321579], [524007, 515967, 718216, 428623, 354547, 321578], [524006, 515968, 718219, 428623, 354547, 321578]]); state=Idle` on inferred head 40b7996a6938651c33d7bd21e2d820a083e5de7a. No powered operation was reported. Candidate equivalence passed before timing. Exact running ELF hash and toolchain details remain unverified.
+
+| Variant | Mean (us) |
+| --- | ---: |
+| Production encoder | 524007.0 |
+| Split scalar | 515967.7 |
+| Grouped unroll (#47) | 718217.7 |
+| Direct unroll | 428623.0 |
+| Bitwise pack | 354547.0 |
+| Reversal LUT pack | 321578.3 |
+
+Direct unrolling saves 95384 us (18.20%) in the setup-inclusive encoder workload; grouped unrolling instead costs 194210.7 us (37.06%). Reversal LUT saves 32968.7 us (9.30%) in the separate packing workload. The exact instruction-level reason for grouped regression is not established. Prefer direct unrolling, then separate LUT packing evaluation in production. CPU-only results do not establish live refresh savings or optical/physical equivalence. No automatic selection or production change in this benchmark.

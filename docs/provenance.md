@@ -111,3 +111,7 @@ Original Apache-2.0 change from the NXP [PCAL6416A data sheet](https://www.nxp.c
 ## Repeated-row stop-command experiment
 
 Original Apache-2.0 change derived from this BSP's exclusive I2S1 ownership, Completed/dma_pending state contract and existing verified stop path; pinned HAL TX-buffer behavior audited in [scoped.rs](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs). Only the duplicate stop command writes before an immutable repeat are removed; the same bounded stopped predicate and fence remain, and the previous row must have completed its explicit stop. No descriptor layout changes or reduced guards/checks. No restricted source imported. Hardware timing and optical regression required.
+
+## CPU-only encoder and packing comparison
+
+Original Apache-2.0 benchmark of the current logical encoder and packer, with positioned tables derived from the existing private pair table, two four-output loop spellings (including our rejected #47 code), and a compile-time two-bit reversal table derived from the mathematical field order. The EPDPi historical benchmarks supply performance context only; no restricted source imported. Candidates remain isolated from the production scanner. No changes to board power, transport, waveform or public production API. Existing demo-only feature exposes the CPU test entry point; host tests check exhaustive four-pixel equivalence and packed bytes. No live timing claim.
