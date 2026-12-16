@@ -13,21 +13,32 @@ use inkplate5v2::GRAYSCALE_WAVEFORM;
 pub(crate) const PHASES: usize = GRAYSCALE_WAVEFORM.len();
 pub(crate) const DRIVE_ROW_BYTES: usize = WIDTH / 4;
 
-/// Precomputed mapping from two Gray4 pixels to two 2-bit drive codes.
+// Fixed native geometry: eight source bytes become four drive bytes.
+const _: () = assert!(ROW_BYTES == DRIVE_ROW_BYTES * 2 && DRIVE_ROW_BYTES.is_multiple_of(4));
+
+fn pair_codes(phase: usize) -> Option<[u8; 256]> {
+    let codes = GRAYSCALE_WAVEFORM.get(phase)?;
+    Some(core::array::from_fn(|byte| {
+        let left = codes[byte >> 5];
+        let right = codes[(byte >> 1) & 7];
+        (left << 2) | right
+    }))
+}
+
+/// Precomputed positioned drive codes for two Gray4 pixels.
 /// The physical shade is the upper three bits of each logical Gray4 level.
 pub(crate) struct GrayPhase {
-    pairs: [u8; 256],
+    high: [u8; 256],
+    low: [u8; 256],
 }
 
 impl GrayPhase {
     pub(crate) fn new(phase: usize) -> Option<Self> {
-        let codes = GRAYSCALE_WAVEFORM.get(phase)?;
-        let pairs = core::array::from_fn(|byte| {
-            let left = codes[byte >> 5];
-            let right = codes[(byte >> 1) & 7];
-            (left << 2) | right
-        });
-        Some(Self { pairs })
+        let low = pair_codes(phase)?;
+        Some(Self {
+            high: low.map(|pair| pair << 4),
+            low,
+        })
     }
 
     /// Convert one native image row into logical, left-to-right drive bytes.
@@ -36,8 +47,18 @@ impl GrayPhase {
     /// This is deliberately not the I2S DMA buffer layout. Physical scan
     /// direction, FIFO ordering and 16 padding bytes are transport concerns.
     pub(crate) fn encode(&self, source: &[u8; ROW_BYTES], destination: &mut [u8; DRIVE_ROW_BYTES]) {
-        for (pair, output) in source.as_chunks::<2>().0.iter().zip(destination.iter_mut()) {
-            *output = (self.pairs[usize::from(pair[0])] << 4) | self.pairs[usize::from(pair[1])];
+        // Use the direct stores measured in #48, not the slower array-wide
+        // index conversion and output construction from #47.
+        for (input, output) in source
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(destination.as_chunks_mut::<4>().0)
+        {
+            output[0] = self.high[usize::from(input[0])] | self.low[usize::from(input[1])];
+            output[1] = self.high[usize::from(input[2])] | self.low[usize::from(input[3])];
+            output[2] = self.high[usize::from(input[4])] | self.low[usize::from(input[5])];
+            output[3] = self.high[usize::from(input[6])] | self.low[usize::from(input[7])];
         }
     }
 }
