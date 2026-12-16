@@ -7,6 +7,8 @@
 //! The portable image types are available on the host. The target-only board API provides checked
 //! initialization and blocking full refresh.
 
+#[cfg(feature = "encoded-demo")]
+pub mod encoded;
 pub mod framebuffer;
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
@@ -16,10 +18,13 @@ pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use transport::probe::PadCounters;
+pub use transport::probe::{LogicTransportProfile, PadCounters, RowTiming};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use waveform::bench::run as benchmark_rows;
+#[cfg(all(feature = "demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use waveform::lut_bench::{LutReport, run as benchmark_luts, run_dma as benchmark_dma};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod resources;

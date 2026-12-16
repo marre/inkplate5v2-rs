@@ -31,6 +31,17 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
     }
 }
 
+fn required_psram() -> usize {
+    #[cfg(feature = "encoded-demo")]
+    {
+        FRAME_BYTES + inkplate5v2::encoded::ENCODED_BYTES
+    }
+    #[cfg(not(feature = "encoded-demo"))]
+    {
+        FRAME_BYTES
+    }
+}
+
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
@@ -65,6 +76,8 @@ fn main() -> ! {
         d6: p.GPIO26,
         d7: p.GPIO27,
     };
+    // Dedicated diagnostic storage: never handed to a peripheral.
+    let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -85,10 +98,12 @@ fn main() -> ! {
         p.PCNT0_UNIT3,
         p.PCNT0_UNIT4,
     );
+    #[cfg(feature = "encoded-demo")]
+    let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
     let psram = Psram::new(p.PSRAM, Default::default());
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
-    if ptr.is_null() || capacity < FRAME_BYTES {
+    if ptr.is_null() || capacity < required_psram() {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
             watchdog.feed();
@@ -100,6 +115,11 @@ fn main() -> ! {
     // accesses it; the production BSP stages rows into internal SRAM.
     let bytes = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
     let mut fb = Framebuffer::new(bytes).unwrap();
+    #[cfg(feature = "encoded-demo")]
+    // SAFETY: disjoint checked region of exclusively owned PSRAM.
+    let encoded_storage = unsafe {
+        core::slice::from_raw_parts_mut(ptr.add(FRAME_BYTES), inkplate5v2::encoded::ENCODED_BYTES)
+    };
 
     // Discard input queued before preflight. Commands are complete lines,
     // with an exact match; malformed or overlong lines cannot arm a scan.
@@ -109,7 +129,12 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
+    );
+    #[cfg(feature = "encoded-demo")]
+    let _ = writeln!(
+        serial,
+        "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -145,6 +170,163 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"BENCH LOCALITY" if board.state() == BoardState::Idle => {
+                            use inkplate5v2::encoded::{Traversal, encode_rows, encode_traversal};
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            pattern::draw(&mut fb, false);
+                            let mut times = [[0u64; 4]; 3];
+                            let mut equal = true;
+                            let modes = [
+                                Traversal::PhaseMajor,
+                                Traversal::RowMajor,
+                                Traversal::CachedRow,
+                                Traversal::RepeatedRow,
+                            ];
+                            let repeated = fb
+                                .as_bytes_mut()
+                                .as_chunks::<{ inkplate5v2::ROW_BYTES }>()
+                                .0
+                                .windows(2)
+                                .filter(|pair| pair[0] == pair[1])
+                                .count();
+                            for (trial, result) in times.iter_mut().enumerate() {
+                                for offset in 0..4 {
+                                    let index = (trial + offset) % 4;
+                                    let start = Instant::now();
+                                    let ok = encode_traversal(
+                                        fb.as_frame(),
+                                        encoded_storage,
+                                        modes[index],
+                                    );
+                                    result[index] = start.elapsed().as_micros();
+                                    equal &= ok && encoded_storage == flash.as_slice();
+                                }
+                            }
+                            let start = Instant::now();
+                            let ok = encode_rows(encoded_storage, |y, row| {
+                                for (i, byte) in row.iter_mut().enumerate() {
+                                    *byte = pattern::shade(i * 2, y) << 4
+                                        | pattern::shade(i * 2 + 1, y);
+                                }
+                            });
+                            let streaming_us = start.elapsed().as_micros();
+                            let stream_equal = ok && encoded_storage == flash.as_slice();
+                            let _ = writeln!(
+                                serial,
+                                "Locality chart (us): equal={equal} repeated_rows={repeated} trials={times:?}"
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "Streaming row chart (us): equal={stream_equal} time={streaming_us}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"BENCH ENCODED" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            let start = Instant::now();
+                            pattern::draw(&mut fb, false);
+                            let draw_us = start.elapsed().as_micros();
+                            let start = Instant::now();
+                            assert!(inkplate5v2::encoded::encode(fb.as_frame(), encoded_storage));
+                            let encode_us = start.elapsed().as_micros();
+                            let equal = encoded_storage == flash.as_slice();
+                            let mut row = [0; DMA_ROW_BYTES];
+                            let mut times = [[0u64; 2]; 3];
+                            for (trial, result) in times.iter_mut().enumerate() {
+                                for offset in 0..2 {
+                                    let index = (trial + offset) % 2;
+                                    let source: &[u8] =
+                                        if index == 0 { flash } else { &*encoded_storage };
+                                    let start = Instant::now();
+                                    for input in source.chunks_exact(DMA_ROW_BYTES) {
+                                        row.copy_from_slice(core::hint::black_box(input));
+                                        core::hint::black_box(&row);
+                                    }
+                                    result[index] = start.elapsed().as_micros();
+                                }
+                            }
+                            let start = Instant::now();
+                            {
+                                use embedded_graphics_core::{
+                                    draw_target::DrawTarget, pixelcolor::Gray4,
+                                };
+                                let mut direct =
+                                    inkplate5v2::encoded::EncodedFramebuffer::new(encoded_storage)
+                                        .unwrap();
+                                direct.clear(Gray4::new(15)).unwrap();
+                                for y in 0..inkplate5v2::HEIGHT {
+                                    for x in 0..inkplate5v2::WIDTH {
+                                        direct.set_pixel(x, y, Gray4::new(pattern::shade(x, y)));
+                                    }
+                                }
+                            }
+                            let direct_us = start.elapsed().as_micros();
+                            let direct_equal = encoded_storage == flash.as_slice();
+                            let _ = writeln!(
+                                serial,
+                                "Direct encoded drawing: equal={direct_equal} draw_us={direct_us}"
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "Encoded CPU-only: equal={equal} gray_draw_us={draw_us} encode_us={encode_us} flash/psram copy us={times:?}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH DMA" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            for (i, pair) in fb
+                                .as_bytes_mut()
+                                .as_chunks_mut::<2>()
+                                .0
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                pair.copy_from_slice(&(i as u16).to_be_bytes());
+                            }
+                            let result = inkplate5v2::benchmark_dma(fb.as_frame(), &mut bench_dma);
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only DMA buffer benchmark (us): {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH LUTS" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            for (i, pair) in fb
+                                .as_bytes_mut()
+                                .as_chunks_mut::<2>()
+                                .0
+                                .iter_mut()
+                                .enumerate()
+                            {
+                                pair.copy_from_slice(&(i as u16).to_be_bytes());
+                            }
+                            let result = inkplate5v2::benchmark_luts(fb.as_frame());
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only LUT benchmark: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
                         }
                         b"BENCH ROWS" if board.state() == BoardState::Idle => {
                             // CPU-only workload. No hardware method is called,
@@ -226,6 +408,11 @@ fn main() -> ! {
                             if logic_passed {
                                 let _ = writeln!(
                                     serial,
+                                    "Logic-only DMA row timing (us): {:?}",
+                                    counters.transport_profile()
+                                );
+                                let _ = writeln!(
+                                    serial,
                                     "32 rows; counts match; bias never requested; digital shutdown verified"
                                 );
                                 let _ = writeln!(
@@ -260,6 +447,40 @@ fn main() -> ! {
                                 let _ = writeln!(
                                     serial,
                                     "Verify physical rails before separately authorizing refresh"
+                                );
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "encoded-demo")]
+                        b"ARM ENCODED FLASH" | b"ARM ENCODED PSRAM"
+                            if logic_passed && bias_passed && board.state() == BoardState::Idle =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            pattern::draw(&mut fb, false);
+                            let source: &[u8] = if &line[..len] == b"ARM ENCODED FLASH" {
+                                flash
+                            } else {
+                                encoded_storage.copy_from_slice(flash);
+                                &*encoded_storage
+                            };
+                            // Validate every byte before any panel power request.
+                            if let Some(frame) = inkplate5v2::encoded::EncodedFrame::checked_against(
+                                source,
+                                fb.as_frame(),
+                            ) {
+                                let result = board.display().refresh_encoded_profiled(frame);
+                                let _ = writeln!(
+                                    serial,
+                                    "Encoded refresh: {result:?}; state={:?}",
+                                    board.state()
+                                );
+                            } else {
+                                let _ = writeln!(
+                                    serial,
+                                    "Rejected: encoded image differs from reference"
                                 );
                             }
                             while serial.read_ready() {

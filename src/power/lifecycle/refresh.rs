@@ -46,6 +46,13 @@ fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    Gray(Frame<'a>),
+    #[cfg(feature = "encoded-demo")]
+    Encoded(crate::encoded::EncodedFrame<'a>),
+}
+
 impl<I: I2c, T: FrameScan> Controller<I, T> {
     /// Clean, draw all grayscale phases, park, then verify shutdown.
     /// The caller owns the source frame, which remains immutable throughout.
@@ -65,6 +72,27 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
     pub(crate) fn refresh_observed<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        observe: impl FnMut(ProfileEvent),
+    ) -> RefreshResult<I::Error, T::Error> {
+        self.refresh_input(Input::Gray(frame), delay, now_ms, observe)
+    }
+
+    #[cfg(feature = "encoded-demo")]
+    pub(crate) fn refresh_encoded_observed<D: DelayNs>(
+        &mut self,
+        frame: crate::encoded::EncodedFrame<'_>,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        observe: impl FnMut(ProfileEvent),
+    ) -> RefreshResult<I::Error, T::Error> {
+        self.refresh_input(Input::Encoded(frame), delay, now_ms, observe)
+    }
+
+    fn refresh_input<D: DelayNs>(
+        &mut self,
+        input: Input<'_>,
         delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
         mut observe: impl FnMut(ProfileEvent),
@@ -86,7 +114,17 @@ impl<I: I2c, T: FrameScan> Controller<I, T> {
             let step = full_step(index).expect("fixed refresh plan");
             let source = match step {
                 FrameStep::Uniform(byte) => Source::Uniform(byte),
-                FrameStep::Image(phase) => Source::Image { frame, phase },
+                FrameStep::Image(phase) => match input {
+                    Input::Gray(frame) => Source::Image { frame, phase },
+                    #[cfg(feature = "encoded-demo")]
+                    Input::Encoded(frame) => {
+                        if phase == crate::waveform::PHASES - 1 {
+                            Source::Uniform(0)
+                        } else {
+                            Source::Encoded { frame, phase }
+                        }
+                    }
+                },
             };
             observe(ProfileEvent::FrameBegin(matches!(
                 step,

@@ -7,6 +7,9 @@ mod inkplate5v2;
 #[cfg(any(test, all(feature = "demo", target_arch = "xtensa")))]
 pub(crate) mod bench;
 
+#[cfg(any(test, all(feature = "demo", target_arch = "xtensa")))]
+pub(crate) mod lut_bench;
+
 use crate::{ROW_BYTES, WIDTH};
 use inkplate5v2::GRAYSCALE_WAVEFORM;
 
@@ -15,6 +18,11 @@ pub(crate) const DRIVE_ROW_BYTES: usize = WIDTH / 4;
 
 // Fixed native geometry: eight source bytes become four drive bytes.
 const _: () = assert!(ROW_BYTES == DRIVE_ROW_BYTES * 2 && DRIVE_ROW_BYTES.is_multiple_of(4));
+
+#[cfg(feature = "encoded-demo")]
+pub(crate) fn pixel_code(phase: usize, shade: usize) -> u8 {
+    GRAYSCALE_WAVEFORM[phase][shade / 2]
+}
 
 fn pair_codes(phase: usize) -> Option<[u8; 256]> {
     let codes = GRAYSCALE_WAVEFORM.get(phase)?;

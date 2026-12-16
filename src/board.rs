@@ -193,6 +193,24 @@ impl<'d> Display<'_, 'd> {
         Ok(profile.finish())
     }
 
+    /// Diagnostic encoded refresh; same power lifecycle and fixed waveform.
+    #[cfg(feature = "encoded-demo")]
+    pub fn refresh_encoded_profiled(
+        &mut self,
+        frame: crate::encoded::EncodedFrame<'_>,
+    ) -> Result<crate::RefreshProfile, RefreshFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(RefreshFailure(RefreshCause::NotInitialized));
+        };
+        let mut profile = crate::power::lifecycle::refresh::ProfileCollector::new();
+        controller
+            .refresh_encoded_observed(frame, &mut Delay::new(), now_ms, |event| {
+                profile.record(event, Instant::now().duration_since_epoch().as_micros());
+            })
+            .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
+        Ok(profile.finish())
+    }
+
     /// Demo-only fixed logic test. Does not request bias or enable OE.
     /// Success is digital evidence, not physical pad-timing verification.
     #[cfg(feature = "demo")]
