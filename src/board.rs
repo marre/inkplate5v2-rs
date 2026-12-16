@@ -226,6 +226,20 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }
 
+    /// Logic-only free-running uniform transport characterization.
+    #[cfg(feature = "uniform-fast-probe")]
+    pub fn uniform_fast_check(
+        &mut self,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<[crate::power::lifecycle::diagnostic::FastUniformReport; 4], LogicCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(LogicCheckFailure(None));
+        };
+        let result = controller.uniform_fast_check(counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| LogicCheckFailure(Some(error)))
+    }
+
     /// Demo-only bounded timing characterization; cannot arm a refresh.
     /// Success means verified digital shutdown, not timing acceptance.
     #[cfg(feature = "demo")]

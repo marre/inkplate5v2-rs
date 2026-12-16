@@ -58,6 +58,8 @@ fn main() -> ! {
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
     #[cfg(feature = "uniform-frame")]
     let _ = writeln!(serial, "EXPERIMENTAL uniform-frame: finite auto-stop rows");
+    #[cfg(feature = "uniform-fast-probe")]
+    let _ = writeln!(serial, "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK");
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -351,6 +353,27 @@ fn main() -> ! {
                                 "CPU-only row benchmark (us): {result:?}; state={:?}",
                                 board.state()
                             );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "uniform-fast-probe")]
+                        b"ARM UNIFORM FAST CHECK" if board.state() == BoardState::Idle => {
+                            watchdog.feed();
+                            logic_passed = false;
+                            bias_passed = false;
+                            let result = board.display().uniform_fast_check(&mut counters);
+                            let _ = writeln!(
+                                serial,
+                                "Fast uniform characterization: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            if result.is_ok() {
+                                let _ = writeln!(
+                                    serial,
+                                    "Digital shutdown verified; no refresh authorized"
+                                );
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

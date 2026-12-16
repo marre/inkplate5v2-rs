@@ -121,6 +121,25 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
         self.uniform_rows(row, start_ms)
     }
 
+    #[cfg(feature = "uniform-fast-probe")]
+    fn measured_fast_uniform(
+        &mut self,
+        _: &mut (),
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<diagnostic::FastUniformReport, Self::Error> {
+        self.uniform_rows(row, start_ms)?;
+        Ok(diagnostic::FastUniformReport {
+            pattern: row[0],
+            rows: crate::HEIGHT,
+            cl_min: 350,
+            cl_max: 370,
+            sph_low_min: 319,
+            sph_low_max: 321,
+            elapsed_us: 0,
+        })
+    }
+
     fn measured_row(
         &mut self,
         _: &mut (),
@@ -604,6 +623,87 @@ fn uniform_batch_failure_does_not_authorize_bias() {
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Faulted);
     assert!(c.bias_check(&mut delay, || time.get()).is_err());
+}
+
+#[cfg(feature = "uniform-fast-probe")]
+#[test]
+fn fast_uniform_characterization_never_arms_bias() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.bus.forbid_oe = true;
+    let reports = c
+        .uniform_fast_check(&mut (), &mut delay, || time.get())
+        .unwrap();
+    for (report, pattern) in reports.iter().zip([0xaa, 0x55, 0, 0xff]) {
+        assert_eq!(report.pattern, pattern);
+        assert_eq!(report.rows, 720);
+    }
+    assert_eq!(c.scan.rows, 4 * 720);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.bias_check(&mut delay, || time.get()).is_err());
+    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
+}
+
+#[cfg(feature = "uniform-fast-probe")]
+#[test]
+fn fast_uniform_failure_aborts_and_contains() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    c.bus.forbid_oe = true;
+    c.scan.fail_row = Some(17);
+    match c.uniform_fast_check(&mut (), &mut delay, || time.get()) {
+        Err(diagnostic::Error::Row {
+            index: 0, cleanup, ..
+        }) => assert!(cleanup.verified()),
+        _ => panic!("expected fast uniform diagnostic failure"),
+    }
+    assert_eq!(c.scan.rows, 17);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+}
+
+#[cfg(feature = "uniform-fast-probe")]
+#[test]
+fn fast_uniform_report_retains_range_but_rejects_bad_data() {
+    let mut report = diagnostic::FastUniformReport {
+        pattern: 0xaa,
+        ..Default::default()
+    };
+    let mut sample = diagnostic::TimingSample {
+        pattern: 0xaa,
+        guard_periods: 0,
+        counts: diagnostic::PadCounts {
+            cl: 350,
+            sph_low: 319,
+            le: 1,
+        },
+        d0_high: 0,
+        d1_high: 320,
+    };
+    assert!(report.record(sample));
+    sample.counts.cl = 370;
+    sample.counts.sph_low = 321;
+    assert!(report.record(sample));
+    assert_eq!((report.cl_min, report.cl_max), (350, 370));
+    assert_eq!((report.sph_low_min, report.sph_low_max), (319, 321));
+    sample.d1_high = 319;
+    assert!(!report.record(sample));
+    sample.d1_high = 320;
+    sample.counts.cl = 335;
+    assert!(!report.record(sample));
+    sample.counts.cl = 350;
+    sample.counts.le = 2;
+    assert!(!report.record(sample));
+    assert_eq!(report.rows, 2);
 }
 
 #[test]

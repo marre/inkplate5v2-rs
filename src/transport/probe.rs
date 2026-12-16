@@ -214,6 +214,42 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
         result.map_err(ScanError::Transfer)
     }
 
+    #[cfg(feature = "uniform-fast-probe")]
+    fn measured_fast_uniform(
+        &mut self,
+        probe: &mut Self::Probe,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<crate::power::lifecycle::diagnostic::FastUniformReport, Self::Error> {
+        use super::registers::TransferError;
+        use crate::power::lifecycle::diagnostic::FastUniformReport;
+
+        let mut report = FastUniformReport {
+            pattern: row[0],
+            ..Default::default()
+        };
+        let scan = self.active()?;
+        scan.stage(row).map_err(ScanError::Stage)?;
+        let start = Instant::now();
+        let result = scan.send_fast_uniform_rows(start_ms, |index, after| {
+            if after {
+                let sample = probe.end_row(row[0], 0);
+                if !report.record(sample) {
+                    return Err(TransferError::UniformCounts { index, sample });
+                }
+            } else {
+                probe.begin_row();
+            }
+            Ok(())
+        });
+        report.elapsed_us = start.elapsed().as_micros();
+        for unit in probe.units() {
+            unit.pause();
+        }
+        result.map_err(ScanError::Transfer)?;
+        Ok(report)
+    }
+
     fn measured_row(
         &mut self,
         probe: &mut Self::Probe,

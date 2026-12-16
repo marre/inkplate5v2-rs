@@ -67,6 +67,48 @@ pub struct TimingReport {
     pub samples: [TimingSample; ROWS],
 }
 
+/// Logic-only characterization; counts are not powered acceptance.
+#[cfg(feature = "uniform-fast-probe")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FastUniformReport {
+    pub pattern: u8,
+    pub rows: usize,
+    pub cl_min: i16,
+    pub cl_max: i16,
+    pub sph_low_min: i16,
+    pub sph_low_max: i16,
+    pub elapsed_us: u64,
+}
+
+#[cfg(feature = "uniform-fast-probe")]
+impl FastUniformReport {
+    pub(crate) fn record(&mut self, sample: TimingSample) -> bool {
+        let counts = sample.counts;
+        if sample.pattern != self.pattern
+            || self.rows >= crate::HEIGHT
+            || counts.cl < EXPECTED.cl
+            || counts.le != EXPECTED.le
+            || !(1..=counts.cl).contains(&counts.sph_low)
+            || !sample.data_matches()
+        {
+            return false;
+        }
+        if self.rows == 0 {
+            self.cl_min = counts.cl;
+            self.cl_max = counts.cl;
+            self.sph_low_min = counts.sph_low;
+            self.sph_low_max = counts.sph_low;
+        } else {
+            self.cl_min = self.cl_min.min(counts.cl);
+            self.cl_max = self.cl_max.max(counts.cl);
+            self.sph_low_min = self.sph_low_min.min(counts.sph_low);
+            self.sph_low_max = self.sph_low_max.max(counts.sph_low);
+        }
+        self.rows += 1;
+        true
+    }
+}
+
 pub(crate) trait DiagnosticScan: FrameScan {
     type Probe;
 
@@ -78,6 +120,13 @@ pub(crate) trait DiagnosticScan: FrameScan {
         row: &[u8; DMA_ROW_BYTES],
         start_ms: u64,
     ) -> Result<(), Self::Error>;
+    #[cfg(feature = "uniform-fast-probe")]
+    fn measured_fast_uniform(
+        &mut self,
+        probe: &mut Self::Probe,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<FastUniformReport, Self::Error>;
     fn measured_row(
         &mut self,
         probe: &mut Self::Probe,
@@ -141,6 +190,66 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
         now_ms: impl FnMut() -> u64,
     ) -> TimingResult<I::Error, T::Error> {
         self.logic_run(probe, delay, now_ms, true)
+    }
+
+    /// No bias, OE or vertical start. Even success remains fault-latched.
+    #[cfg(feature = "uniform-fast-probe")]
+    pub(crate) fn uniform_fast_check<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<[FastUniformReport; 4], Error<I::Error, T::Error>> {
+        if self.state != State::Idle {
+            return Err(Error::Start(OperationError::InvalidState(self.state)));
+        }
+        self.state = State::Faulted;
+        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+            .map_err(|error| Error::Start(OperationError::Logic(error)))?;
+        if let Err(primary) = self.scan.establish_idle() {
+            return Err(Error::Start(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            }));
+        }
+        if let Err(primary) = self.scan.attach_probe(probe) {
+            return Err(Error::Start(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            }));
+        }
+        let mut row = [0; DMA_ROW_BYTES];
+        let mut reports = [FastUniformReport::default(); 4];
+        for (index, (report, pattern)) in reports.iter_mut().zip([0xaa, 0x55, 0, 0xff]).enumerate() {
+            if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                return Err(Error::Logic {
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+            uniform_row(pattern, &mut row);
+            *report = match self.scan.measured_fast_uniform(probe, &row, now_ms()) {
+                Ok(report) => report,
+                Err(primary) => {
+                    return Err(Error::Row {
+                        index: index * crate::HEIGHT,
+                        primary,
+                        cleanup: self.cleanup(delay, now_ms),
+                    });
+                }
+            };
+        }
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(Error::Shutdown(cleanup));
+        }
+        Ok(reports)
     }
 
     fn logic_run<D: DelayNs>(

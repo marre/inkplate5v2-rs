@@ -88,3 +88,36 @@ The operator-observed functional baseline in PR #41 was 4.769853 s mean full ref
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+## Logic-only uniform TX-stop experiment
+
+The separate uniform-fast-probe feature exposes only a demo diagnostic.
+It uses one prepared finite descriptor per 720 rows, disables TX_STOP_EN
+while stopped, starts TX without the separate FIFO-ready wait, releases
+SPH on observed EOF with zero additional guard, and keeps a nominal 1 us
+post-release dwell before explicitly clearing TX_START and stopping the
+link. Fresh EOF, descriptor status, TX_START clear, TX_IDLE and a fence
+remain required before reusing the immutable descriptor; TX_IDLE following
+an explicit stop does not prove that the physical trailing samples drained.
+The ordinary 1 us reset and three latch guards remain. Every wait and the
+whole batch retain finite deadlines. Restore TX_STOP_EN only after the
+successful batch and verified stop; a failed batch faults the owner,
+attempts stop and leaves the lifecycle responsible for pad detachment.
+No normal frame sender selects this mode.
+
+Historical EPDPi results and the MIT MicroPython epd_i2s.c motivate this
+experiment. No restricted source is copied; the implementation extends
+our own BSP reset, EOF polling, stop and ownership logic. Free-running
+clocks are a deliberate diagnostic difference, not established panel
+equivalence. No bias or OE is requested, no vertical start is sent, and
+a successful characterization still leaves the controller Faulted.
+
+Build encoded-demo,uniform-fast-probe using the size-optimized release.
+After exact-head CI and independent review, boot to verified Idle and send
+ARM UNIFORM FAST CHECK. Four 720-row pattern batches report CL/SPH ranges
+and instrumented elapsed time. Reject CL below 336, data mismatch, invalid
+SPH counts and LE mismatch; extra clocks and non-320 SPH counts are
+characterization only. This is not a production refresh benchmark.
+The ordinary strict 336/320/1 check and powered scan behavior are unchanged.
+Physical characterization is required before a future PR can consider
+using this mode in a refresh.
