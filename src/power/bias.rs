@@ -6,6 +6,8 @@
 //! before calling this module, supervise the ramp, and quiesce the transport
 //! before invoking recovery on failure. No public activation entry point.
 
+#[cfg(feature = "lean-spv")]
+use super::{CLOCK_GATE, read_pair};
 use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -143,8 +145,50 @@ pub(super) fn set_scan_spv<I: I2c>(bus: &mut I, high: bool) -> Result<(), Error<
     let full = BIASED | OE;
     let low = full & !0x04;
     let (from, to) = if high { (low, full) } else { (full, low) };
-    transition(bus, from, to, true)
+    #[cfg(not(feature = "lean-spv"))]
+    {
+        transition(bus, from, to, true)
+    }
+    #[cfg(feature = "lean-spv")]
+    {
+        scan_transition(bus, from, to)
+    }
 }
+
+/// Experimental SPV-only transition under the controller's exclusive bus
+/// ownership and full pre/post-frame verification. Direction, polarity,
+/// input latching and PGOOD pull qualification are checked at those
+/// boundaries, not here. An intervening configuration fault can escape
+/// these targeted observations. Do not use for power transitions.
+/// Any error is handled by the existing fault-latched frame cleanup.
+#[cfg(feature = "lean-spv")]
+fn scan_transition<I: I2c>(bus: &mut I, from: u8, to: u8) -> Result<(), Error<I::Error>> {
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 & DISPLAY0 != from || output1 & CLOCK_GATE == 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & (DISPLAY0 | PGOOD) != (from | PGOOD) || input1 & CLOCK_GATE == 0 {
+        return Err(Error::ControlMismatch);
+    }
+
+    // Only the SPV bit differs between the two private caller states.
+    let value = (output0 & !DISPLAY0) | to;
+    bus.write(EXPANDER_ADDRESS, &[0x02, value])
+        .map_err(Error::Bus)?;
+    let [actual0, actual1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if actual0 != value || actual1 & CLOCK_GATE == 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & (DISPLAY0 | PGOOD) != (to | PGOOD) || input1 & CLOCK_GATE == 0 {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(all(test, feature = "lean-spv"))]
+mod scan_tests;
 
 /// Request bias only after verified refresh logic and direct-pin idle
 /// establishment. The caller must handle *every* error as a possible live

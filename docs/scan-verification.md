@@ -115,3 +115,17 @@ may affect physical waveform behavior even with unchanged programmed guards.
 
 No restricted implementation source imported. This investigation changes
 documentation only, not the existing safety rules or code.
+
+## Experimental implementation
+
+The optional lean-spv feature implements the five-transaction candidate
+for set_scan_spv only. It retains full frame-boundary checks, and
+the original transition for startup/shutdown and default scans. The
+feature is an isolated research mode, not a production safety contract.
+A compile-time switch does not establish acceptable risk: with matching
+observed levels, direction/polarity/latch/pull loss during a frame may
+be detected only at the subsequent full check, after a whole frame of
+rows. Host tests explicitly demonstrate this case and fault containment.
+No scan timing guard is shortened. The shortened I2C dwell is itself a
+timing change, requiring physical evidence before powering the panel.
+Logic-only and bias-only tests do not exercise this SPV path.
