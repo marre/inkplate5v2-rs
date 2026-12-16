@@ -75,7 +75,11 @@ pub(crate) fn wait(
 ) -> Result<(), PollError> {
     let start = now_us();
     for index in 0..POLL_LIMIT {
-        if index % CLOCK_INTERVAL == 0 {
+        if cfg!(feature = "lean-transport") && index == 0 {
+            // The start timestamp already establishes the initial deadline.
+            // Still reject zero timeout, and check fresh time before success.
+            deadline(start, start, timeout_us)?;
+        } else if index % CLOCK_INTERVAL == 0 {
             deadline(start, now_us(), timeout_us)?;
         }
         if sample()? {
@@ -249,6 +253,66 @@ mod tests {
     }
 
     #[test]
+    fn immediate_success_retains_fresh_deadline_check() {
+        let reads = Cell::new(0);
+        let samples = Cell::new(0);
+        assert_eq!(
+            wait(
+                25_000,
+                || {
+                    reads.set(reads.get() + 1);
+                    10
+                },
+                || {
+                    samples.set(samples.get() + 1);
+                    Ok(true)
+                },
+            ),
+            Ok(())
+        );
+        assert_eq!(samples.get(), 1);
+        assert_eq!(
+            reads.get(),
+            if cfg!(feature = "lean-transport") {
+                2
+            } else {
+                3
+            }
+        );
+    }
+
+    #[test]
+    fn pending_wait_checks_deadline_within_one_poll_interval() {
+        let samples = Cell::new(0);
+        assert_eq!(
+            wait(
+                25_000,
+                || {
+                    if samples.get() == CLOCK_INTERVAL {
+                        25_000
+                    } else {
+                        0
+                    }
+                },
+                || {
+                    samples.set(samples.get() + 1);
+                    Ok(false)
+                },
+            ),
+            Err(PollError::Timeout)
+        );
+        assert_eq!(samples.get(), CLOCK_INTERVAL);
+    }
+
+    #[test]
+    fn zero_timeout_does_not_sample() {
+        assert_eq!(
+            wait(0, || 0, || panic!("expired wait must not sample")),
+            Err(PollError::Timeout)
+        );
+    }
+
+    #[test]
     fn stalled_clock_has_finite_limit() {
         let mut count = 0;
         assert_eq!(
@@ -269,7 +333,7 @@ mod tests {
     fn regressing_clock_is_not_success() {
         let mut values = [10, 9].into_iter();
         assert_eq!(
-            wait(25_000, || values.next().unwrap(), || Ok(false)),
+            wait(25_000, || values.next().unwrap(), || Ok(true)),
             Err(PollError::ClockRegressed)
         );
     }

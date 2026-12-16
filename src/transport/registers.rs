@@ -313,12 +313,15 @@ impl DetachedScan<'_> {
         repeat: bool,
         #[cfg(feature = "transport-profile")] stamps: &mut [u64; 9],
     ) -> Result<(), TransferError> {
-        if repeat {
-            // Completed is reachable only after the previous row's finite
-            // EOF, drain, explicit stop/clear and latch. No other owner can
-            // start the link. Verify the stopped predicate again, but do
-            // not issue the same stop commands twice. Any failure still
-            // takes the ordinary explicit stop/containment path.
+        if repeat || cfg!(feature = "lean-transport") {
+            // Completed follows finite EOF, drain, explicit stop/clear
+            // and latch. Staged follows a buffer-only operation from
+            // Ready, Completed or Staged; routing from Ready already
+            // explicitly stopped the link. send_row_with_guard checks
+            // routed, the required state and !dma_pending before entry.
+            // No other owner can start the link. Preserve the full
+            // stopped predicate; failure still requests explicit stop
+            // and faults the owner. Skip only redundant stop commands.
             self.verify_stopped().map_err(TransferError::Stop)?;
         } else {
             self.stop().map_err(TransferError::Stop)?;

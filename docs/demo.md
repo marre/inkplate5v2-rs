@@ -197,3 +197,33 @@ The correction itself changes the binary, so rerun strict checks on the
 new exact build. No bias or powered refresh on a count mismatch. Combined
 profiling/IRAM builds also require independent timing validation. The
 sweep does not prove physical timing or qualify powered operation.
+
+## Lean transport experiment
+
+Build with `--features encoded-demo,lean-transport` (includes iram-transport,
+not transport-profile). Compare with the corrected IRAM baseline 99a50ff7:
+3652230 us total, 2871727 us scan, 1843317 us uniform rows, 492414 us image rows.
+This feature omits duplicate explicit pre-row stop commands for staged rows
+but retains the full stopped predicate, fence, and explicit post-row stop.
+The previous stop is established by routing or successful finite completion;
+staging changes only buffer contents and cannot start DMA. Errors continue
+to request explicit stop, retain ownership and fault the owner.
+
+Ordinary bounded polls use the initial timestamp as the initial deadline
+check rather than immediately sampling the timer again. Fresh completion
+time checks, periodic checks (256 polls), finite poll cap and zero-timeout
+rejection remain. A status error on the initial sample may now be reported
+before a clock error; it is still a failure, never permission to proceed.
+The separate EOF-to-SPH edge wait, all physical guards (including IRAM
+candidate guard 2), reset, descriptor checks, FIFO/drain predicates and
+power lifecycle remain unchanged. Host tests check immediate-success
+clock read count, timeout on late completion, periodic expiry, zero timeout,
+clock regression and stalled clock. No claim of cache-off safety.
+
+The previous IRAM strict check passed 32 rows 336/320/1 and the encoded
+refresh completed digitally. Optical confirmation, exact ELF identity
+and physical timing/rail measurements remain outstanding. New build
+layout may shift SPH timing: after exact-head CI and Codex review, perform
+the strict logic-only check first, stop on any mismatch, use the separate
+timing sweep if needed, and independently authorize each powered stage.
+Do not enable additional instrumentation for the first comparison.

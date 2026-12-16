@@ -20,6 +20,7 @@ default = []
 encoded-demo = ["demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
+lean-transport = ["iram-transport"]
 esp32 = ["dep:esp-hal"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 
