@@ -129,7 +129,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
+        "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH I2C | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
     );
     #[cfg(feature = "encoded-demo")]
     let _ = writeln!(
@@ -322,6 +322,20 @@ fn main() -> ! {
                             let _ = writeln!(
                                 serial,
                                 "CPU-only LUT benchmark: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH I2C" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            let result = board.display().bench_i2c();
+                            let _ = writeln!(
+                                serial,
+                                "Standby I2C benchmark (us): {result:?}; state={:?}",
                                 board.state()
                             );
                             while serial.read_ready() {

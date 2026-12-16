@@ -17,7 +17,9 @@ mod row_profile;
 pub use row_profile::{RowBreakdown, TransportBreakdown};
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use board::{BiasCheckFailure, LogicCheckFailure};
+pub use board::{BiasCheckFailure, I2cBenchFailure, LogicCheckFailure};
+#[cfg(all(feature = "demo", target_arch = "xtensa"))]
+pub use power::bus_bench::I2cBenchReport;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]

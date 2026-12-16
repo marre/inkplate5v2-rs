@@ -229,7 +229,43 @@ impl<I: I2c, T: DiagnosticScan> Controller<I, T> {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum I2cBenchError<I, T> {
+    InvalidState(State),
+    Read {
+        primary: super::super::bus_bench::Error<I>,
+        cleanup: Cleanup<I, T>,
+    },
+}
+
+type I2cBenchResult<I, T> = Result<super::super::bus_bench::I2cBenchReport, I2cBenchError<I, T>>;
+
 impl<I: I2c, T: ScanControl> Controller<I, T> {
+    /// Diagnostic-only comparison while the board is in checked standby.
+    /// No power or scan request. Unexpected state or read failure faults
+    /// the controller and attempts ordinary containment.
+    pub(crate) fn bench_i2c<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        now_us: impl FnMut() -> u64,
+    ) -> I2cBenchResult<I::Error, T::Error> {
+        if self.state != State::Idle {
+            return Err(I2cBenchError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        match super::super::bus_bench::run(&mut self.bus, now_us) {
+            Ok(report) => {
+                self.state = State::Idle;
+                Ok(report)
+            }
+            Err(primary) => Err(I2cBenchError::Read {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            }),
+        }
+    }
+
     /// One explicitly authorized bias ramp with OE low. No frame operations
     /// are available through this boundary. Do not retain live rails for
     /// operator input; immediately perform the ordinary checked shutdown.

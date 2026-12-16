@@ -227,3 +227,30 @@ layout may shift SPH timing: after exact-head CI and Codex review, perform
 the strict logic-only check first, stop on any mismatch, use the separate
 timing sweep if needed, and independently authorize each powered stage.
 Do not enable additional instrumentation for the first comparison.
+
+## Standby I2C transaction benchmark
+
+After verified initialization and exact-head CI/review, send `BENCH I2C`
+while Idle. No logic power, bias, OE, scan or PMIC access is requested by
+the benchmark. It compares seven separate expander read transactions
+with one alternating pointer-write/read transaction, keeping every
+register and read length identical to the existing bias snapshot.
+PCAL6416A Rev. 7.1 (30 August 2022), section 8.2, figure 13:
+https://www.nxp.com/docs/en/data-sheet/PCAL6416A.pdf .
+Explicitly address each register pair; do not assume map-wide auto-increment.
+The pinned esp-hal master transaction API documents repeated STARTs between
+operations of different types. All operations here are one or two bytes;
+the classic ESP32 HAL warns against mixing long and short operations.
+Actual multi-operation support and timing remain device experiments.
+
+Three trials each report cumulative times for 16 separate and 16 grouped
+snapshots, alternating order across trials. Confirm all display-owned
+control/pull bits match the initial ordinary read and indicate prepared
+standby. Unrelated GPIO bits may vary and are not compared. The success
+path makes no register data writes; a read failure or unexpected state
+fault-latches and attempts existing checked recovery (which can wake the
+PMIC without requesting bias). No retry, no refresh authorization, no
+change to production snapshot, bus rate, rail or timing checks. This is
+not proof that grouped reads are suitable for powered scanning. If the
+comparison succeeds, evaluate the saving and review bus traces before
+selecting any production change. No powered test needed for this benchmark.

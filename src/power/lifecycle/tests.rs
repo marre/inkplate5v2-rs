@@ -135,6 +135,7 @@ struct Bus<'a> {
     regs: [u8; 16],
     writes: usize,
     fail_read: bool,
+    fail_grouped: bool,
     lose_pg: bool,
     forbid_bias: bool,
     forbid_oe: bool,
@@ -154,6 +155,7 @@ impl<'a> Bus<'a> {
             regs: [0; 16],
             writes: 0,
             fail_read: false,
+            fail_grouped: false,
             lose_pg: false,
             forbid_bias: false,
             forbid_oe: false,
@@ -178,6 +180,16 @@ impl I2c for Bus<'_> {
         address: u8,
         operations: &mut [Operation<'_>],
     ) -> Result<(), Self::Error> {
+        if operations.len() == 14 {
+            assert_eq!(address, 0x20);
+            if self.fail_grouped {
+                return Err(ErrorKind::Other);
+            }
+            for pair in operations.chunks_exact_mut(2) {
+                self.transaction(address, pair)?;
+            }
+            return Ok(());
+        }
         match operations {
             [Operation::Write(pointer), Operation::Read(data)] => {
                 if self.fail_read {
@@ -492,6 +504,38 @@ fn refresh_deadline_contains_before_the_next_frame() {
     }
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Faulted);
+}
+
+#[test]
+fn standby_bus_benchmark_requests_no_power_or_scan() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    c.bus.forbid_bias = true;
+    let writes = c.bus.writes;
+    let report = c.bench_i2c(&mut delay, || time.get(), || 0).unwrap();
+    assert_eq!(report.samples_per_trial, 16);
+    assert_eq!(report.times_us, [[0; 2]; 3]);
+    assert_eq!(c.bus.writes, writes);
+    assert_eq!(c.scan.starts, 0);
+    assert_eq!(c.scan.rows, 0);
+    assert_eq!(c.scan.stops, 0);
+    assert_eq!(c.state(), State::Idle);
+
+    c.bus.fail_grouped = true;
+    match c.bench_i2c(&mut delay, || time.get(), || 0) {
+        Err(diagnostic::I2cBenchError::Read { primary, cleanup }) => {
+            assert!(matches!(primary, crate::power::bus_bench::Error::Bus(_)));
+            assert!(cleanup.verified());
+        }
+        _ => panic!("expected read failure and containment"),
+    }
+    assert_eq!(c.bus.bias_requests, 0);
+    assert_eq!(c.scan.rows, 0);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(c.bench_i2c(&mut delay, || time.get(), || 0).is_err());
 }
 
 #[test]

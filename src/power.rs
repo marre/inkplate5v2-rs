@@ -359,6 +359,9 @@ mod logic;
 
 mod bias;
 
+#[cfg(any(test, feature = "demo"))]
+pub(crate) mod bus_bench;
+
 pub(crate) mod lifecycle;
 
 mod pgood;

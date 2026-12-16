@@ -71,6 +71,13 @@ impl RecoveryOutcome {
 #[allow(dead_code)]
 pub struct LogicCheckFailure(Option<crate::power::lifecycle::diagnostic::Error<Error, ScanError>>);
 
+#[cfg(feature = "demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct I2cBenchFailure(
+    Option<crate::power::lifecycle::diagnostic::I2cBenchError<Error, ScanError>>,
+);
+
 /// Demo-only bias check error, including any attempted containment.
 #[cfg(feature = "demo")]
 #[derive(Debug)]
@@ -209,6 +216,19 @@ impl<'d> Display<'_, 'd> {
             })
             .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
         Ok(profile.finish())
+    }
+
+    /// Compare separate and grouped read transactions in standby only.
+    #[cfg(feature = "demo")]
+    pub fn bench_i2c(&mut self) -> Result<crate::I2cBenchReport, I2cBenchFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(I2cBenchFailure(None));
+        };
+        controller
+            .bench_i2c(&mut Delay::new(), now_ms, || {
+                Instant::now().duration_since_epoch().as_micros()
+            })
+            .map_err(|error| I2cBenchFailure(Some(error)))
     }
 
     /// Demo-only fixed logic test. Does not request bias or enable OE.
