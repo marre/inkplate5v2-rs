@@ -43,6 +43,12 @@ impl RowTiming {
 pub struct LogicTransportProfile {
     pub staged: RowTiming,
     pub repeated: RowTiming,
+    /// Entire 720-row groups including PCNT and sampling overhead.
+    #[cfg(feature = "uniform-frame")]
+    pub uniform_batches: RowTiming,
+    /// Every sixteenth row, between the PCNT start and stop calls.
+    #[cfg(feature = "uniform-frame")]
+    pub uniform_samples: RowTiming,
 }
 
 /// Owns five otherwise unused pulse-counter units for the demo only.
@@ -194,20 +200,37 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
 
         let scan = self.active()?;
         scan.stage(row).map_err(ScanError::Stage)?;
+        let mut sample_start = None;
+        let batch_start = Instant::now();
         let result = scan.send_uniform_rows(
             start_ms,
             Some(&mut |index, after| {
                 if after {
+                    let elapsed = sample_start
+                        .take()
+                        .map(|start: Instant| start.elapsed().as_micros());
                     let sample = probe.end_row(row[0], SOURCE_RELEASE_GUARD_PERIODS);
                     if sample.counts != EXPECTED || !sample.data_matches() {
                         return Err(TransferError::UniformCounts { index, sample });
                     }
+                    if let Some(us) = elapsed {
+                        probe.profile.uniform_samples.record(us);
+                    }
                 } else {
                     probe.begin_row();
+                    if index % 16 == 0 {
+                        sample_start = Some(Instant::now());
+                    }
                 }
                 Ok(())
             }),
         );
+        if result.is_ok() {
+            probe
+                .profile
+                .uniform_batches
+                .record(batch_start.elapsed().as_micros());
+        }
         for unit in probe.units() {
             unit.pause();
         }
