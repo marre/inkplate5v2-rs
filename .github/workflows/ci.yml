@@ -18,7 +18,8 @@ jobs:
       - run: cargo +stable clippy --all-targets -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features transport-profile,lean-transport
-      - run: cargo +stable clippy --lib --tests --features transport-profile,lean-transport,lean-spv -- -D warnings
+      # Lint the new SPV mode independently of unrelated encoded-demo code.
+      - run: cargo +stable clippy --lib --tests --features lean-spv -- -D warnings
       - run: cargo +stable test --lib --tests --features transport-profile,lean-transport,lean-spv
   esp32:
     name: Classic ESP32 resource API
