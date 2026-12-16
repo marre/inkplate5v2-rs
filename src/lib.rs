@@ -100,6 +100,8 @@ pub enum FastTrial {
     Guard2Tail16,
     Guard2Tail8,
     Guard2Tail0,
+    Guard2TxFirst8,
+    Guard2TxFirst0,
 }
 
 #[cfg(all(feature = "uniform-fast-probe", any(test, target_arch = "xtensa")))]
@@ -116,6 +118,8 @@ impl FastTrial {
             Self::Guard2Tail16 => (2, Periods(16)),
             Self::Guard2Tail8 => (2, Periods(8)),
             Self::Guard2Tail0 => (2, Periods(0)),
+            Self::Guard2TxFirst8 => (2, StopDelay::TxFirstPeriods(8)),
+            Self::Guard2TxFirst0 => (2, StopDelay::TxFirstPeriods(0)),
         }
     }
 }
@@ -125,4 +129,5 @@ impl FastTrial {
 pub(crate) enum StopDelay {
     Micros(u32),
     Periods(u32),
+    TxFirstPeriods(u32),
 }

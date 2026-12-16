@@ -183,3 +183,29 @@ could truncate padding. Stop testing on any failed check or uncertain
 shutdown. If SPH shifts, reestablish the release guard before attributing
 differences to the tail. Even an exact 336/320 count cannot establish
 the last data edge or latch timing without physical measurement.
+
+### Comparing explicit stop order
+
+On 2026-12-16 the same ESP32 v3.1 ran the release probe at
+`8cc3e83376d4d534a070028be6f76222f73397c4` (ELF SHA-256
+`2940797759b2fa753afbe41ca2e139d90e965b00c82dd64491ca3fdb19243772`,
+espflash 4.7.0, operator override of pre-flash review gates). Each of
+G2, G2T16, G2T8 and G2T0 started from Idle and completed 4 × 720 rows
+with SPH-low 320, expected data and LE, verified digital shutdown and
+Faulted. CL ranges were 367–385, 355–364, 347–356 and 339–348 respectively.
+Even without added delay the minimum exceeded the strict target by three.
+
+The next logic-only comparison keeps Guard 2 and changes the order of
+the two stop requests after fresh EOF and SPH release. The X trials clear
+TX_START before requesting OUTLINK_STOP, as the existing stop routine
+does. The T controls request link stop first. Both retain descriptor
+error checks, bounded EOF, TX_START and TX_IDLE confirmation and the
+fence before clearing dma_pending. No register fields or masks change.
+
+Under the same gates, compare `ARM UNIFORM FAST G2T8` with
+`ARM UNIFORM FAST G2X8` (eight nominal periods), then
+`ARM UNIFORM FAST G2T0` with `ARM UNIFORM FAST G2X0` (no delay).
+Use the same ELF and fresh verified Idle boots. Stop on any failed
+check, shifted SPH count or uncertain shutdown. Clearing TX_START
+earlier could truncate the tail. Preserve the 336 minimum and require
+physical edge measurements before drawing conclusions about drain.

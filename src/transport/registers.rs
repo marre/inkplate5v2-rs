@@ -426,7 +426,7 @@ impl DetachedScan<'_> {
         let (guard, dwell) = trial.timing();
         // Compute before starting DMA. Fixed trials request at most 16 periods.
         let cycles = match dwell {
-            StopDelay::Periods(n) => {
+            StopDelay::Periods(n) | StopDelay::TxFirstPeriods(n) => {
                 source_release_guard_cycles(esp_hal::clock::cpu_clock().as_hz()) * n
             }
             StopDelay::Micros(_) => 0,
@@ -456,11 +456,20 @@ impl DetachedScan<'_> {
         start_and_release(&mut self.pins, guard).map_err(TransferError::Poll)?;
         match dwell {
             StopDelay::Micros(us) => esp_hal::delay::Delay::new().delay_micros(us),
-            StopDelay::Periods(0) => {}
-            StopDelay::Periods(_) => esp_hal::xtensa_lx::timer::delay(cycles),
+            StopDelay::Periods(0) | StopDelay::TxFirstPeriods(0) => {}
+            StopDelay::Periods(_) | StopDelay::TxFirstPeriods(_) => {
+                esp_hal::xtensa_lx::timer::delay(cycles)
+            }
         }
-        request_link_stop();
-        regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        // Compare the order used by stop() against the link-first control.
+        // Neither command releases ownership. Both precede the same checks.
+        if matches!(dwell, StopDelay::TxFirstPeriods(_)) {
+            regs.conf().modify(|_, w| w.tx_start().clear_bit());
+            request_link_stop();
+        } else {
+            request_link_stop();
+            regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        }
         wait(ROW_TIMEOUT_US, now_us, || {
             let raw = regs.int_raw().read();
             if raw.out_dscr_err().bit_is_set() {

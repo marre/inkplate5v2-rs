@@ -61,7 +61,7 @@ fn main() -> ! {
     #[cfg(feature = "uniform-fast-probe")]
     let _ = writeln!(
         serial,
-        "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK | G1 | G2 | G3 | D2 | G2T16 | G2T8 | G2T0"
+        "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK | G1 | G2 | G3 | D2 | G2T16 | G2T8 | G2T0 | G2X8 | G2X0"
     );
     let resources = BoardResources {
         i2c: p.I2C0,
@@ -368,7 +368,9 @@ fn main() -> ! {
                         | b"ARM UNIFORM FAST D2"
                         | b"ARM UNIFORM FAST G2T16"
                         | b"ARM UNIFORM FAST G2T8"
-                        | b"ARM UNIFORM FAST G2T0")
+                        | b"ARM UNIFORM FAST G2T0"
+                        | b"ARM UNIFORM FAST G2X8"
+                        | b"ARM UNIFORM FAST G2X0")
                             if board.state() == BoardState::Idle =>
                         {
                             use inkplate5v2::FastTrial;
@@ -380,6 +382,8 @@ fn main() -> ! {
                                 b"ARM UNIFORM FAST G2T16" => FastTrial::Guard2Tail16,
                                 b"ARM UNIFORM FAST G2T8" => FastTrial::Guard2Tail8,
                                 b"ARM UNIFORM FAST G2T0" => FastTrial::Guard2Tail0,
+                                b"ARM UNIFORM FAST G2X8" => FastTrial::Guard2TxFirst8,
+                                b"ARM UNIFORM FAST G2X0" => FastTrial::Guard2TxFirst0,
                                 _ => FastTrial::Control,
                             };
                             watchdog.feed();

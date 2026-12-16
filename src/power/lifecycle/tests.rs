@@ -645,6 +645,8 @@ fn fast_uniform_characterization_never_arms_bias() {
         (Guard2Tail16, 2, Periods(16)),
         (Guard2Tail8, 2, Periods(8)),
         (Guard2Tail0, 2, Periods(0)),
+        (Guard2TxFirst8, 2, crate::StopDelay::TxFirstPeriods(8)),
+        (Guard2TxFirst0, 2, crate::StopDelay::TxFirstPeriods(0)),
     ] {
         assert_eq!(trial.timing(), (guard, dwell));
         let event = Cell::new(None);
