@@ -243,14 +243,33 @@ operations of different types. All operations here are one or two bytes;
 the classic ESP32 HAL warns against mixing long and short operations.
 Actual multi-operation support and timing remain device experiments.
 
-Three trials each report cumulative times for 16 separate and 16 grouped
-snapshots, alternating order across trials. Confirm all display-owned
-control/pull bits match the initial ordinary read and indicate prepared
-standby. Unrelated GPIO bits may vary and are not compared. The success
-path makes no register data writes; a read failure or unexpected state
-fault-latches and attempts existing checked recovery (which can wake the
-PMIC without requesting bias). No retry, no refresh authorization, no
-change to production snapshot, bus rate, rail or timing checks. This is
-not proof that grouped reads are suitable for powered scanning. If the
-comparison succeeds, evaluate the saving and review bus traces before
-selecting any production change. No powered test needed for this benchmark.
+The original full grouped transaction experiment returned Bus(Timeout)
+on the device (intended 3698b9e1, exact running ELF unverified). Its error
+did not distinguish a separate read from the grouped transaction. Recovery
+successfully suppressed controls and detached transport, but could not
+verify rail discharge with the already sleeping PMIC (UntrustedControl,
+logic None); state remained Faulted. Do not retry that revision.
+
+The revised experiment completes group sizes 1 through 7 in ascending
+order. Size 1 is the seven independent register reads; each larger size
+groups just the first N reads and reads the remaining registers separately.
+Each stage has three trials of 16 full snapshots. The timing matrix is
+three trials by seven group sizes. This preserves identical wire payloads
+and measures the benefit of grouping the prefix, not merely a shorter
+read. Stages are ordered, not randomized; thermal/cache drift may affect
+comparisons. Failure reports the stage, zero-based trial/sample, first
+register and register count of the failing transaction (not the individual
+failing HAL operation inside a group), and cumulative microseconds for
+all fully completed group sizes (48 samples each).
+
+Confirm all display-owned control/pull bits match the initial ordinary
+read and indicate prepared standby. Unrelated GPIO bits may vary and are
+not compared. The success path makes no register data writes. A read
+failure or unexpected state fault-latches and attempts existing checked
+recovery, which never asserts WAKEUP. An asleep PMIC can legitimately
+prevent full discharge verification; this remains a failed verification,
+not permission to rearm. No retries, no refresh authorization, no change
+to production snapshot, bus rate, timeout, rail or timing checks. This is
+not proof that grouped reads are suitable for powered scanning. Review bus
+traces if needed and assess the saving before selecting a production change.
+No powered test is needed for this benchmark.

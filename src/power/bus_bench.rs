@@ -3,23 +3,50 @@
 //! Standby-only read benchmark. No register data writes or PMIC accesses.
 
 use super::{
-    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, PGOOD, Port, Snapshot, cold_start, inspect,
-    read_register,
+    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, PGOOD, Port, Snapshot, cold_start,
 };
 use embedded_hal::i2c::{I2c, Operation};
 
 const SAMPLES: usize = 16;
+const TRIALS: usize = 3;
+const POINTERS: [[u8; 1]; 7] = [[0x46], [0x48], [0x02], [0x06], [0x04], [0x44], [0x00]];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct I2cBenchReport {
     pub samples_per_trial: usize,
-    /// Separate reads, then grouped repeated-start reads, in microseconds.
-    pub times_us: [[u64; 2]; 3],
+    /// Per trial: group sizes 1 through 7, in microseconds.
+    /// Group 1 is the ordinary seven independent reads. Larger groups
+    /// combine the first N reads, then complete the remaining reads separately.
+    pub times_us: [[u64; 7]; TRIALS],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Stage {
+    Initial,
+    Measure {
+        group_size: usize,
+        trial: usize,
+        sample: usize,
+    },
+    Final,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct ReadFailure<E> {
+    pub(crate) source: E,
+    pub(crate) first_register: u8,
+    pub(crate) register_count: usize,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Error<E> {
-    Bus(E),
+    Bus {
+        stage: Stage,
+        failure: ReadFailure<E>,
+        // Sum of all 48 samples per fully completed group size.
+        // Entries for incomplete/unattempted sizes remain zero.
+        completed_totals_us: [u64; 7],
+    },
     UntrustedStandby,
     ChangedControls,
     Clock,
@@ -58,15 +85,10 @@ impl Sample {
     }
 }
 
-fn separate<I: I2c>(bus: &mut I) -> Result<Sample, I::Error> {
-    Ok(Sample {
-        pull_enable: read_register(bus, 0x46)?,
-        pull_select: read_register(bus, 0x48)?,
-        snapshot: inspect(bus)?,
-    })
-}
-
-fn grouped<I: I2c>(bus: &mut I) -> Result<Sample, I::Error> {
+fn read_sample<I: I2c>(
+    bus: &mut I,
+    group_size: usize,
+) -> Result<Sample, ReadFailure<I::Error>> {
     let mut enabled = [0];
     let mut selected = [0];
     let mut output = [0; 2];
@@ -77,26 +99,39 @@ fn grouped<I: I2c>(bus: &mut I) -> Result<Sample, I::Error> {
     // PCAL6416A Rev. 7.1, section 8.2: successive bytes alternate
     // within a pair. Explicitly address every pair; each read still
     // has its own pointer write, repeated START and final NACK.
-    // No STOP between pairs in this experimental transaction.
-    bus.transaction(
-        EXPANDER_ADDRESS,
-        &mut [
-            Operation::Write(&[0x46]),
-            Operation::Read(&mut enabled),
-            Operation::Write(&[0x48]),
-            Operation::Read(&mut selected),
-            Operation::Write(&[0x02]),
-            Operation::Read(&mut output),
-            Operation::Write(&[0x06]),
-            Operation::Read(&mut direction),
-            Operation::Write(&[0x04]),
-            Operation::Read(&mut polarity),
-            Operation::Write(&[0x44]),
-            Operation::Read(&mut latch),
-            Operation::Write(&[0x00]),
-            Operation::Read(&mut input),
-        ],
-    )?;
+    let mut operations = [
+        Operation::Write(&POINTERS[0]),
+        Operation::Read(&mut enabled),
+        Operation::Write(&POINTERS[1]),
+        Operation::Read(&mut selected),
+        Operation::Write(&POINTERS[2]),
+        Operation::Read(&mut output),
+        Operation::Write(&POINTERS[3]),
+        Operation::Read(&mut direction),
+        Operation::Write(&POINTERS[4]),
+        Operation::Read(&mut polarity),
+        Operation::Write(&POINTERS[5]),
+        Operation::Read(&mut latch),
+        Operation::Write(&POINTERS[6]),
+        Operation::Read(&mut input),
+    ];
+    // Only called with sizes 1..=7. Size 1 uses the ordinary transaction
+    // pattern for every register; larger sizes group just the prefix.
+    let (prefix, rest) = operations.split_at_mut(group_size * 2);
+    bus.transaction(EXPANDER_ADDRESS, prefix)
+        .map_err(|source| ReadFailure {
+            source,
+            first_register: POINTERS[0][0],
+            register_count: group_size,
+        })?;
+    for (index, pair) in rest.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        bus.transaction(EXPANDER_ADDRESS, pair)
+            .map_err(|source| ReadFailure {
+                source,
+                first_register: POINTERS[group_size + index][0],
+                register_count: 1,
+            })?;
+    }
     let port = |i: usize| Port {
         input: input[i],
         output: output[i],
@@ -131,28 +166,47 @@ pub(crate) fn run<I: I2c>(
     bus: &mut I,
     mut now_us: impl FnMut() -> u64,
 ) -> Result<I2cBenchReport, Error<I::Error>> {
-    let before = separate(bus).map_err(Error::Bus)?;
+    let mut completed_totals_us = [0; 7];
+    let before = read_sample(bus, 1).map_err(|failure| Error::Bus {
+        stage: Stage::Initial,
+        failure,
+        completed_totals_us,
+    })?;
     verify(before, before)?;
-    let mut times_us = [[0u64; 2]; 3];
-    for (trial, totals) in times_us.iter_mut().enumerate() {
-        for _ in 0..SAMPLES {
-            for i in 0..2 {
-                let mode = (trial + i) % 2;
+    let mut times_us = [[0u64; 7]; TRIALS];
+    // Finish each smaller group before attempting a larger one. Stop on
+    // the first failure; never retry a transaction in an uncertain state.
+    for group_size in 1..=7 {
+        let mut group_total = 0u64;
+        for (trial, totals) in times_us.iter_mut().enumerate() {
+            for sample in 0..SAMPLES {
                 let start = now_us();
-                let sample = if mode == 0 {
-                    separate(bus)
-                } else {
-                    grouped(bus)
-                }
-                .map_err(Error::Bus)?;
+                let result = read_sample(bus, group_size).map_err(|failure| Error::Bus {
+                    stage: Stage::Measure {
+                        group_size,
+                        trial,
+                        sample,
+                    },
+                    failure,
+                    completed_totals_us,
+                })?;
                 let elapsed = now_us().checked_sub(start).ok_or(Error::Clock)?;
-                verify(sample, before)?;
-                totals[mode] = totals[mode].checked_add(elapsed).ok_or(Error::Clock)?;
+                verify(result, before)?;
+                totals[group_size - 1] = totals[group_size - 1]
+                    .checked_add(elapsed)
+                    .ok_or(Error::Clock)?;
+                group_total = group_total.checked_add(elapsed).ok_or(Error::Clock)?;
             }
         }
+        completed_totals_us[group_size - 1] = group_total;
     }
     // Confirm with the ordinary read path, not the experimental transaction.
-    verify(separate(bus).map_err(Error::Bus)?, before)?;
+    let after = read_sample(bus, 1).map_err(|failure| Error::Bus {
+        stage: Stage::Final,
+        failure,
+        completed_totals_us,
+    })?;
+    verify(after, before)?;
     Ok(I2cBenchReport {
         samples_per_trial: SAMPLES,
         times_us,
@@ -168,6 +222,7 @@ mod tests {
         pairs: usize,
         calls: usize,
         fail_pair: Option<usize>,
+        fail_group_size: Option<usize>,
     }
 
     impl ErrorType for Bus {
@@ -181,9 +236,13 @@ mod tests {
             operations: &mut [Operation<'_>],
         ) -> Result<(), Self::Error> {
             assert_eq!(address, 0x20);
-            assert!(matches!(operations.len(), 2 | 14));
+            assert!((2..=14).contains(&operations.len()));
+            assert_eq!(operations.len() % 2, 0);
             self.calls += 1;
-            for pair in operations.chunks_exact_mut(2) {
+            if self.fail_group_size == Some(operations.len() / 2) {
+                return Err(ErrorKind::Other);
+            }
+            for pair in operations.as_chunks_mut::<2>().0 {
                 let [Operation::Write(pointer), Operation::Read(data)] = pair else {
                     panic!("expected pointer-only write and read");
                 };
@@ -215,23 +274,72 @@ mod tests {
             pairs: 0,
             calls: 0,
             fail_pair: None,
+            fail_group_size: None,
         };
-        let expected = separate(&mut bus).unwrap();
+        let expected = read_sample(&mut bus, 1).unwrap();
         assert_eq!(bus.calls, 7);
         assert!(expected.prepared());
-        assert_eq!(grouped(&mut bus), Ok(expected));
-        assert_eq!(bus.calls, 8);
-        assert_eq!(bus.pairs, 14);
-        for failure in 0..7 {
-            let mut bus = Bus {
-                pairs: 0,
-                calls: 0,
-                fail_pair: Some(failure),
-            };
-            assert_eq!(grouped(&mut bus), Err(ErrorKind::Other));
-            assert_eq!(bus.calls, 1);
-            assert_eq!(bus.pairs, failure);
+        for group_size in 2..=7 {
+            let previous_calls = bus.calls;
+            assert_eq!(read_sample(&mut bus, group_size), Ok(expected));
+            assert_eq!(bus.calls - previous_calls, 8 - group_size);
         }
+        assert_eq!(bus.pairs, 49);
+        for group_size in 1..=7 {
+            for failure in 0..7 {
+                let mut bus = Bus {
+                    pairs: 0,
+                    calls: 0,
+                    fail_pair: Some(failure),
+                    fail_group_size: None,
+                };
+                let (register, count) = if failure < group_size {
+                    (0x46, group_size)
+                } else {
+                    ([0x46, 0x48, 0x02, 0x06, 0x04, 0x44, 0x00][failure], 1)
+                };
+                assert_eq!(
+                    read_sample(&mut bus, group_size),
+                    Err(ReadFailure {
+                        source: ErrorKind::Other,
+                        first_register: register,
+                        register_count: count,
+                    })
+                );
+                assert_eq!(bus.pairs, failure);
+            }
+        }
+    }
+
+    #[test]
+    fn staged_benchmark_stops_at_first_failing_group_and_retains_timings() {
+        let mut bus = Bus {
+            pairs: 0,
+            calls: 0,
+            fail_pair: None,
+            fail_group_size: Some(2),
+        };
+        let mut time = 0;
+        assert_eq!(
+            run(&mut bus, || {
+                time += 1;
+                time
+            }),
+            Err(Error::Bus {
+                stage: Stage::Measure {
+                    group_size: 2,
+                    trial: 0,
+                    sample: 0,
+                },
+                failure: ReadFailure {
+                    source: ErrorKind::Other,
+                    first_register: 0x46,
+                    register_count: 2,
+                },
+                completed_totals_us: [48, 0, 0, 0, 0, 0, 0],
+            })
+        );
+        assert_eq!(bus.calls, 344);
     }
 
     #[test]
@@ -240,8 +348,9 @@ mod tests {
             pairs: 0,
             calls: 0,
             fail_pair: None,
+            fail_group_size: None,
         };
-        let original = separate(&mut bus).unwrap();
+        let original = read_sample(&mut bus, 1).unwrap();
         let mut changed = original;
         changed.pull_select ^= PGOOD;
         assert_eq!(

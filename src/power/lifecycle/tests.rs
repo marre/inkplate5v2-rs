@@ -180,12 +180,13 @@ impl I2c for Bus<'_> {
         address: u8,
         operations: &mut [Operation<'_>],
     ) -> Result<(), Self::Error> {
-        if operations.len() == 14 {
+        if operations.len() > 2 {
             assert_eq!(address, 0x20);
+            assert_eq!(operations.len() % 2, 0);
             if self.fail_grouped {
                 return Err(ErrorKind::Other);
             }
-            for pair in operations.chunks_exact_mut(2) {
+            for pair in operations.as_chunks_mut::<2>().0 {
                 self.transaction(address, pair)?;
             }
             return Ok(());
@@ -517,7 +518,7 @@ fn standby_bus_benchmark_requests_no_power_or_scan() {
     let writes = c.bus.writes;
     let report = c.bench_i2c(&mut delay, || time.get(), || 0).unwrap();
     assert_eq!(report.samples_per_trial, 16);
-    assert_eq!(report.times_us, [[0; 2]; 3]);
+    assert_eq!(report.times_us, [[0; 7]; 3]);
     assert_eq!(c.bus.writes, writes);
     assert_eq!(c.scan.starts, 0);
     assert_eq!(c.scan.rows, 0);
@@ -527,12 +528,44 @@ fn standby_bus_benchmark_requests_no_power_or_scan() {
     c.bus.fail_grouped = true;
     match c.bench_i2c(&mut delay, || time.get(), || 0) {
         Err(diagnostic::I2cBenchError::Read { primary, cleanup }) => {
-            assert!(matches!(primary, crate::power::bus_bench::Error::Bus(_)));
-            assert!(cleanup.verified());
+            assert!(matches!(
+                primary,
+                crate::power::bus_bench::Error::Bus {
+                    stage: crate::power::bus_bench::Stage::Measure {
+                        group_size: 2,
+                        trial: 0,
+                        sample: 0,
+                    },
+                    failure: crate::power::bus_bench::ReadFailure {
+                        first_register: 0x46,
+                        register_count: 2,
+                        ..
+                    },
+                    ..
+                }
+            ));
+            assert!(cleanup.suppress.is_ok());
+            assert!(cleanup.transport.is_ok());
+            assert!(!cleanup.verified());
+            let power = cleanup.power.unwrap();
+            assert!(power.request.request_confirmed());
+            // A sleeping PMIC cannot qualify its PGOOD pull or supply
+            // discharge evidence; never wake it during containment.
+            assert_eq!(
+                power.rails,
+                Err(crate::power::discharge::Error::UntrustedControl)
+            );
+            assert!(power.logic.is_none());
+            assert!(power.pull_off.is_ok());
+            assert!(power.sleep.is_ok());
+            assert!(power.clock.is_ok());
         }
         _ => panic!("expected read failure and containment"),
     }
     assert_eq!(c.bus.bias_requests, 0);
+    assert_eq!(c.bus.vcom_requests, 0);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
     assert_eq!(c.scan.rows, 0);
     assert_eq!(c.state(), State::Faulted);
     assert!(c.bench_i2c(&mut delay, || time.get(), || 0).is_err());
