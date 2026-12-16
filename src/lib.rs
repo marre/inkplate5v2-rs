@@ -87,3 +87,47 @@ mod row_attempt;
 // Fixed complete-frame scanner, shared with host tests.
 #[allow(dead_code)]
 mod frame_scan;
+
+/// Fixed logic-only timing trials. Each uses the same four pattern batches.
+#[cfg(feature = "uniform-fast-probe")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FastTrial {
+    Control,
+    Guard1,
+    Guard2,
+    Guard3,
+    LongerDwell,
+    Guard2Tail16,
+    Guard2Tail8,
+    Guard2Tail0,
+    Guard2TxFirst8,
+    Guard2TxFirst0,
+}
+
+#[cfg(all(feature = "uniform-fast-probe", any(test, target_arch = "xtensa")))]
+impl FastTrial {
+    /// Nominal EOF-to-SPH guard in CL periods and delay before explicit stop.
+    pub(crate) const fn timing(self) -> (u32, StopDelay) {
+        use StopDelay::{Micros, Periods};
+        match self {
+            Self::Control => (0, Micros(1)),
+            Self::Guard1 => (1, Micros(1)),
+            Self::Guard2 => (2, Micros(1)),
+            Self::Guard3 => (3, Micros(1)),
+            Self::LongerDwell => (0, Micros(2)),
+            Self::Guard2Tail16 => (2, Periods(16)),
+            Self::Guard2Tail8 => (2, Periods(8)),
+            Self::Guard2Tail0 => (2, Periods(0)),
+            Self::Guard2TxFirst8 => (2, StopDelay::TxFirstPeriods(8)),
+            Self::Guard2TxFirst0 => (2, StopDelay::TxFirstPeriods(0)),
+        }
+    }
+}
+
+#[cfg(all(feature = "uniform-fast-probe", any(test, target_arch = "xtensa")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopDelay {
+    Micros(u32),
+    Periods(u32),
+    TxFirstPeriods(u32),
+}

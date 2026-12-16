@@ -58,6 +58,11 @@ fn main() -> ! {
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
     #[cfg(feature = "uniform-frame")]
     let _ = writeln!(serial, "EXPERIMENTAL uniform-frame: finite auto-stop rows");
+    #[cfg(feature = "uniform-fast-probe")]
+    let _ = writeln!(
+        serial,
+        "EXPERIMENTAL logic-only ARM UNIFORM FAST CHECK | G1 | G2 | G3 | D2 | G2T16 | G2T8 | G2T0 | G2X8 | G2X0"
+    );
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -351,6 +356,51 @@ fn main() -> ! {
                                 "CPU-only row benchmark (us): {result:?}; state={:?}",
                                 board.state()
                             );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "uniform-fast-probe")]
+                        command @ (b"ARM UNIFORM FAST CHECK"
+                        | b"ARM UNIFORM FAST G1"
+                        | b"ARM UNIFORM FAST G2"
+                        | b"ARM UNIFORM FAST G3"
+                        | b"ARM UNIFORM FAST D2"
+                        | b"ARM UNIFORM FAST G2T16"
+                        | b"ARM UNIFORM FAST G2T8"
+                        | b"ARM UNIFORM FAST G2T0"
+                        | b"ARM UNIFORM FAST G2X8"
+                        | b"ARM UNIFORM FAST G2X0")
+                            if board.state() == BoardState::Idle =>
+                        {
+                            use inkplate5v2::FastTrial;
+                            let trial = match command {
+                                b"ARM UNIFORM FAST G1" => FastTrial::Guard1,
+                                b"ARM UNIFORM FAST G2" => FastTrial::Guard2,
+                                b"ARM UNIFORM FAST G3" => FastTrial::Guard3,
+                                b"ARM UNIFORM FAST D2" => FastTrial::LongerDwell,
+                                b"ARM UNIFORM FAST G2T16" => FastTrial::Guard2Tail16,
+                                b"ARM UNIFORM FAST G2T8" => FastTrial::Guard2Tail8,
+                                b"ARM UNIFORM FAST G2T0" => FastTrial::Guard2Tail0,
+                                b"ARM UNIFORM FAST G2X8" => FastTrial::Guard2TxFirst8,
+                                b"ARM UNIFORM FAST G2X0" => FastTrial::Guard2TxFirst0,
+                                _ => FastTrial::Control,
+                            };
+                            watchdog.feed();
+                            logic_passed = false;
+                            bias_passed = false;
+                            let result = board.display().uniform_fast_check(trial, &mut counters);
+                            let _ = writeln!(
+                                serial,
+                                "Fast uniform {trial:?}: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            if result.is_ok() {
+                                let _ = writeln!(
+                                    serial,
+                                    "Digital shutdown verified; no refresh authorized"
+                                );
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

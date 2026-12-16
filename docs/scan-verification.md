@@ -107,7 +107,7 @@ may affect physical waveform behavior even with unchanged programmed guards.
 - If an experiment is implemented, keep it opt-in and test logic-only first.
   Capture I2C and vertical-start physical timing and qualified rails before
   separately authorized powered regression. Require exact-head CI and
-  independent Codex review; compare normal/inverted output, rail evidence,
+  independent Codex review before merge. Compare normal/inverted output, rail evidence,
   strict counts, shutdown, and complete performance profiles. Do not infer
   electrical safety from host tests or digital PGOOD.
 - Do not change shutdown dwell, pulse guards, frame-boundary check frequency

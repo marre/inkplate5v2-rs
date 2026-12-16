@@ -81,10 +81,175 @@ The next separately armed diagnostic varies only a bounded nominal cycle guard t
 
 ## First uniform-row reuse experiment
 
-The operator-observed functional baseline in PR #41 was 4.769853 s mean full refresh. The EPDPi [historical worklog](https://github.com/marre/epdpi/blob/22a495983d5052c9d03289d4d4eb15dc0f379b89/firmware/inkplate5v2-bringup/BRINGUP-HISTORY.md) reports a separate repeated-frame optimization saving 884376 us of scan time. The current BSP already uses a two-pixel grayscale lookup table. It sends 49 uniform frames and nine image frames. Every uniform frame now stages its first row and repeats the remaining 719 without copying data or reconfiguring the burst layout. The repeat is allowed only after successful finite transfer, fresh EOF, separate idle and stop confirmation. Faulted, detached or pending DMA cannot repeat. The pinned HAL DmaTxBuffer::prepare still runs for every transfer to obtain the descriptor address and transfer configuration. At this pinned revision, the TX descriptor owner and EOF flags are set when the length/burst layout is configured, not by prepare itself (see ScopedDmaTxBuf in the pinned HAL). All local resets, FIFO readiness waits, status clears, descriptor address checks, transfer fences, SPH/LE guards, deadlines and per-frame rail checks are preserved. No circular list, auto-stop changes, raw descriptor writes or relaxed safety checks. Image rows remain independently staged. This is original implementation from this BSP and pinned HAL API; historical EPDPi results are comparison evidence only, not imported implementation. The prior 884 ms gain included a more aggressive scanner and is not a forecast for this change. Strict logic check now sends adjacent pairs of each pattern to test the ordinary and repeat paths, still requiring all 32 rows to match 336/320/1 and both data counts. The guard sweep is unchanged. Require reviewed green CI and hardware logic-only acceptance before separately authorized bias and optical tests; no performance gain claimed until measured.
+The operator-observed functional baseline in PR #41 was 4.769853 s mean full refresh. The EPDPi [historical worklog](https://github.com/marre/epdpi/blob/22a495983d5052c9d03289d4d4eb15dc0f379b89/firmware/inkplate5v2-bringup/BRINGUP-HISTORY.md) reports a separate repeated-frame optimization saving 884376 us of scan time. The current BSP already uses a two-pixel grayscale lookup table. It sends 49 uniform frames and nine image frames. Every uniform frame now stages its first row and repeats the remaining 719 without copying data or reconfiguring the burst layout. The repeat is allowed only after successful finite transfer, fresh EOF, separate idle and stop confirmation. Faulted, detached or pending DMA cannot repeat. The pinned HAL DmaTxBuffer::prepare still runs for every transfer to obtain the descriptor address and transfer configuration. At this pinned revision, the TX descriptor owner and EOF flags are set when the length/burst layout is configured, not by prepare itself (see ScopedDmaTxBuf in the pinned HAL). All local resets, FIFO readiness waits, status clears, descriptor address checks, transfer fences, SPH/LE guards, deadlines and per-frame rail checks are preserved. No circular list, auto-stop changes, raw descriptor writes or relaxed safety checks. Image rows remain independently staged. This is original implementation from this BSP and pinned HAL API; historical EPDPi results are comparison evidence only, not imported implementation. The prior 884 ms gain included a more aggressive scanner and is not a forecast for this change. Strict logic check now sends adjacent pairs of each pattern to test the ordinary and repeat paths, still requiring all 32 rows to match 336/320/1 and both data counts. The guard sweep is unchanged. Require hardware logic-only acceptance before separately authorized bias and optical tests; no performance gain claimed until measured.
 
 ## Repeated-row stop-command experiment
 
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+## Logic-only uniform TX-stop experiment
+
+The separate uniform-fast-probe feature exposes only a demo diagnostic.
+It uses one prepared finite descriptor per 720 rows, disables TX_STOP_EN
+while stopped and starts TX without the separate FIFO-ready wait. The control releases
+SPH on observed EOF with zero additional guard, and keeps a nominal 1 us
+post-release dwell before explicitly clearing TX_START and stopping the
+link. Fresh EOF, descriptor status, TX_START clear, TX_IDLE and a fence
+remain required before reusing the immutable descriptor; TX_IDLE following
+an explicit stop does not prove that the physical trailing samples drained.
+The ordinary 1 us reset and three latch guards remain. Every wait and the
+whole batch retain finite deadlines. Restore TX_STOP_EN only after the
+successful batch and verified stop; a failed batch faults the owner,
+attempts stop and leaves the lifecycle responsible for pad detachment.
+No normal frame sender selects this mode.
+
+Historical EPDPi results and the MIT MicroPython epd_i2s.c motivate this
+experiment. No restricted source is copied; the implementation extends
+our own BSP reset, EOF polling, stop and ownership logic. Free-running
+clocks are a deliberate diagnostic difference, not established panel
+equivalence. No bias or OE is requested, no vertical start is sent, and
+a successful characterization still leaves the controller Faulted.
+
+Build encoded-demo,uniform-fast-probe using the size-optimized release.
+Follow the [device validation gates](testing.md#device-validation-gates). Boot to verified Idle and send
+ARM UNIFORM FAST CHECK. Four 720-row pattern batches report CL/SPH ranges
+and instrumented elapsed time. Reject CL below 336, data mismatch, invalid
+SPH counts and LE mismatch; extra clocks and non-320 SPH counts are
+characterization only. This is not a production refresh benchmark.
+The ordinary strict 336/320/1 check and powered scan behavior are unchanged.
+Physical characterization is required before a future PR can consider
+using this mode in a refresh.
+
+### Isolating release and stop timing
+
+The [PR #63 operator report](https://github.com/marre/inkplate5v2-rs/pull/63)
+identified 9d65533 as the intended build (running ELF hash unavailable).
+Each pattern had CL 364–383 and SPH-low 317–317, with expected data and LE.
+AA, 55, 00 and FF took 33431, 33373, 33368 and 33367 us respectively with
+per-row counters. Digital shutdown was reported verified and state Faulted.
+These observations miss the strict 336/320 clock targets.
+
+After the same local checks and operator authorization, use one command per fresh boot
+from verified Idle. Repeat the control on the same ELF as the variants.
+
+| Command | Nominal guard after EOF (CL periods) | Dwell after SPH release (us) |
+| --- | ---: | ---: |
+| `ARM UNIFORM FAST CHECK` | 0 | 1 |
+| `ARM UNIFORM FAST G1` | 1 | 1 |
+| `ARM UNIFORM FAST G2` | 2 | 1 |
+| `ARM UNIFORM FAST G3` | 3 | 1 |
+| `ARM UNIFORM FAST D2` | 0 | 2 |
+
+Compare each pattern against its control with identical instrumentation.
+G1–G3 test how the SPH-low range responds to the guard. Three nominal
+periods at 16 MHz are 187.5 ns, but software overhead and phase can change
+the observed count. D2 tests the effect of a longer dwell on total CL
+without shortening the original trailing interval. Record both ranges,
+elapsed time, ELF hash and shutdown status for every trial. No result
+arms a refresh or establishes physical drain.
+
+### Guard 2 stop-delay trials
+
+On 2026-12-16 the attached ESP32 v3.1 ran the release demo from
+`b61c6e49c321386b24811465ff615d95672822d0` with `encoded-demo,uniform-fast-probe`
+(ELF SHA-256 `b4781c61802bc8f37635f30681b0e9da09621e59993b5882b0a5970aff69271b`,
+espflash 4.7.0). Each fresh boot reached Idle. Each trial passed the
+data and LE checks for four 720-row batches and reported verified digital
+shutdown and Faulted. No bias or refresh was requested.
+
+| Trial | CL range | SPH-low range | Instrumented us/row |
+| --- | ---: | ---: | ---: |
+| CHECK | 364–393 | 317–318 | 46.28 |
+| G1 | 365–385 | 319 | 46.63 |
+| G2 | 367–386 | 320 | 47.18 |
+| G3 | 368–387 | 321 | 46.97 |
+| D2 | 383–412 | 317–318 | 47.35 |
+
+G2 met the SPH target but exceeded 336 CL by 31–50 clocks. To isolate
+software delay overhead, repeat `ARM UNIFORM FAST G2` on the new ELF,
+then use these one-shot commands on separate verified Idle boots under
+the same device validation gates. All retain guard 2.
+
+| Command | Delay after SPH release before requesting stop |
+| --- | --- |
+| `ARM UNIFORM FAST G2T16` | 16 nominal CL periods via CPU cycles (1 us) |
+| `ARM UNIFORM FAST G2T8` | 8 nominal CL periods via CPU cycles (0.5 us) |
+| `ARM UNIFORM FAST G2T0` | No added delay |
+
+The last trial measures the software stop path alone. Shorter delays
+could truncate padding. Stop testing on any failed check or uncertain
+shutdown. If SPH shifts, reestablish the release guard before attributing
+differences to the tail. Even an exact 336/320 count cannot establish
+the last data edge or latch timing without physical measurement.
+
+### Comparing explicit stop order
+
+On 2026-12-16 the same ESP32 v3.1 ran the release probe at
+`8cc3e83376d4d534a070028be6f76222f73397c4` (ELF SHA-256
+`2940797759b2fa753afbe41ca2e139d90e965b00c82dd64491ca3fdb19243772`,
+espflash 4.7.0, operator override of pre-flash review gates). Each of
+G2, G2T16, G2T8 and G2T0 started from Idle and completed 4 × 720 rows
+with SPH-low 320, expected data and LE, verified digital shutdown and
+Faulted. CL ranges were 367–385, 355–364, 347–356 and 339–348 respectively.
+Even without added delay the minimum exceeded the strict target by three.
+
+The next logic-only comparison keeps Guard 2 and changes the order of
+the two stop requests after fresh EOF and SPH release. The X trials clear
+TX_START before requesting OUTLINK_STOP, as the existing stop routine
+does. The T controls request link stop first. Both retain descriptor
+error checks, bounded EOF, TX_START and TX_IDLE confirmation and the
+fence before clearing dma_pending. No register fields or masks change.
+
+Under the same gates, compare `ARM UNIFORM FAST G2T8` with
+`ARM UNIFORM FAST G2X8` (eight nominal periods), then
+`ARM UNIFORM FAST G2T0` with `ARM UNIFORM FAST G2X0` (no delay).
+Use the same ELF and fresh verified Idle boots. Stop on any failed
+check, shifted SPH count or uncertain shutdown. Clearing TX_START
+earlier could truncate the tail. Preserve the 336 minimum and require
+physical edge measurements before drawing conclusions about drain.
+
+### Decision: retain automatic TX stop
+
+On 2026-12-16, revision 716f675 produced 336–345 CL on all three
+G2X0 boots. Min/max alone did not establish how often extra clocks
+occurred. Revision `787fcfee17304f115fe18926cee1427da7963071` adds a
+per-pattern histogram after the counters pause. Bins 0–15 count CL
+336–351 respectively. Bin 16 counts all CL ≥352. Exact minima and
+maxima are still reported. Counts below 336 still fail immediately.
+
+The same Inkplate 5 Gen 2 (classic ESP32 v3.1, 40 MHz crystal, 4 MB
+flash) ran the release demo with `encoded-demo,uniform-fast-probe`,
+Xtensa rustc 1.100.0-nightly (860c29730), esp-hal 7d89defe and espflash
+4.7.0. ELF SHA-256
+`d7ca5a685da4d6dbcea19d3fc08269c05f2fc67b2cb8ff4ecbfe689d2e5b7e2a`.
+Each command started from verified Idle on a fresh boot. Each uniform
+run comprised 720 rows each of AA, 55, 00 and FF in that order.
+
+| Command suffix | Boots | Uniform CL observations per boot | Exactly 336 per boot |
+| --- | ---: | --- | ---: |
+| LOGIC CHECK (automatic stop) | 3 | 336 throughout | 2880 |
+| G2X0 | 4 | 743 at 336, 2137 at 345 | 743 |
+| G2T0 | 2 | 720 at 339, 2160 at 348 | 0 |
+| G2X8 | 1 | 720 at 344, 2160 at 353 | 0 |
+| G2T8 | 1 | 370 at 347, 2510 at 352–357 | 0 |
+
+All 11 runs passed SPH-low 320, LE and monitored data checks and reported
+verified digital shutdown. Each strict run also passed 32 ordinary rows
+and returned Idle. The eight characterization runs ended Faulted as
+designed. No bias or refresh was requested.
+
+On each G2X0 boot the four patterns had 2, 1, 22 and 718 exact rows.
+Pattern and position were coupled, so this cannot identify a data-dependent
+cause. The two zero-delay orders shifted both observed counts by three
+clocks while preserving a nine-clock separation. An eight-period delay
+still left multiple counts. The timer read in wait_edge after release
+is one possible contributor, but these pad counts cannot isolate it.
+
+Reject the tested free-running variants for refresh. Even the closest
+variant overshot on 74.2% of rows. A constant delay cannot align both
+observed counts by a fixed offset. Keep the existing automatic-stop
+path and strict 336/320/1 acceptance criteria. These observations apply
+to the tested ELF and do not establish physical setup/hold, rail voltages,
+optical equivalence or a production speedup.

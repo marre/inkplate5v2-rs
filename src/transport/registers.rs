@@ -98,6 +98,8 @@ pub(crate) enum TransferError {
     BurstConfiguration,
     DescriptorAddress,
     StaleDmaStatus(u32),
+    #[cfg(feature = "uniform-fast-probe")]
+    UniformMode,
     #[cfg(all(feature = "uniform-frame", feature = "demo"))]
     UniformCounts {
         index: usize,
@@ -351,6 +353,136 @@ impl DetachedScan<'_> {
                 stop: self.stop(),
             }),
         }
+    }
+
+    /// Characterization only. No ordinary frame sender selects this mode.
+    #[cfg(feature = "uniform-fast-probe")]
+    #[esp_hal::ram]
+    pub(super) fn send_fast_uniform_rows(
+        &mut self,
+        trial: crate::FastTrial,
+        start_ms: u64,
+        mut observe: impl FnMut(usize, bool) -> Result<(), TransferError>,
+    ) -> Result<(), FailedTransfer> {
+        let valid = self.state == TransferState::Staged && !self.dma_pending && self.routed;
+        self.state = TransferState::Faulted;
+        let result = (|| {
+            if !valid {
+                return Err(TransferError::InvalidState);
+            }
+            self.verify_stopped().map_err(TransferError::Stop)?;
+            let descriptor = self.prepare_descriptor(false)?;
+            let regs = I2S1::regs();
+            regs.conf1().modify(|_, w| w.tx_stop_en().clear_bit());
+            if regs.conf1().read().tx_stop_en().bit_is_set() {
+                return Err(TransferError::UniformMode);
+            }
+            crate::frame_scan::uniform_loop(
+                start_ms,
+                || now_us() / 1000,
+                |index| {
+                    observe(index, false)?;
+                    self.fast_uniform_row(descriptor, trial)?;
+                    self.pins.latch_row();
+                    observe(index, true)
+                },
+            )
+            .map_err(|error| match error {
+                crate::frame_scan::Error::Io(primary) => primary,
+                crate::frame_scan::Error::ClockRegressed => {
+                    TransferError::Poll(PollError::ClockRegressed)
+                }
+                crate::frame_scan::Error::Timeout => TransferError::Poll(PollError::Timeout),
+                crate::frame_scan::Error::InvalidPhase => TransferError::InvalidState,
+            })?;
+            self.verify_stopped().map_err(TransferError::Stop)?;
+            regs.conf1().modify(|_, w| w.tx_stop_en().set_bit());
+            if regs.conf1().read().tx_stop_en().bit_is_clear() {
+                return Err(TransferError::UniformMode);
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                self.state = TransferState::Completed;
+                Ok(())
+            }
+            // Faulted owner cannot rearm. Do not change mode on uncertain stop.
+            Err(primary) => Err(row_attempt::Failure {
+                primary,
+                stop: self.stop(),
+            }),
+        }
+    }
+
+    #[cfg(feature = "uniform-fast-probe")]
+    #[esp_hal::ram]
+    fn fast_uniform_row(
+        &mut self,
+        descriptor: usize,
+        trial: crate::FastTrial,
+    ) -> Result<(), TransferError> {
+        use crate::StopDelay;
+        let (guard, dwell) = trial.timing();
+        // Compute before starting DMA. Fixed trials request at most 16 periods.
+        let cycles = match dwell {
+            StopDelay::Periods(n) | StopDelay::TxFirstPeriods(n) => {
+                source_release_guard_cycles(esp_hal::clock::cpu_clock().as_hz()) * n
+            }
+            StopDelay::Micros(_) => 0,
+        };
+        reset_stopped();
+        let regs = I2S1::regs();
+        let pending = regs.int_raw().read().bits();
+        // SAFETY: exclusive I2S1 owner, stopped link, immutable finite
+        // descriptor prepared and address-checked once at batch entry.
+        unsafe {
+            regs.int_clr().write(|w| w.bits(pending));
+            regs.lc_conf().write(|w| w.bits(0x0a00));
+            regs.out_link()
+                .modify(|_, w| w.outlink_addr().bits((descriptor & 0x000f_ffff) as u32));
+        }
+        let raw = regs.int_raw().read();
+        if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
+            return Err(TransferError::StaleDmaStatus(raw.bits()));
+        }
+        self.dma_pending = true;
+        fence(Ordering::SeqCst);
+        regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+
+        // Omit the separate FIFO readiness wait, apply the selected guard at
+        // fresh EOF, then allow nominal trailing clocks before stopping.
+        // This is not a proof of physical drain.
+        start_and_release(&mut self.pins, guard).map_err(TransferError::Poll)?;
+        match dwell {
+            StopDelay::Micros(us) => esp_hal::delay::Delay::new().delay_micros(us),
+            StopDelay::Periods(0) | StopDelay::TxFirstPeriods(0) => {}
+            StopDelay::Periods(_) | StopDelay::TxFirstPeriods(_) => {
+                esp_hal::xtensa_lx::timer::delay(cycles)
+            }
+        }
+        // Compare the order used by stop() against the link-first control.
+        // Neither command releases ownership. Both precede the same checks.
+        if matches!(dwell, StopDelay::TxFirstPeriods(_)) {
+            regs.conf().modify(|_, w| w.tx_start().clear_bit());
+            request_link_stop();
+        } else {
+            request_link_stop();
+            regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        }
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                return Err(PollError::Descriptor);
+            }
+            Ok(raw.out_total_eof().bit_is_set()
+                && !regs.conf().read().tx_start().bit_is_set()
+                && regs.state().read().tx_idle().bit_is_set())
+        })
+        .map_err(TransferError::Poll)?;
+        fence(Ordering::SeqCst);
+        self.dma_pending = false;
+        Ok(())
     }
 
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
