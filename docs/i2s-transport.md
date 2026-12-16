@@ -88,3 +88,39 @@ The operator-observed functional baseline in PR #41 was 4.769853 s mean full ref
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+## Experimental shared transfer deadline
+
+The optional `shared-transfer-deadline` feature depends on lean-transport.
+It captures one HAL monotonic timestamp before publishing OUTLINK_START
+and uses the existing 25 ms bound across FIFO readiness, EOF and TX drain
+instead of restarting it for each stage. The pre-TX_START clock read is
+retained and checks the shared budget before changing scan pins. Success
+of every wait still samples fresh monotonic time; read-only status polling
+retains the 256-poll clock check and finite iteration cap. The EOF-to-SPH
+edge still precedes its final deadline check. A stage can now time out
+sooner than before, not gain additional time. There is no new CCOUNT
+deadline, no change to physical guards or clock, and no removal of
+descriptor error, stale status, EOF, TX_IDLE or ownership checks.
+Preflight stop verification, explicit post-transfer stop, and error
+cleanup each retain their own fresh independent timeout budget.
+The default per-stage deadline behavior is unchanged by the common
+wait_from helper; binary layout must still be revalidated.
+
+This deliberately modest first step removes one monotonic start read
+from the drain wait and moves the FIFO start sample before DMA launch.
+It is not the larger replacement of the timer discussed earlier.
+The pinned [HAL time implementation](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/time.rs)
+uses a shared LACT lock, update, and register polling. We retain that
+clock and reject a wrapping CPU-cycle deadline shortcut here. Do not
+infer a speedup from source inspection. Host tests exercise shared
+expiry, clock regression relative to the original start, pending wait
+and independent stop budget; the existing edge/ownership tests remain.
+No timing measurements yet.
+
+Build the isolated candidate with encoded-demo,shared-transfer-deadline
+and compare against encoded-demo,lean-transport on the same board and
+toolchain, without lean-SPV, cycle-row-guards or profiling. Require
+exact-head green CI, independent Codex review, strict logic counts and
+physical timing checks before separately authorized bias and refresh.
+No change to the production default or electrical qualification.

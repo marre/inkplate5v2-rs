@@ -56,7 +56,7 @@ const CLOCK_INTERVAL: usize = 256;
     all(feature = "iram-transport", target_arch = "xtensa"),
     inline(always)
 )]
-fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
+pub(crate) fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
     match now.checked_sub(start) {
         None => Err(PollError::ClockRegressed),
         Some(elapsed) if elapsed >= timeout => Err(PollError::Timeout),
@@ -71,9 +71,26 @@ fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
 pub(crate) fn wait(
     timeout_us: u64,
     mut now_us: impl FnMut() -> u64,
-    mut sample: impl FnMut() -> Result<bool, PollError>,
+    sample: impl FnMut() -> Result<bool, PollError>,
 ) -> Result<(), PollError> {
     let start = now_us();
+    wait_from(start, timeout_us, now_us, sample)
+}
+
+/// Poll against an existing monotonic start timestamp. Success always
+/// requires a fresh clock sample; an expired or regressed clock cannot
+/// qualify success. The initial status sample must be read-only. Pending
+/// waits check time every CLOCK_INTERVAL polls, as in wait().
+#[cfg_attr(
+    all(feature = "iram-transport", target_arch = "xtensa"),
+    inline(always)
+)]
+pub(crate) fn wait_from(
+    start: u64,
+    timeout_us: u64,
+    mut now_us: impl FnMut() -> u64,
+    mut sample: impl FnMut() -> Result<bool, PollError>,
+) -> Result<(), PollError> {
     for index in 0..POLL_LIMIT {
         if cfg!(feature = "lean-transport") && index == 0 {
             // The start timestamp already establishes the initial deadline.
@@ -294,6 +311,45 @@ mod tests {
                         0
                     }
                 },
+                || {
+                    samples.set(samples.get() + 1);
+                    Ok(false)
+                },
+            ),
+            Err(PollError::Timeout)
+        );
+        assert_eq!(samples.get(), CLOCK_INTERVAL);
+    }
+
+    #[test]
+    fn shared_budget_rejects_late_success_across_stages() {
+        let clock = Cell::new(0);
+        let start = clock.get();
+        clock.set(12_000);
+        assert_eq!(wait_from(start, 25_000, || clock.get(), || Ok(true)), Ok(()));
+        clock.set(24_999);
+        assert_eq!(deadline(start, clock.get(), 25_000), Ok(()));
+        clock.set(25_000);
+        assert_eq!(
+            wait_from(start, 25_000, || clock.get(), || Ok(true)),
+            Err(PollError::Timeout)
+        );
+        // A stop attempt has its own new budget after transfer expiry.
+        assert_eq!(wait(25_000, || clock.get(), || Ok(true)), Ok(()));
+    }
+
+    #[test]
+    fn shared_budget_rejects_regression_and_pending_timeout() {
+        assert_eq!(
+            wait_from(100, 25_000, || 99, || Ok(true)),
+            Err(PollError::ClockRegressed)
+        );
+        let samples = Cell::new(0);
+        assert_eq!(
+            wait_from(
+                100,
+                25_000,
+                || if samples.get() == CLOCK_INTERVAL { 25_100 } else { 100 },
                 || {
                     samples.set(samples.get() + 1);
                     Ok(false)
