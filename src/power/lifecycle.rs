@@ -267,10 +267,10 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             });
         }
         observe(refresh::ProfileEvent::RailBeforeDone);
-        #[cfg(feature = "uniform-frame")]
-        use frame_scan::run_batched as run_frame;
         #[cfg(not(feature = "uniform-frame"))]
         use frame_scan::run as run_frame;
+        #[cfg(feature = "uniform-frame")]
+        use frame_scan::run_batched as run_frame;
         let result = run_frame(source, &mut now_ms, |event| match event {
             Event::Timing(crate::timing::Step::Spv(high)) => {
                 observe(refresh::ProfileEvent::SpvStart);

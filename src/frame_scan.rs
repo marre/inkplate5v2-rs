@@ -225,21 +225,29 @@ mod tests {
     fn uniform_loop_is_bounded_and_stops_on_first_failure() {
         let mut count = 0;
         assert_eq!(
-            uniform_loop(5, || 5, |index| {
-                assert_eq!(index, count);
-                count += 1;
-                Ok::<(), ()>(())
-            }),
+            uniform_loop(
+                5,
+                || 5,
+                |index| {
+                    assert_eq!(index, count);
+                    count += 1;
+                    Ok::<(), ()>(())
+                }
+            ),
             Ok(())
         );
         assert_eq!(count, 720);
 
         let mut count = 0;
         assert_eq!(
-            uniform_loop(5, || 5, |index| {
-                count += 1;
-                if index == 17 { Err(17) } else { Ok(()) }
-            }),
+            uniform_loop(
+                5,
+                || 5,
+                |index| {
+                    count += 1;
+                    if index == 17 { Err(17) } else { Ok(()) }
+                }
+            ),
             Err(Error::Io(17))
         );
         assert_eq!(count, 18);
@@ -247,11 +255,15 @@ mod tests {
         let time = Cell::new(5);
         let mut count = 0;
         assert_eq!(
-            uniform_loop(5, || time.get(), |_| {
-                count += 1;
-                time.set(505);
-                Ok::<(), ()>(())
-            }),
+            uniform_loop(
+                5,
+                || time.get(),
+                |_| {
+                    count += 1;
+                    time.set(505);
+                    Ok::<(), ()>(())
+                }
+            ),
             Err(Error::Timeout)
         );
         assert_eq!(count, 1);
