@@ -243,3 +243,29 @@ DMA and pin operations. This is a timing-sensitive refactor; repeat strict
 logic checks and optical validation after exact-head CI and Codex review.
 
 See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
+
+## Experimental scan-only SPV verification
+
+The optional `lean-spv` feature selects the five-transaction SPV
+experiment described in [scan verification](scan-verification.md).
+Default builds retain the original full transition checks. This feature
+changes only SPV writes while scanning, not startup, bias, full frame
+checks, DMA, timing guards or shutdown. It is not a qualified mode.
+
+Build comparison candidate (only after exact-head CI and independent review):
+
+```sh
+cargo +esp build --release --example demo --features encoded-demo,lean-transport,lean-spv --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+Record the exact checkout, toolchain and ELF hash. Boot must identify the
+experimental feature and report Idle. Follow all staged gates, beginning
+with ARM LOGIC CHECK. The logic-only and bias-only commands do **not**
+exercise the new SPV path; they validate unchanged stages, not this
+experiment. Stop on any failure. Do not authorize powered scanning unless
+the configuration-loss risk, actual rail/edge evidence and the existing
+physical-validation prerequisites are addressed. No automated flashing,
+arming or fault injection into a live panel. If independently authorized,
+compare normal/inverted ordinary Gray4 and encoded timings with the
+same feature set excluding lean-spv, including SPV and both rail-check
+profile fields. Record physical vertical-start dwell and guards separately.

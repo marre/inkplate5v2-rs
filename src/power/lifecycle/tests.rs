@@ -141,6 +141,12 @@ struct Bus<'a> {
     fail_after_pwrup: bool,
     bias_requests: usize,
     vcom_requests: usize,
+    #[cfg(feature = "lean-spv")]
+    fail_spv_write: bool,
+    #[cfg(feature = "lean-spv")]
+    config_loss_on_spv: Option<(u8, u8)>,
+    #[cfg(feature = "lean-spv")]
+    config_loss: Option<(u8, u8)>,
 }
 
 impl<'a> Bus<'a> {
@@ -160,6 +166,12 @@ impl<'a> Bus<'a> {
             fail_after_pwrup: false,
             bias_requests: 0,
             vcom_requests: 0,
+            #[cfg(feature = "lean-spv")]
+            fail_spv_write: false,
+            #[cfg(feature = "lean-spv")]
+            config_loss_on_spv: None,
+            #[cfg(feature = "lean-spv")]
+            config_loss: None,
         }
     }
 
@@ -185,6 +197,14 @@ impl I2c for Bus<'_> {
                 }
                 let registers = crate::power::test_read_registers(address, pointer, data.len());
                 for (value, register) in data.iter_mut().zip(registers) {
+                    #[cfg(feature = "lean-spv")]
+                    if let Some((lost_register, lost_value)) = self.config_loss
+                        && address == 0x20
+                        && register == lost_register
+                    {
+                        *value = lost_value;
+                        continue;
+                    }
                     *value = match (address, register) {
                         (0x20, 0) => (self.out & 0x7f) | if self.pg() { 0x80 } else { 0 },
                         (0x20, 2) => self.out,
@@ -239,7 +259,18 @@ impl I2c for Bus<'_> {
                         if self.out & !data[1] & 0x10 != 0 {
                             assert_eq!(self.event.get(), Some(Event::Stop));
                         }
+                        #[cfg(feature = "lean-spv")]
+                        let spv_fall = self.out & 0x3f == 0x3f && data[1] & 0x3f == 0x3b;
                         self.out = data[1];
+                        #[cfg(feature = "lean-spv")]
+                        if spv_fall {
+                            if let Some(loss) = self.config_loss_on_spv.take() {
+                                self.config_loss = Some(loss);
+                            }
+                            if self.fail_spv_write {
+                                return Err(ErrorKind::Other);
+                            }
+                        }
                         if request && self.fail_after_pwrup {
                             return Err(ErrorKind::Other);
                         }
@@ -955,5 +986,67 @@ mod encoded_refresh {
             assert_eq!(c.scan.starts, 1);
             assert_eq!(c.scan.stops, 1);
         }
+    }
+}
+
+#[cfg(feature = "lean-spv")]
+#[test]
+fn uncertain_spv_write_stops_frame_before_rows_and_keeps_both_errors() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    assert!(c.initialize(&mut delay, || time.get()).is_ok());
+    assert!(c.start(&mut delay, || time.get()).is_ok());
+    c.bus.fail_spv_write = true;
+    c.scan.fail_stop = true;
+    match c.scan_frame(Source::Uniform(0xaa), &mut delay, || time.get(), |_| {}) {
+        Err(OperationError::Frame {
+            primary: frame_scan::Error::Io(FrameIoError::Power(bias::Error::Bus(
+                ErrorKind::Other,
+            ))),
+            cleanup,
+        }) => {
+            assert_eq!(cleanup.transport, Err(ErrorKind::Other));
+            assert!(!cleanup.verified());
+        }
+        _ => panic!("expected uncertain SPV write and retained cleanup error"),
+    }
+    assert_eq!(c.scan.rows, 0);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(matches!(
+        c.scan_frame(Source::Uniform(0xaa), &mut delay, || time.get(), |_| {}),
+        Err(OperationError::InvalidState(State::Faulted))
+    ));
+    assert_eq!(c.scan.rows, 0);
+}
+
+#[cfg(feature = "lean-spv")]
+#[test]
+fn configuration_loss_with_matching_levels_is_detected_at_frame_boundary() {
+    // Model configuration-only failures with still-matching observed levels.
+    // These are intentional detection gaps of the experimental path, not
+    // evidence that such a frame is electrically safe.
+    for (register, value) in [(6, 0xff), (4, 0x80), (0x44, 0x80), (0x46, 0)] {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        assert!(c.initialize(&mut delay, || time.get()).is_ok());
+        assert!(c.start(&mut delay, || time.get()).is_ok());
+        c.bus.config_loss_on_spv = Some((register, value));
+        assert!(matches!(
+            c.scan_frame(Source::Uniform(0xaa), &mut delay, || time.get(), |_| {}),
+            Err(OperationError::Bias { .. })
+        ));
+        assert_eq!(c.scan.rows, 720);
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert!(matches!(
+            c.scan_frame(Source::Uniform(0xaa), &mut delay, || time.get(), |_| {}),
+            Err(OperationError::InvalidState(State::Faulted))
+        ));
+        assert_eq!(c.scan.rows, 720);
     }
 }
