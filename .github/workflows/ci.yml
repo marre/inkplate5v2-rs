@@ -43,3 +43,5 @@ jobs:
         run: cargo build --release --example demo --features encoded-demo,iram-transport --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build lean transport experiment
         run: cargo build --release --example demo --features encoded-demo,lean-transport --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build cycle row guard experiment
+        run: cargo build --release --example demo --features encoded-demo,cycle-row-guards --target xtensa-esp32-none-elf -Zbuild-std=core

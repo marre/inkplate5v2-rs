@@ -88,3 +88,38 @@ The operator-observed functional baseline in PR #41 was 4.769853 s mean full ref
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+## Experimental core-cycle row guards
+
+The opt-in `cycle-row-guards` feature depends on lean-transport and changes
+only the implementation of the six nominal 1 us row guards (TX reset,
+FIFO readiness, post-SPH idle guard and three latch intervals). The default
+path still uses HAL Delay; the candidate uses the existing pinned
+[xtensa-lx timer delay](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/xtensa-lx/src/timer.rs),
+which polls wrapping CCOUNT elapsed cycles, rounded up from the HAL-reported
+CPU frequency. It does not configure the counter or claim exact physical
+pad timing. The application must exclude clock changes, sleep and CCOUNT
+writes during scanning. IRQ latency may extend guards. Existing monotonic
+DMA deadlines, iteration limits, fresh completion/error checks, separate
+TX idle, stop, ownership, reset and latch order remain unchanged. The
+sub-microsecond SPH release guard, vertical-start/settle, power and I2C
+behavior are unchanged. No LGPL/GPL implementation imported.
+
+The pinned [HAL Delay](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/delay.rs)
+uses Instant polling; the experiment measures timer overhead, not a
+shorter requested guard. At 16 MHz, 336 nominal clocks already take 21 us;
+six nominal 1 us guards bring the serial row budget near 27 us even
+before software overhead (some guards may overlap trailing clocks).
+Sub-30 us is a stretch goal, not an electrical requirement.
+
+Use the same toolchain, board and release profile for baseline
+`encoded-demo,lean-transport` and candidate `encoded-demo,cycle-row-guards`.
+Do not combine with lean-SPV or transport-profile for the primary A/B.
+Require green CI and independent Codex review on the exact final head.
+After explicit staged authorization, compare strict 32-row logic tests
+(CL=336, SPH-low=320, LE=1 and pattern counts), sustained repeated/staged
+timings and physical CL/SPH/CKV/LE/reset-related timing. Any mismatch
+requires stopping, not automatic guard adjustment. Only after appropriate
+physical evidence and separate authorization may bias/optical/performance
+regressions be considered. No flash or powered scan authorized by this
+experiment. No measured improvement yet.
