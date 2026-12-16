@@ -5,6 +5,7 @@
 
 use super::{DetachedScan, Pins, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
+use crate::row_attempt::{self, RowIo};
 use crate::scan_profile::{
     PROFILE, Register, SOURCE_RELEASE_GUARD_PERIODS, clock_matches, source_release_guard_cycles,
 };
@@ -101,11 +102,7 @@ pub(crate) enum TransferError {
     Stop(StopFailure),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FailedTransfer {
-    pub(crate) primary: TransferError,
-    pub(crate) stop: Result<(), StopFailure>,
-}
+pub(crate) type FailedTransfer = row_attempt::Failure<TransferError, StopFailure>;
 
 fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
@@ -268,42 +265,7 @@ impl DetachedScan<'_> {
         guard_periods: u32,
         repeat: bool,
     ) -> Result<(), FailedTransfer> {
-        let required = if repeat {
-            TransferState::Completed
-        } else {
-            TransferState::Staged
-        };
-        if self.state != required || self.dma_pending || !self.routed || guard_periods > 12 {
-            self.state = TransferState::Faulted;
-            return Err(FailedTransfer {
-                primary: TransferError::InvalidState,
-                stop: self.stop(),
-            });
-        }
-        self.state = TransferState::Faulted;
-        #[cfg(feature = "transport-profile")]
-        let mut stamps = [now_us(); 9];
-        match self.transfer(
-            guard_periods,
-            repeat,
-            #[cfg(feature = "transport-profile")]
-            &mut stamps,
-        ) {
-            Ok(()) => {
-                self.pins.latch_row();
-                #[cfg(feature = "transport-profile")]
-                {
-                    stamps[8] = now_us();
-                    self.row_profile.record(repeat, stamps);
-                }
-                self.state = TransferState::Completed;
-                Ok(())
-            }
-            Err(primary) => Err(FailedTransfer {
-                primary,
-                stop: self.stop(),
-            }),
-        }
+        row_attempt::run(self, guard_periods, repeat)
     }
 
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
@@ -313,19 +275,6 @@ impl DetachedScan<'_> {
         repeat: bool,
         #[cfg(feature = "transport-profile")] stamps: &mut [u64; 9],
     ) -> Result<(), TransferError> {
-        if repeat || cfg!(feature = "lean-transport") {
-            // Completed follows finite EOF, drain, explicit stop/clear
-            // and latch. Staged follows a buffer-only operation from
-            // Ready, Completed or Staged; routing from Ready already
-            // explicitly stopped the link. send_row_with_guard checks
-            // routed, the required state and !dma_pending before entry.
-            // No other owner can start the link. Preserve the full
-            // stopped predicate; failure still requests explicit stop
-            // and faults the owner. Skip only redundant stop commands.
-            self.verify_stopped().map_err(TransferError::Stop)?;
-        } else {
-            self.stop().map_err(TransferError::Stop)?;
-        }
         #[cfg(feature = "transport-profile")]
         {
             stamps[1] = now_us();
@@ -433,5 +382,78 @@ impl DetachedScan<'_> {
             stamps[7] = now_us();
         }
         Ok(())
+    }
+}
+
+impl RowIo for DetachedScan<'_> {
+    type Error = TransferError;
+    type StopError = StopFailure;
+    #[cfg(feature = "transport-profile")]
+    type Context = [u64; 9];
+    #[cfg(not(feature = "transport-profile"))]
+    type Context = ();
+
+    #[inline(always)]
+    fn status(&self) -> (TransferState, bool, bool) {
+        (self.state, self.dma_pending, self.routed)
+    }
+
+    #[inline(always)]
+    fn set_state(&mut self, state: TransferState) {
+        self.state = state;
+    }
+
+    #[inline(always)]
+    fn invalid_error() -> Self::Error {
+        TransferError::InvalidState
+    }
+
+    #[inline(always)]
+    fn stop_error(error: Self::StopError) -> Self::Error {
+        TransferError::Stop(error)
+    }
+
+    #[inline(always)]
+    fn begin_context(&mut self) -> Self::Context {
+        #[cfg(feature = "transport-profile")]
+        {
+            [now_us(); 9]
+        }
+    }
+
+    #[inline(always)]
+    fn verify(&mut self) -> Result<(), Self::StopError> {
+        self.verify_stopped()
+    }
+
+    #[inline(always)]
+    fn stop(&mut self) -> Result<(), Self::StopError> {
+        DetachedScan::stop(self)
+    }
+
+    #[inline(always)]
+    fn transfer_stopped(
+        &mut self,
+        guard_periods: u32,
+        repeat: bool,
+        _context: &mut Self::Context,
+    ) -> Result<(), Self::Error> {
+        self.transfer(
+            guard_periods,
+            repeat,
+            #[cfg(feature = "transport-profile")]
+            _context,
+        )
+    }
+
+    #[inline(always)]
+    fn latch(&mut self, _repeat: bool, _context: Self::Context) {
+        self.pins.latch_row();
+        #[cfg(feature = "transport-profile")]
+        {
+            let mut stamps = _context;
+            stamps[8] = now_us();
+            self.row_profile.record(_repeat, stamps);
+        }
     }
 }

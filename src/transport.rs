@@ -6,6 +6,7 @@
 //! panel pins are never handed to its eager parallel-output constructor.
 
 use crate::resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
+use crate::row_attempt::TransferState;
 use esp_hal::{
     Blocking,
     dma::DmaTxBuf,
@@ -81,16 +82,6 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
     pad
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum TransferState {
-    Unconfigured,
-    Ready,
-    Staged,
-    // Last finite row completed, its immutable DMA bytes remain available.
-    Completed,
-    Faulted,
-}
-
 /// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
 /// Initially detached; powered routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
@@ -152,12 +143,7 @@ impl DetachedScan<'_> {
         &mut self,
         packed: &[u8; DMA_ROW_BYTES],
     ) -> Result<(), registers::TransferError> {
-        if self.dma_pending
-            || !matches!(
-                self.state,
-                TransferState::Ready | TransferState::Staged | TransferState::Completed
-            )
-        {
+        if !self.state.can_stage(self.dma_pending) {
             return Err(registers::TransferError::InvalidState);
         }
         self.buffer.fill(packed);

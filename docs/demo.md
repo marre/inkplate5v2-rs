@@ -227,3 +227,17 @@ layout may shift SPH timing: after exact-head CI and Codex review, perform
 the strict logic-only check first, stop on any mismatch, use the separate
 timing sweep if needed, and independently authorize each powered stage.
 Do not enable additional instrumentation for the first comparison.
+
+The operator's lean-transport comparison on intended 05b7ec6a succeeded:
+32 strict logic rows at 336/320/1, staged 16 rows in 867 us, repeated 16
+in 778 us, bias check 773017 us, encoded refresh 3541730 us (scan 2761229,
+uniform rows 1755128, image rows 470018, shutdown 701888). Visual appearance
+accepted. Exact ELF identity and physical rail/pad measurements not supplied.
+Compared with IRAM-only, 110500 us (3.03%) elapsed reduction.
+
+The shared row-attempt sequencing now has host operation-trace tests for
+first/subsequent staged rows, repeated rows, preflight failure, explicit stop
+failure, invalid ownership/guard and transfer failure. The target adapter
+uses that same sequencing, with unchanged low-level reset, descriptor,
+DMA and pin operations. This is a timing-sensitive refactor; repeat strict
+logic checks and optical validation after exact-head CI and Codex review.
