@@ -91,3 +91,52 @@ and minimum physical guards must be verified, not inferred.
   optical regression only after appropriate physical checks. No automatic
   flash or panel power. Merge in dependency order. A successful old device
   run is not proof of edge timing after a refactor.
+
+## Speed optimization profile experiment (stacked on #58)
+
+The existing release profile optimizes for size (`opt-level = "s"`).
+Try a separate `release-speed` profile inheriting every release setting
+except `opt-level = 3`. Both variants use the exact same source revision,
+resolved dependencies, toolchain, board and features. No driver logic,
+register operations, I2S clock, waveform, guards or power behavior are
+intentionally changed. Code layout, inlining, MMIO/edge latency and
+IRAM/flash size can change substantially; neither prior strict counts nor
+a successful link establish physical timing equivalence.
+
+The comparator is #58's cycle-row-guards release build, not lean-SPV or
+shared-transfer-deadline. The operator reported 3885075 us full refresh,
+3103677 us scan, 1571362 us uniform rows and 993358 us image rows; the
+second logic-only report had 799/692 us staged/repeated totals for 16
+each. Running ELF identity and physical pulse/rail measurements remain
+unconfirmed. See [#58](https://github.com/marre/inkplate5v2-rs/pull/58).
+Fixed-row-layout #59 and shared-transfer-deadline #60 showed marginal
+logic-only timing results; neither is included in this experiment.
+
+Build both ELFs from the same commit, recording exact toolchain versions,
+dependency resolution and ELF SHA-256. Do not mix builds with other
+features or change the source-release guard in the initial comparison.
+
+```sh
+cargo +esp build --release --example demo --features encoded-demo,cycle-row-guards --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --profile release-speed --example demo --features encoded-demo,cycle-row-guards --target xtensa-esp32-none-elf -Zbuild-std=core
+sha256sum target/xtensa-esp32-none-elf/{release,release-speed}/examples/demo
+```
+
+Record ELF sizes and, where tooling is available, linked IRAM/DRAM/flash
+section sizes and the start_and_release symbol/assembly. The raw ELF file
+size includes debug information and is not the flashed image size.
+CI links both configurations. No startup banner distinguishes profiles:
+identify the exact ELF before flashing, not merely the feature banner.
+
+Require green CI and independent Codex review on the exact final commit
+before flashing either test build. Start with repeated strict logic-only
+checks, including CL=336, SPH-low=320, LE=1 and pattern counts; compare
+staged and repeated timing separately, and check physical CL/SPH/CKV/LE
+timing. If a count differs, stop rather than adjust guards silently.
+Compare CPU-only BENCH ROWS if desired without changing panel state.
+Bias and normal/inverted refresh require the existing staged physical
+evidence and separate authorization. No powered test is requested here.
+Compare scan time, row phases, optical result and code size before
+selecting any profile. Keep the default release profile unchanged.
+No local compilation or new measured gain is claimed. No external code
+imported.
