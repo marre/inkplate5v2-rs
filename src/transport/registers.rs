@@ -98,6 +98,11 @@ pub(crate) enum TransferError {
     BurstConfiguration,
     DescriptorAddress,
     StaleDmaStatus(u32),
+    #[cfg(all(feature = "uniform-frame", feature = "demo"))]
+    UniformCounts {
+        index: usize,
+        sample: crate::power::lifecycle::diagnostic::TimingSample,
+    },
     Poll(PollError),
     Stop(StopFailure),
 }
@@ -268,11 +273,87 @@ impl DetachedScan<'_> {
         row_attempt::run(self, guard_periods, repeat)
     }
 
+    #[inline(always)]
+    fn prepare_descriptor(&mut self, repeat: bool) -> Result<usize, TransferError> {
+        if !repeat {
+            self.buffer
+                .set_burst_config(BurstConfig::Enabled)
+                .map_err(|_| TransferError::BurstConfiguration)?;
+        }
+        let descriptor = self.buffer.prepare().start as usize;
+        if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
+            return Err(TransferError::DescriptorAddress);
+        }
+        Ok(descriptor)
+    }
+
+    #[cfg(feature = "uniform-frame")]
+    #[esp_hal::ram]
+    pub(super) fn send_uniform_rows(
+        &mut self,
+        start_ms: u64,
+        mut observe: Option<&mut dyn FnMut(usize, bool) -> Result<(), TransferError>>,
+    ) -> Result<(), FailedTransfer> {
+        let valid = self.state == TransferState::Staged && !self.dma_pending && self.routed;
+        self.state = TransferState::Faulted;
+        let result = (|| {
+            if !valid {
+                return Err(TransferError::InvalidState);
+            }
+            self.verify_stopped().map_err(TransferError::Stop)?;
+            // Fixed immutable finite descriptor; classic ESP32 TX has
+            // auto write-back disabled. Each row still proves quiescence.
+            let descriptor = self.prepare_descriptor(false)?;
+            crate::frame_scan::uniform_loop(
+                start_ms,
+                || now_us() / 1000,
+                |index| {
+                    if let Some(callback) = observe.as_mut() {
+                        callback(index, false)?;
+                    }
+                    let mut context = self.begin_context();
+                    self.transfer(
+                        SOURCE_RELEASE_GUARD_PERIODS,
+                        index != 0,
+                        Some(descriptor),
+                        #[cfg(feature = "transport-profile")]
+                        &mut context,
+                    )?;
+                    self.latch(index != 0, context);
+                    if let Some(callback) = observe.as_mut() {
+                        callback(index, true)?;
+                    }
+                    Ok(())
+                },
+            )
+            .map_err(|error| match error {
+                crate::frame_scan::Error::Io(primary) => primary,
+                crate::frame_scan::Error::ClockRegressed => {
+                    TransferError::Poll(PollError::ClockRegressed)
+                }
+                _ => TransferError::Poll(PollError::Timeout),
+            })?;
+            // Last transfer already established finite EOF, idle and stop.
+            self.verify_stopped().map_err(TransferError::Stop)
+        })();
+        match result {
+            Ok(()) => {
+                self.state = TransferState::Completed;
+                Ok(())
+            }
+            Err(primary) => Err(row_attempt::Failure {
+                primary,
+                stop: self.stop(),
+            }),
+        }
+    }
+
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     fn transfer(
         &mut self,
         guard_periods: u32,
         repeat: bool,
+        #[cfg(feature = "uniform-frame")] prepared_descriptor: Option<usize>,
         #[cfg(feature = "transport-profile")] stamps: &mut [u64; 9],
     ) -> Result<(), TransferError> {
         #[cfg(feature = "transport-profile")]
@@ -286,17 +367,13 @@ impl DetachedScan<'_> {
         }
         // Let the HAL validate alignment and descriptor configuration for
         // burst transfers before enabling them in the peripheral.
-        if !repeat {
-            self.buffer
-                .set_burst_config(BurstConfig::Enabled)
-                .map_err(|_| TransferError::BurstConfiguration)?;
-        }
-        let descriptor = self.buffer.prepare().start as usize;
-        // The link register stores the low 20 bits of a DRAM descriptor
-        // address. Refuse truncation of an unexpected address.
-        if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
-            return Err(TransferError::DescriptorAddress);
-        }
+        #[cfg(feature = "uniform-frame")]
+        let descriptor = match prepared_descriptor {
+            Some(descriptor) => descriptor,
+            None => self.prepare_descriptor(repeat)?,
+        };
+        #[cfg(not(feature = "uniform-frame"))]
+        let descriptor = self.prepare_descriptor(repeat)?;
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: I2S1 is exclusively owned by self.parallel, the link
@@ -441,6 +518,8 @@ impl RowIo for DetachedScan<'_> {
         self.transfer(
             guard_periods,
             repeat,
+            #[cfg(feature = "uniform-frame")]
+            None,
             #[cfg(feature = "transport-profile")]
             _context,
         )

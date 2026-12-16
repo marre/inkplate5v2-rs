@@ -181,6 +181,39 @@ impl<'d> DiagnosticScan for ScanSlot<'d> {
         Ok(())
     }
 
+    #[cfg(feature = "uniform-frame")]
+    fn measured_uniform(
+        &mut self,
+        probe: &mut Self::Probe,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        use super::registers::TransferError;
+        use crate::power::lifecycle::diagnostic::EXPECTED;
+        use crate::scan_profile::SOURCE_RELEASE_GUARD_PERIODS;
+
+        let scan = self.active()?;
+        scan.stage(row).map_err(ScanError::Stage)?;
+        let result = scan.send_uniform_rows(
+            start_ms,
+            Some(&mut |index, after| {
+                if after {
+                    let sample = probe.end_row(row[0], SOURCE_RELEASE_GUARD_PERIODS);
+                    if sample.counts != EXPECTED || !sample.data_matches() {
+                        return Err(TransferError::UniformCounts { index, sample });
+                    }
+                } else {
+                    probe.begin_row();
+                }
+                Ok(())
+            }),
+        );
+        for unit in probe.units() {
+            unit.pause();
+        }
+        result.map_err(ScanError::Transfer)
+    }
+
     fn measured_row(
         &mut self,
         probe: &mut Self::Probe,

@@ -193,6 +193,17 @@ impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
     fn repeat_row(&mut self) -> Result<(), Self::Error> {
         self.send_repeated().map_err(ScanError::Transfer)
     }
+
+    #[cfg(feature = "uniform-frame")]
+    fn uniform_rows(
+        &mut self,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        self.stage(row).map_err(ScanError::Stage)?;
+        self.send_uniform_rows(start_ms, None)
+            .map_err(ScanError::Transfer)
+    }
 }
 
 pub(crate) struct ScanSlot<'d> {
@@ -261,6 +272,15 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
 
     fn repeat_row(&mut self) -> Result<(), Self::Error> {
         self.active()?.send_repeated().map_err(ScanError::Transfer)
+    }
+
+    #[cfg(feature = "uniform-frame")]
+    fn uniform_rows(
+        &mut self,
+        row: &[u8; DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        crate::power::lifecycle::FrameScan::uniform_rows(self.active()?, row, start_ms)
     }
 }
 

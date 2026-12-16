@@ -123,3 +123,16 @@ Promote the direct-store loop developed independently in this repository's #48 C
 ## LUT and DMA preparation performance hypotheses
 
 Reference inspected: [Soldered Arduino Inkplate5V2 driver](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/boards/Inkplate5V2/Inkplate5V2Driver.cpp) and [UtilI2S](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/system/UtilI2S/UtilI2S.cpp). Observations only: 32-bit lookup entries, tables generated outside scan, instruction RAM annotations, one DMA row buffer and reusable descriptor layout. No LGPL code or tables imported. The diagnostic kernels derive from this BSP's MIT waveform, existing Gray4 mapping and tested physical row contract. Data and instruction placement use the pinned HAL ram attribute; the isolated DMA buffer test uses public HAL buffer operations without connecting a peripheral. No claim of formal clean-room development or electrical equivalence to the vendor sender.
+
+## Uniform frame experiment
+
+The maintainer confirmed ownership of original display-specific contributions
+to the EPDPi fork (2026-12-16); this does not establish rights to incorporated
+third-party code. The earlier uniform-frame design in
+[EPDPi #5](https://github.com/marre/epdpi/pull/5) and
+[MicroPython epd_i2s.c](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c)
+inform the functional requirement to amortize immutable descriptor preparation
+across a frame. This experiment extends the existing Apache-2.0 BSP transfer
+with its own finite-list/auto-stop checks; no EPDPi or vendor code is imported.
+The pinned HAL scoped TX buffer's prepare/auto-write-back contract is the
+descriptor reuse basis. No claim of independent clean-room development.

@@ -89,6 +89,19 @@ impl FrameScan for Scan<'_> {
         self.repeats += 1;
         self.send_row(&row)
     }
+
+    #[cfg(feature = "uniform-frame")]
+    fn uniform_rows(
+        &mut self,
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        _start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        self.send_row(row)?;
+        for _ in 1..crate::HEIGHT {
+            self.repeat_row()?;
+        }
+        Ok(())
+    }
 }
 
 impl diagnostic::DiagnosticScan for Scan<'_> {
@@ -96,6 +109,16 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
 
     fn attach_probe(&mut self, _: &mut ()) -> Result<(), Self::Error> {
         Ok(())
+    }
+
+    #[cfg(feature = "uniform-frame")]
+    fn measured_uniform(
+        &mut self,
+        _: &mut (),
+        row: &[u8; crate::scanline::DMA_ROW_BYTES],
+        start_ms: u64,
+    ) -> Result<(), Self::Error> {
+        self.uniform_rows(row, start_ms)
     }
 
     fn measured_row(
@@ -514,8 +537,16 @@ fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
     for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
         assert_eq!(*actual, Some((expected_guard, index % 2 == 1)));
     }
-    assert_eq!(c.scan.rows, 32);
-    assert_eq!(c.scan.repeats, 16);
+    #[cfg(not(feature = "uniform-frame"))]
+    {
+        assert_eq!(c.scan.rows, 32);
+        assert_eq!(c.scan.repeats, 16);
+    }
+    #[cfg(feature = "uniform-frame")]
+    {
+        assert_eq!(c.scan.rows, 32 + 4 * 720);
+        assert_eq!(c.scan.repeats, 16 + 4 * 719);
+    }
     assert_eq!(c.scan.starts, 1);
     assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Idle);
