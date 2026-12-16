@@ -41,3 +41,8 @@ opt-level = "s"
 debug = true
 lto = "fat"
 codegen-units = 1
+
+# Experimental A/B against release: change optimization level only.
+[profile.release-speed]
+inherits = "release"
+opt-level = 3
