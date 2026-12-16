@@ -593,10 +593,7 @@ fn timing_sweep_records_all_guards_and_never_qualifies_power() {
         }
     }
     for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
-        assert_eq!(
-            *actual,
-            Some(([0, 1, 2, 3, 4, 6, 8, 12][index / 4], false))
-        );
+        assert_eq!(*actual, Some(([0, 1, 2, 3, 4, 6, 8, 12][index / 4], false)));
     }
     assert_eq!(c.scan.rows, 32);
     assert_eq!(c.scan.repeats, 0);
