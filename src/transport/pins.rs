@@ -82,14 +82,13 @@ impl Pins<'_> {
     }
 
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
-    pub(super) fn latch_row(&mut self) {
+    pub(super) fn latch_row<const BATCH: bool>(&mut self) {
         self.ckv.set_low();
-        let delay = Delay::new();
-        delay.delay_micros(1);
+        registers::row_guard::<BATCH>();
         self.le.set_high();
-        delay.delay_micros(1);
+        registers::row_guard::<BATCH>();
         self.le.set_low();
-        delay.delay_micros(1);
+        registers::row_guard::<BATCH>();
     }
 }
 
