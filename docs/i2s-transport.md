@@ -149,3 +149,37 @@ the observed count. D2 tests the effect of a longer dwell on total CL
 without shortening the original trailing interval. Record both ranges,
 elapsed time, ELF hash and shutdown status for every trial. No result
 arms a refresh or establishes physical drain.
+
+### Guard 2 stop-delay trials
+
+On 2026-12-16 the attached ESP32 v3.1 ran the release demo from
+`b61c6e49c321386b24811465ff615d95672822d0` with `encoded-demo,uniform-fast-probe`
+(ELF SHA-256 `b4781c61802bc8f37635f30681b0e9da09621e59993b5882b0a5970aff69271b`,
+espflash 4.7.0). Each fresh boot reached Idle. Each trial passed the
+data and LE checks for four 720-row batches and reported verified digital
+shutdown and Faulted. No bias or refresh was requested.
+
+| Trial | CL range | SPH-low range | Instrumented us/row |
+| --- | ---: | ---: | ---: |
+| CHECK | 364–393 | 317–318 | 46.28 |
+| G1 | 365–385 | 319 | 46.63 |
+| G2 | 367–386 | 320 | 47.18 |
+| G3 | 368–387 | 321 | 46.97 |
+| D2 | 383–412 | 317–318 | 47.35 |
+
+G2 met the SPH target but exceeded 336 CL by 31–50 clocks. To isolate
+software delay overhead, repeat `ARM UNIFORM FAST G2` on the new ELF,
+then use these one-shot commands on separate verified Idle boots under
+the same review and operator gates. All retain guard 2.
+
+| Command | Delay after SPH release before requesting stop |
+| --- | --- |
+| `ARM UNIFORM FAST G2T16` | 16 nominal CL periods via CPU cycles (1 us) |
+| `ARM UNIFORM FAST G2T8` | 8 nominal CL periods via CPU cycles (0.5 us) |
+| `ARM UNIFORM FAST G2T0` | No added delay |
+
+The last trial measures the software stop path alone. Shorter delays
+could truncate padding. Stop testing on any failed check or uncertain
+shutdown. If SPH shifts, reestablish the release guard before attributing
+differences to the tail. Even an exact 336/320 count cannot establish
+the last data edge or latch timing without physical measurement.

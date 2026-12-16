@@ -635,12 +635,16 @@ fn uniform_batch_failure_does_not_authorize_bias() {
 #[test]
 fn fast_uniform_characterization_never_arms_bias() {
     use crate::FastTrial::*;
+    use crate::StopDelay::{Micros, Periods};
     for (trial, guard, dwell) in [
-        (Control, 0, 1),
-        (Guard1, 1, 1),
-        (Guard2, 2, 1),
-        (Guard3, 3, 1),
-        (LongerDwell, 0, 2),
+        (Control, 0, Micros(1)),
+        (Guard1, 1, Micros(1)),
+        (Guard2, 2, Micros(1)),
+        (Guard3, 3, Micros(1)),
+        (LongerDwell, 0, Micros(2)),
+        (Guard2Tail16, 2, Periods(16)),
+        (Guard2Tail8, 2, Periods(8)),
+        (Guard2Tail0, 2, Periods(0)),
     ] {
         assert_eq!(trial.timing(), (guard, dwell));
         let event = Cell::new(None);

@@ -97,18 +97,32 @@ pub enum FastTrial {
     Guard2,
     Guard3,
     LongerDwell,
+    Guard2Tail16,
+    Guard2Tail8,
+    Guard2Tail0,
 }
 
-#[cfg(feature = "uniform-fast-probe")]
+#[cfg(all(feature = "uniform-fast-probe", any(test, target_arch = "xtensa")))]
 impl FastTrial {
-    /// Nominal EOF-to-SPH guard in CL periods and SPH-to-stop dwell in us.
-    pub const fn timing(self) -> (u32, u32) {
+    /// Nominal EOF-to-SPH guard in CL periods and delay before explicit stop.
+    pub(crate) const fn timing(self) -> (u32, StopDelay) {
+        use StopDelay::{Micros, Periods};
         match self {
-            Self::Control => (0, 1),
-            Self::Guard1 => (1, 1),
-            Self::Guard2 => (2, 1),
-            Self::Guard3 => (3, 1),
-            Self::LongerDwell => (0, 2),
+            Self::Control => (0, Micros(1)),
+            Self::Guard1 => (1, Micros(1)),
+            Self::Guard2 => (2, Micros(1)),
+            Self::Guard3 => (3, Micros(1)),
+            Self::LongerDwell => (0, Micros(2)),
+            Self::Guard2Tail16 => (2, Periods(16)),
+            Self::Guard2Tail8 => (2, Periods(8)),
+            Self::Guard2Tail0 => (2, Periods(0)),
         }
     }
+}
+
+#[cfg(all(feature = "uniform-fast-probe", any(test, target_arch = "xtensa")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopDelay {
+    Micros(u32),
+    Periods(u32),
 }

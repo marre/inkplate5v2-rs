@@ -422,7 +422,15 @@ impl DetachedScan<'_> {
         descriptor: usize,
         trial: crate::FastTrial,
     ) -> Result<(), TransferError> {
-        let (guard, dwell_us) = trial.timing();
+        use crate::StopDelay;
+        let (guard, dwell) = trial.timing();
+        // Compute before starting DMA. Fixed trials request at most 16 periods.
+        let cycles = match dwell {
+            StopDelay::Periods(n) => {
+                source_release_guard_cycles(esp_hal::clock::cpu_clock().as_hz()) * n
+            }
+            StopDelay::Micros(_) => 0,
+        };
         reset_stopped();
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
@@ -446,7 +454,11 @@ impl DetachedScan<'_> {
         // fresh EOF, then allow nominal trailing clocks before stopping.
         // This is not a proof of physical drain.
         start_and_release(&mut self.pins, guard).map_err(TransferError::Poll)?;
-        esp_hal::delay::Delay::new().delay_micros(dwell_us);
+        match dwell {
+            StopDelay::Micros(us) => esp_hal::delay::Delay::new().delay_micros(us),
+            StopDelay::Periods(0) => {}
+            StopDelay::Periods(_) => esp_hal::xtensa_lx::timer::delay(cycles),
+        }
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(ROW_TIMEOUT_US, now_us, || {
