@@ -195,11 +195,7 @@ impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
     }
 
     #[cfg(feature = "uniform-frame")]
-    fn uniform_rows(
-        &mut self,
-        row: &[u8; DMA_ROW_BYTES],
-        start_ms: u64,
-    ) -> Result<(), Self::Error> {
+    fn uniform_rows(&mut self, row: &[u8; DMA_ROW_BYTES], start_ms: u64) -> Result<(), Self::Error> {
         self.stage(row).map_err(ScanError::Stage)?;
         self.send_uniform_rows(start_ms, None)
             .map_err(ScanError::Transfer)
@@ -275,11 +271,7 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
     }
 
     #[cfg(feature = "uniform-frame")]
-    fn uniform_rows(
-        &mut self,
-        row: &[u8; DMA_ROW_BYTES],
-        start_ms: u64,
-    ) -> Result<(), Self::Error> {
+    fn uniform_rows(&mut self, row: &[u8; DMA_ROW_BYTES], start_ms: u64) -> Result<(), Self::Error> {
         crate::power::lifecycle::FrameScan::uniform_rows(self.active()?, row, start_ms)
     }
 }

@@ -47,7 +47,7 @@ pub(crate) enum Error<E> {
 
 // Conservative bring-up limit, not a performance target. Each individual
 // row transfer and I2C transaction must also have its own finite deadline.
-pub(crate) const FRAME_TIMEOUT_MS: u64 = 500;
+const FRAME_TIMEOUT_MS: u64 = 500;
 
 fn check<E>(start: u64, now: u64) -> Result<(), Error<E>> {
     match now.checked_sub(start) {
@@ -102,42 +102,39 @@ fn run_inner<E>(
         perform(Event::Timing(step)).map_err(Error::Io)?;
     }
     perform(Event::RowsStart).map_err(Error::Io)?;
-    #[cfg(feature = "uniform-frame")]
-    if batch_uniform && matches!(source, Source::Uniform(_)) {
-        check(start, now_ms())?;
-        perform(Event::UniformRows {
-            row: &packed,
-            start_ms: start,
-        })
-        .map_err(Error::Io)?;
-        check(start, now_ms())?;
-    } else {
-        for y in 0..HEIGHT {
-            check(start, now_ms())?;
-            perform_row(
-                source,
-                image,
-                phase.as_ref(),
-                y,
-                &mut packed,
-                &mut logical,
-                &mut perform,
-            )?;
-        }
-    }
     #[cfg(not(feature = "uniform-frame"))]
+    let _ = batch_uniform;
     for y in 0..HEIGHT {
-        let _ = batch_uniform;
         check(start, now_ms())?;
-        perform_row(
-            source,
-            image,
-            phase.as_ref(),
-            y,
-            &mut packed,
-            &mut logical,
-            &mut perform,
-        )?;
+        #[cfg(feature = "uniform-frame")]
+        if batch_uniform && matches!(source, Source::Uniform(_)) {
+            perform(Event::UniformRows {
+                row: &packed,
+                start_ms: start,
+            })
+            .map_err(Error::Io)?;
+            check(start, now_ms())?;
+            break;
+        }
+        if let (Some(frame), Some(phase)) = (image, phase.as_ref()) {
+            let row = &frame.as_bytes()[y * ROW_BYTES..(y + 1) * ROW_BYTES];
+            let row: &[u8; ROW_BYTES] = row.try_into().expect("checked native frame");
+            phase.encode(row, &mut logical);
+            pack_gray_row(&logical, &mut packed);
+        }
+        let event = if y != 0 && matches!(source, Source::Uniform(_)) {
+            Event::RepeatRow
+        } else {
+            Event::Row(&packed)
+        };
+        #[cfg(feature = "encoded-demo")]
+        let event = match source {
+            Source::Encoded { frame, phase } => {
+                Event::Row(frame.row(phase, y).ok_or(Error::InvalidPhase)?)
+            }
+            _ => event,
+        };
+        perform(event).map_err(Error::Io)?;
     }
     perform(Event::RowsEnd).map_err(Error::Io)?;
     for &step in FRAME_SETTLE {
@@ -145,36 +142,6 @@ fn run_inner<E>(
         perform(Event::Timing(step)).map_err(Error::Io)?;
     }
     check(start, now_ms())
-}
-
-fn perform_row<E>(
-    source: Source<'_>,
-    image: Option<Frame<'_>>,
-    phase: Option<&GrayPhase>,
-    y: usize,
-    packed: &mut [u8; DMA_ROW_BYTES],
-    logical: &mut [u8; DRIVE_ROW_BYTES],
-    perform: &mut impl FnMut(Event<'_>) -> Result<(), E>,
-) -> Result<(), Error<E>> {
-    if let (Some(frame), Some(phase)) = (image, phase) {
-        let row = &frame.as_bytes()[y * ROW_BYTES..(y + 1) * ROW_BYTES];
-        let row: &[u8; ROW_BYTES] = row.try_into().expect("checked native frame");
-        phase.encode(row, logical);
-        pack_gray_row(logical, packed);
-    }
-    let event = if y != 0 && matches!(source, Source::Uniform(_)) {
-        Event::RepeatRow
-    } else {
-        Event::Row(packed)
-    };
-    #[cfg(feature = "encoded-demo")]
-    let event = match source {
-        Source::Encoded { frame, phase } => {
-            Event::Row(frame.row(phase, y).ok_or(Error::InvalidPhase)?)
-        }
-        _ => event,
-    };
-    perform(event).map_err(Error::Io)
 }
 
 /// The target uses the same monotonic epoch as the outer frame scanner.

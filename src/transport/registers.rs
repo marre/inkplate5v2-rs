@@ -311,15 +311,19 @@ impl DetachedScan<'_> {
                     if let Some(callback) = observe.as_mut() {
                         callback(index, false)?;
                     }
-                    let mut context = self.begin_context();
+                    #[cfg(feature = "transport-profile")]
+                    let mut stamps = self.begin_context();
                     self.transfer(
                         SOURCE_RELEASE_GUARD_PERIODS,
                         index != 0,
                         Some(descriptor),
                         #[cfg(feature = "transport-profile")]
-                        &mut context,
+                        &mut stamps,
                     )?;
-                    self.latch(index != 0, context);
+                    #[cfg(feature = "transport-profile")]
+                    self.latch(index != 0, stamps);
+                    #[cfg(not(feature = "transport-profile"))]
+                    self.pins.latch_row();
                     if let Some(callback) = observe.as_mut() {
                         callback(index, true)?;
                     }
@@ -331,7 +335,8 @@ impl DetachedScan<'_> {
                 crate::frame_scan::Error::ClockRegressed => {
                     TransferError::Poll(PollError::ClockRegressed)
                 }
-                _ => TransferError::Poll(PollError::Timeout),
+                crate::frame_scan::Error::Timeout => TransferError::Poll(PollError::Timeout),
+                crate::frame_scan::Error::InvalidPhase => TransferError::InvalidState,
             })?;
             // Last transfer already established finite EOF, idle and stop.
             self.verify_stopped().map_err(TransferError::Stop)
