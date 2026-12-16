@@ -209,3 +209,47 @@ Use the same ELF and fresh verified Idle boots. Stop on any failed
 check, shifted SPH count or uncertain shutdown. Clearing TX_START
 earlier could truncate the tail. Preserve the 336 minimum and require
 physical edge measurements before drawing conclusions about drain.
+
+### Decision: retain automatic TX stop
+
+On 2026-12-16, revision 716f675 produced 336–345 CL on all three
+G2X0 boots. Min/max alone did not establish how often extra clocks
+occurred. Revision `787fcfee17304f115fe18926cee1427da7963071` adds a
+per-pattern histogram after the counters pause. Bins 0–15 count CL
+336–351 respectively. Bin 16 counts all CL ≥352. Exact minima and
+maxima are still reported. Counts below 336 still fail immediately.
+
+The same Inkplate 5 Gen 2 (classic ESP32 v3.1, 40 MHz crystal, 4 MB
+flash) ran the release demo with `encoded-demo,uniform-fast-probe`,
+Xtensa rustc 1.100.0-nightly (860c29730), esp-hal 7d89defe and espflash
+4.7.0. ELF SHA-256
+`d7ca5a685da4d6dbcea19d3fc08269c05f2fc67b2cb8ff4ecbfe689d2e5b7e2a`.
+Each command started from verified Idle on a fresh boot. Each uniform
+run comprised 720 rows each of AA, 55, 00 and FF in that order.
+
+| Command suffix | Boots | Uniform CL observations per boot | Exactly 336 per boot |
+| --- | ---: | --- | ---: |
+| LOGIC CHECK (automatic stop) | 3 | 336 throughout | 2880 |
+| G2X0 | 4 | 743 at 336, 2137 at 345 | 743 |
+| G2T0 | 2 | 720 at 339, 2160 at 348 | 0 |
+| G2X8 | 1 | 720 at 344, 2160 at 353 | 0 |
+| G2T8 | 1 | 370 at 347, 2510 at 352–357 | 0 |
+
+All 11 runs passed SPH-low 320, LE and monitored data checks and reported
+verified digital shutdown. Each strict run also passed 32 ordinary rows
+and returned Idle. The eight characterization runs ended Faulted as
+designed. No bias or refresh was requested.
+
+On each G2X0 boot the four patterns had 2, 1, 22 and 718 exact rows.
+Pattern and position were coupled, so this cannot identify a data-dependent
+cause. The two zero-delay orders shifted both observed counts by three
+clocks while preserving a nine-clock separation. An eight-period delay
+still left multiple counts. The timer read in wait_edge after release
+is one possible contributor, but these pad counts cannot isolate it.
+
+Reject the tested free-running variants for refresh. Even the closest
+variant overshot on 74.2% of rows. A constant delay cannot align both
+observed counts by a fixed offset. Keep the existing automatic-stop
+path and strict 336/320/1 acceptance criteria. These observations apply
+to the tested ELF and do not establish physical setup/hold, rail voltages,
+optical equivalence or a production speedup.
