@@ -26,6 +26,7 @@ struct Scan<'a> {
     stops: usize,
     fail_row: Option<usize>,
     bad_count_row: Option<usize>,
+    diagnostic_guards: [Option<(u32, bool)>; 32],
     #[cfg(feature = "encoded-demo")]
     trace: Option<std::vec::Vec<[u8; crate::scanline::DMA_ROW_BYTES]>>,
     #[cfg(feature = "encoded-demo")]
@@ -104,6 +105,7 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
         guard_periods: u32,
         repeat: bool,
     ) -> Result<diagnostic::TimingSample, Self::Error> {
+        self.diagnostic_guards[self.rows] = Some((guard_periods, repeat));
         if repeat {
             assert_eq!(self.last_row.as_ref(), Some(row));
             self.repeat_row()?;
@@ -278,6 +280,7 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             stops: 0,
             fail_row: None,
             bad_count_row: None,
+            diagnostic_guards: [None; 32],
             #[cfg(feature = "encoded-demo")]
             trace: None,
             #[cfg(feature = "encoded-demo")]
@@ -502,6 +505,15 @@ fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
     let report = c.logic_check(&mut (), &mut delay, || time.get()).unwrap();
     assert_eq!(report.rows, 32);
     assert_eq!(report.counts, diagnostic::EXPECTED);
+    // Independent expectations from the characterized builds, not the
+    // implementation's selected constant or the mock's returned counts.
+    #[cfg(feature = "iram-transport")]
+    let expected_guard = 2;
+    #[cfg(not(feature = "iram-transport"))]
+    let expected_guard = 1;
+    for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
+        assert_eq!(*actual, Some((expected_guard, index % 2 == 1)));
+    }
     assert_eq!(c.scan.rows, 32);
     assert_eq!(c.scan.repeats, 16);
     assert_eq!(c.scan.starts, 1);
@@ -579,6 +591,12 @@ fn timing_sweep_records_all_guards_and_never_qualifies_power() {
             assert_eq!(sample.guard_periods, guard);
             assert_eq!(sample.pattern, pattern);
         }
+    }
+    for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
+        assert_eq!(
+            *actual,
+            Some(([0, 1, 2, 3, 4, 6, 8, 12][index / 4], false))
+        );
     }
     assert_eq!(c.scan.rows, 32);
     assert_eq!(c.scan.repeats, 0);
