@@ -140,7 +140,7 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
             cl_max: 370,
             sph_low_min: 319,
             sph_low_max: 321,
-            elapsed_us: 0,
+            ..Default::default()
         })
     }
 
@@ -727,6 +727,23 @@ fn fast_uniform_report_retains_range_but_rejects_bad_data() {
     sample.counts.le = 2;
     assert!(!report.record(sample));
     assert_eq!(report.rows, 2);
+    sample.counts.le = 1;
+    for cl in [336, 345, 345, 351, 352, i16::MAX] {
+        sample.counts.cl = cl;
+        assert!(report.record(sample));
+    }
+    assert_eq!(
+        report.cl_histogram,
+        [1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 1, 3]
+    );
+    assert_eq!((report.cl_min, report.cl_max), (336, i16::MAX));
+    sample.counts.cl = 336;
+    for _ in 8..720 {
+        assert!(report.record(sample));
+    }
+    assert!(!report.record(sample));
+    assert_eq!(report.cl_histogram[0], 713);
+    assert_eq!(report.cl_histogram.iter().sum::<u16>(), 720);
 }
 
 #[test]

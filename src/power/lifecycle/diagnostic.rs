@@ -75,6 +75,8 @@ pub struct FastUniformReport {
     pub rows: usize,
     pub cl_min: i16,
     pub cl_max: i16,
+    /// Row counts for 336 through 351 clocks, then 352 or more.
+    pub cl_histogram: [u16; 17],
     pub sph_low_min: i16,
     pub sph_low_max: i16,
     pub elapsed_us: u64,
@@ -93,6 +95,11 @@ impl FastUniformReport {
         {
             return false;
         }
+        // The lower bound was checked above. Keep overflow observations
+        // in a separate bin without changing the exact extrema.
+        let excess = (counts.cl - EXPECTED.cl) as usize;
+        let bin = excess.min(self.cl_histogram.len() - 1);
+        self.cl_histogram[bin] += 1;
         if self.rows == 0 {
             self.cl_min = counts.cl;
             self.cl_max = counts.cl;
