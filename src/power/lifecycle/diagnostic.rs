@@ -265,6 +265,8 @@ pub(crate) struct ClockRelease {
     pub(crate) cl_after_disable: i16,
     pub(crate) released_high: bool,
     pub(crate) cl_before_disconnect: i16,
+    pub(crate) disconnected_high: bool,
+    pub(crate) cl_after_disconnect: i16,
     pub(crate) cl_before_input_off: i16,
 }
 
@@ -331,6 +333,8 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
             || actual.release.released_high
             || actual.release.cl_before_disconnect != EXPECTED.cl
             || actual.release.cl_after_disable != EXPECTED.cl
+            || actual.release.disconnected_high
+            || actual.release.cl_after_disconnect != EXPECTED.cl
             || actual.release.cl_before_input_off != EXPECTED.cl
             || sample.counts != EXPECTED
             || sample.d0_high != 96

@@ -202,6 +202,8 @@ impl Pins<'_> {
         let released_high = self.cl.is_high();
         let cl_before_disconnect = probe.clock_count();
         OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        let disconnected_high = self.cl.is_high();
+        let cl_after_disconnect = probe.clock_count();
         self.cl.set_low();
         let before_input_off = probe.clock_count();
         self.cl.set_input_enable(false);
@@ -219,6 +221,8 @@ impl Pins<'_> {
             cl_after_disable: after_disable,
             released_high,
             cl_before_disconnect,
+            disconnected_high,
+            cl_after_disconnect,
             cl_before_input_off: before_input_off,
         }
     }
