@@ -1,0 +1,197 @@
+# Experiment: DMA-clocked panel timing
+
+Status: proposed, logic-only development; 2026-12-17. Independent of PRs
+#62–64. No default, waveform, board power, or production refresh change.
+The goal is to remove CPU scheduling from SPH, LE and CKV edges and
+eventually amortize DMA setup over a finite frame, not to increase the
+panel's drive voltage or shorten grayscale exposure without evidence.
+
+## Requirements and references
+
+- [ED052TC4 technical specification](https://www.laskakit.cz/user/related_files/ed052tc4_final_ver_2.pdf),
+  revision 2.0 (2017-11-30), sections 6-4/6-5, printed pp. 9–11:
+  source period >=16.67 ns (50 ns typical); D0–D7 setup/hold >=8 ns;
+  XSTL setup 0.5–0.8 source periods, hold >=0.5 periods and <=240
+  periods minus setup; XLE begins >=3.5 periods after last data,
+  high >=300 ns at specified VDD, next data >=200 ns after XLE falls;
+  CKV <=200 kHz, high/low >=0.5 us, SPV setup/hold >=100 ns;
+  source output settling <=20 us at the specified capacitive load;
+  frame rate <=85 Hz. Electrical/optical guarantees are conditioned
+  on E Ink controller and waveform. Consult the original diagrams
+  and section 7 for power sequencing; no spec images reproduced.
+- The XSTL maximum and diagram showing release near last data are
+  ambiguous for the board's observed 320 source bytes per row.
+  OUT1–OUT1448 in the latch diagram also looks generic. Establish
+  actual panel-side signal mapping and polarity from schematic and
+  capture. Do not claim 320-clock low interval is datasheet-compliant
+  or blindly shorten it to 240 clocks. The initial prototype models
+  the known board regression, not a resolved datasheet contract.
+- [Board resource map](board-resources.md) and [existing timing](panel-timing.md):
+  GPIO0 CL (strap/clock gate), GPIO2 LE, GPIO32 CKV, GPIO33 SPH,
+  eight existing data pads. SPV, OE and power remain under the one
+  I2C/expander owner. No extra MCU pin, timer, or bus is required for
+  the proposed parallel lanes.
+- [Classic ESP32 TRM](https://www.espressif.com/en/products/socs/esp32/documentation),
+  I2S LCD mode, DMA descriptors and GPIO matrix chapters; use
+  classic ESP32 semantics, not S3 LCD_CAM or GDMA. In particular
+  do not infer DMA ownership from TX_IDLE or OUT_LINK bit 31.
+- [Pinned esp-hal parallel I2S](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs):
+  TxSixteenBits, I2S1 data signal offset 8 for 16-bit mode, pair-swapped
+  16-bit words. HAL calculate_clock uses MCLK=2*requested rate and
+  BCK divider 1 for 16-bit (2 for 8-bit). Do not assume a requested
+  16 MHz means 16 million samples/s. Read back the selected profile
+  and measure output before choosing timing constants; no changes
+  to HAL-owned shared clocks.
+- [ESPHome epaper_parallel](https://github.com/esphome/esphome/blob/3f904284f9b763888eeded28d62803c8e4b1b118/esphome/components/epaper_parallel/epaper_parallel.cpp)
+  ([documentation](https://esphome.io/components/display/epaper_parallel/)):
+  S3 RGB/LCD 16-bit scan with CKV/STV data bits and peripheral
+  horizontal timing for source signals. Architecture reference,
+  not a classic ESP32 register recipe.
+- [ESP32 HUB75 DMA](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA/tree/b0249c8764edee5e6bfe61761ca16f886bd8364a/src/platforms/esp32)
+  ([control word definitions](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA/blob/b0249c8764edee5e6bfe61761ca16f886bd8364a/src/ESP32-HUB75-MatrixPanel-I2S-DMA.h)):
+  MIT, classic I2S parallel DMA data/control lanes and descriptor
+  sequences. LED protocol and continuous refresh are not panel
+  timing or ownership evidence for e-paper.
+- [EPDiy classic output](https://github.com/vroland/epdiy/tree/42c16127dc5d4bca15e830624f22666ad914575f/src/output_i2s)
+  and [LCD output](https://github.com/vroland/epdiy/tree/42c16127dc5d4bca15e830624f22666ad914575f/src/output_lcd):
+  I2S/RMT and LCD/RMT synchronization alternatives (LGPL-3.0).
+  No code or tables imported.
+- [FastEPD](https://github.com/bitbank2/FastEPD/blob/4eb83bb90c9a8a04c6fd2b73f64cfe76aba1547f/src/FastEPD.inl):
+  Apache-2.0, Inkplate5V2 configuration at ~13.33 MHz, GPIO row
+  control and DMA-completion callback; reference for asynchronous
+  row preparation, not a full hardware-timed control stream.
+- [Soldered MicroPython](https://github.com/SolderedElectronics/Inkplate-micropython/blob/7496fca35f6ccce1acccb6efdf4bce5a15e42df9/firmware/usermods/inkplate/display/epd_i2s.c):
+  MIT distribution, existing 8-bit row transport and double buffering.
+  [EPDPi #5](https://github.com/marre/epdpi/pull/5) and
+  [BSP #63](https://github.com/marre/inkplate5v2-rs/pull/63) are
+  comparative hardware observations only. Automatic-stop #64
+  measured ~39.57 us sampled uniform row; tested free-running #63
+  produced 336/345 clocks even at the best stop ordering. Neither
+  establishes a datasheet timing envelope.
+
+No external source is imported in this experiment. Original Apache-2.0
+encoder uses the existing BSP pixel ordering, the datasheet as a
+requirements reference, and the pinned HAL public interface. Any later
+compatible import must record exact source, license and notices first.
+No clean-room claim.
+
+## Architecture
+
+Separate image-phase encoding from a fixed row timing representation
+and from the owned target peripheral. Logical drive bytes retain the
+existing right-to-left pixel order and two-bit lane reversal. The
+proposed 16-bit word maps bits 0..7 to D0..D7, bit 8 to SPH, bit 9 to
+LE, bit 10 to CKV, and optionally bit 11 to CL. Remaining bits zero.
+Physical I2S1 lanes in 16-bit mode are 8..23: this is not the existing
+8-bit DATA_0..7 routing. DMA memory swaps each pair of 16-bit words,
+independently of pixel reversal. Validate on asymmetric patterns.
+
+    logical drive row -> wire-order bytes -> timing words -> FIFO order
+                                                    |
+                           finite DMA -> GPIO matrix -> panel
+
+Two candidates, both at a target physical CL of 16 MHz:
+
+| | Native BCK | Explicit CL lane |
+| --- | --- | --- |
+| Source clock | I2S BCK | Bit 11, two samples per period |
+| First milestone | SPH only, CKV/LE CPU | Complete row control word |
+| Sample rate goal | 16 Mword/s | 32 Mword/s |
+| Data stream | 336 words / 672 bytes | 768 words / 1536 bytes |
+| Peak DMA read rate | 32 MB/s | 64 MB/s |
+| Nominal row time | 21 us plus CPU latch/start | 24 us plus start/stop |
+| Key risk | BCK phase and unwanted blanking clocks | Bandwidth, exact word cadence, output hold |
+
+Native BCK is the first choice for a single-row SPH-only probe.
+Leave the existing CKV/LE guards under CPU control until their
+replacement is validated. It models 320 active samples followed
+by 16 zero-data padding samples with SPH high. The previous row
+must leave SPH high before starting a new row; measure setup for
+the first rising CL. Do not route LE/CKV to data lanes until the
+timing representation actually supplies those signals. Native BCK
+would continue toggling while streaming latch/blanking words;
+do not assume extra clocks are ignored. If that path cannot meet
+the intended physical timing, use explicit CL as a data lane.
+The explicit candidate holds data during low/high CL samples,
+keeps CKV high through the 336 clocks, lowers it for 1 us,
+raises LE for 1 us, lowers LE for 1 us, and ends with CL low,
+SPH high, LE/CKV low. This models our existing guards, not a new
+datasheet-qualified waveform. Data changes only with CL low;
+at an exact 32 MHz word cadence, setup and hold are each nominally
+31.25 ns, with board/peripheral skew still to measure. SPH goes
+high after the last active high sample and before padding.
+The first/last word and adjacent rows must be captured physically.
+Neither candidate is validated by host counts alone.
+
+## Finite frames and bandwidth
+
+After a single row is verified, try two asymmetric rows and then
+32 identical rows without stopping. Next test 720 rows of each
+uniform pattern. A finite chain can reference immutable repeated
+row storage (not a circular LED refresh list). If one descriptor
+per row is needed, budget 720*12 = 8640 bytes of descriptors on
+classic ESP32, plus aligned row data; actual HAL support and
+descriptor alignment/length/ownership must be verified before use.
+The full explicit 720-row stream would otherwise require
+1,105,920 bytes, too large for naive internal SRAM allocation.
+Use repeated descriptors only if the pinned HAL ownership contract
+allows it; otherwise use small finite blocks and measure gaps.
+Never DMA directly from PSRAM on the classic ESP32. No unbounded
+chain, unsupported aliased mutable buffers or raw descriptor port.
+For image frames, later investigate two internal buffers while
+encoding the next row; measure SRAM/PSRAM/cache contention at the
+actual rate. A full stream at 24 us/row gives 17.28 ms per uniform
+frame (~847 ms for 49 frames), excluding frame setup and settling.
+This is arithmetic, not measured speedup. It does not imply the
+required optical waveform exposure is preserved. Keep existing
+16 MHz physical clock and the validated waveform/frame sequence
+initially. Do not shorten phase dwell or exceed 85 Hz.
+
+## Safety and integration
+
+Keep existing BoardResources and controller ownership, initialize
+and contain retained power before configuring pads. Use HAL
+TxSixteenBits with NoPin placeholders and clock guards. Audit
+profile, FIFO mode, actual sample period, phase and GPIO routing
+separately from existing 8-bit profile. Keep the existing transport
+as fallback. Do not switch live modes while DMA is pending or
+while real pins are still routed. Route only after verified logic
+power with OE/bias off; detach every routed pin (including control
+lanes and GPIO0) on any exit. Establish safe initial and final
+levels before connecting/after disconnecting. No new public
+arbitrary waveform/power API. A future target probe is one-shot,
+logic-only, fault-latched after success or failure; it cannot arm
+refresh. Preserve fresh EOF, distinct idle, bounded deadlines,
+error evidence, fences and static backing ownership on uncertain
+DMA completion. No hardware start in this initial encoder commit.
+
+## Staged implementation and acceptance
+
+1. Portable fixed-size encoder and independent host tests of wire
+   order, FIFO packing, counts, pulse durations, phase boundaries,
+   reserved bits, adjacent rows and absence of allocation. Compile
+   seam for HAL 16-bit detached constructor (not executed).
+2. Target-only detached register/profile and clock audit, then
+   one-shot logic-only native BCK/SPH probe integrated with the
+   existing power lifecycle. Check first/last edges and pad counts
+   using PCNT and scope/logic analyzer, including asymmetric data.
+   No bias or OE, no vertical start. Compare against 8-bit baseline.
+3. If needed, explicit CL prototype with pad capture of 16 MHz CL,
+   data setup/hold, SPH setup/hold, CKV/LE, and idle boundaries.
+   Resolve XSTL discrepancy and measure electrical margins.
+4. Two rows, then 32/720-row finite sequences; fault injection
+   without bias, measured uninterrupted timing, fresh EOF and
+   shutdown evidence. Compare like-for-like row/frame performance.
+5. Only after all physical and digital checks, separately authorized
+   bias/normal/inverse tests, verify optical quality, waveform
+   durations, rail discharge and coexistence. Review feature choice
+   and code consolidation. CI and independent review required on
+   exact final head before merge. Follow existing testing gates and
+   local workflow; no permission to flash or energize inferred.
+
+Open questions: XSTL timing, BCK/word clock relationship and phase,
+FIFO startup/last-word behavior, whether BCK idle can be made
+deterministic, 64 MB/s sustained DMA, safe descriptor sharing and
+ownership, gate/source overlap and settling, actual panel-side
+levels and propagation through board circuitry. Keep physical
+waveform validation separate from the model and build results.
