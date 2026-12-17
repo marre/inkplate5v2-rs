@@ -148,3 +148,14 @@ LCD parallel implementation and the [ESP32 TRM v5.9](https://documentation.espre
 as hardware references; no EPDPi, vendor or other restricted source or
 waveform data was imported. No clean-room claim or hardware validation is
 implied.
+
+## Native profiling, strategy and explicit-rate benchmark experiments
+
+Original Apache-2.0 diagnostic instrumentation added to this BSP's
+existing native and detached benchmark paths. Phase timestamps, separate
+I2C accounting, descriptor-reuse and reset-skip strategy flags, the
+explicit-rate HAL requested-clock build guard and the extended DMA report
+field are independently authored from the pinned HAL public interfaces and
+the existing Apache-2.0 transport. No EPDPi, vendor or other restricted
+source is imported. Hardware measurements are evidence for this revision
+only and do not establish production equivalence or optical behavior.

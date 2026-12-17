@@ -148,10 +148,16 @@ fn main() -> ! {
     #[cfg(feature = "pgood-experiment")]
     let _ = writeln!(serial, "Extra bias-only command: ARM PGOOD CHECK");
     #[cfg(feature = "native16-probe")]
-    let _ = writeln!(
-        serial,
-        "Logic-only commands: ARM NATIVE16 CHECK | ARM NATIVE16 TWO ROWS | ARM NATIVE16 32 ROWS | ARM NATIVE16 720 ROWS"
-    );
+    {
+        let _ = writeln!(
+            serial,
+            "Logic-only commands: ARM NATIVE16 CHECK | ARM NATIVE16 TWO ROWS | ARM NATIVE16 32 ROWS | ARM NATIVE16 720 ROWS"
+        );
+        let _ = writeln!(
+            serial,
+            "Native16 experiments: ARM NATIVE16 32 REUSE | ARM NATIVE16 32 NORESET | ARM NATIVE16 32 BOTH"
+        );
+    }
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -579,11 +585,93 @@ fn main() -> ! {
                                     start.elapsed().as_micros(),
                                     board.state()
                                 );
-                                if let Ok(report) = result {
+                                if let Ok(report) = &result {
+                                    #[cfg(feature = "transport-profile")]
+                                    {
+                                        let p = report.profile;
+                                        let _ = writeln!(
+                                            serial,
+                                            "Native16 profile (us, summed): precheck={} reset={} prepare={} startup={} transmit={} stop={} latch={} i2c_checks={} i2c={} valid={}",
+                                            p.phase_us[0],
+                                            p.phase_us[1],
+                                            p.phase_us[2],
+                                            p.phase_us[3],
+                                            p.phase_us[4],
+                                            p.phase_us[5],
+                                            p.phase_us[6],
+                                            p.i2c_checks,
+                                            p.i2c_us,
+                                            p.valid
+                                        );
+                                    }
                                     let _ = writeln!(
                                         serial,
                                         "{} rows; digital shutdown verified; no refresh authorized",
                                         report.rows
+                                    );
+                                }
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "native16-probe")]
+                        b"ARM NATIVE16 32 REUSE"
+                        | b"ARM NATIVE16 32 NORESET"
+                        | b"ARM NATIVE16 32 BOTH"
+                            if logic_passed
+                                && !bias_passed
+                                && board.state() == BoardState::Idle =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            let strategy = match &line[..len] {
+                                b"ARM NATIVE16 32 REUSE" => {
+                                    inkplate5v2::NativeRowsStrategy::ReuseDescriptor
+                                }
+                                b"ARM NATIVE16 32 NORESET" => {
+                                    inkplate5v2::NativeRowsStrategy::SkipReset
+                                }
+                                _ => inkplate5v2::NativeRowsStrategy::ReuseAndSkipReset,
+                            };
+                            let start = Instant::now();
+                            if let Some(buffers) = timing_buffers.take() {
+                                let result = board.display().native_rows_check_strategy(
+                                    &mut counters,
+                                    buffers,
+                                    inkplate5v2::NativeRowsPlan::ThirtyTwo,
+                                    strategy,
+                                );
+                                let _ = writeln!(
+                                    serial,
+                                    "Native16 strategy: {result:?}; {} us; state={:?}",
+                                    start.elapsed().as_micros(),
+                                    board.state()
+                                );
+                                if let Ok(report) = &result {
+                                    #[cfg(feature = "transport-profile")]
+                                    {
+                                        let p = report.profile;
+                                        let _ = writeln!(
+                                            serial,
+                                            "Native16 profile (us, summed): precheck={} reset={} prepare={} startup={} transmit={} stop={} latch={} i2c_checks={} i2c={} valid={}",
+                                            p.phase_us[0],
+                                            p.phase_us[1],
+                                            p.phase_us[2],
+                                            p.phase_us[3],
+                                            p.phase_us[4],
+                                            p.phase_us[5],
+                                            p.phase_us[6],
+                                            p.i2c_checks,
+                                            p.i2c_us,
+                                            p.valid
+                                        );
+                                    }
+                                    let _ = writeln!(
+                                        serial,
+                                        "{} rows; strategy={:?}; digital shutdown verified; no refresh authorized",
+                                        report.rows, report.strategy
                                     );
                                 }
                             }

@@ -263,4 +263,31 @@ authorization:
 Expected per-row counts, patterns, the architecture reasoning and open
 hardware validation gates are recorded in
 [dma-panel-timing.md](dma-panel-timing.md#multi-row-native-bck-sequencing).
-No multi-row hardware result is claimed.
+Logic-only hardware results for the two-row, 32-row and 720-row commands
+are recorded in [testing.md](testing.md#multi-row-native-16-bit-hardware-result-2026-12-17).
+
+With the `transport-profile` feature included, each successful
+multi-row command also prints a `Native16 profile (us, summed)` line
+with precheck, reset, preparation, startup, transmit, stop and latch
+totals plus separate I2C check count/time and validity. These are
+CPU-observed phase sums, not physical edge measurements.
+
+Experimental native strategy commands `ARM NATIVE16 32 REUSE`,
+`ARM NATIVE16 32 NORESET` and `ARM NATIVE16 32 BOTH` apply descriptor
+reuse, skip the inter-row reset, or both to the 32-row sequence. They
+are terminal logic-only probes and do not authorize refresh. Reset-skip
+is retained only to reproduce the failed investigation; it failed at
+row 1 on hardware and must not be used for normal operation. See the
+measured results in [testing.md](testing.md#native-profiling-and-explicit-rate-dma-experiment-result-2026-12-17).
+
+## Explicit-rate detached DMA benchmark (opt-in)
+
+Building the demo with `--features explicit32-dma` asks the pinned HAL
+for the doubled detached clock profile (64 MHz MCLK, 32 Mword/s) while
+keeping all panel pads detached. Powered routing is refused in this
+build; use only `BENCH TIMING` and `BENCH TIMING DMA` from Idle and do
+not send ARM commands. `DmaTimingReport` now includes `word_rate_mhz`
+and reports the readback clock registers. The same benchmark in a
+normal `encoded-demo,dma-panel-timing` build measures 16 Mword/s for
+comparison. Measured results and the architecture comparison are in
+[dma-panel-timing.md](dma-panel-timing.md#instrumentation-and-architecture-comparison-2026-12-17).

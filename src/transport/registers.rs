@@ -88,6 +88,29 @@ impl DetachedScan<'_> {
         self.state = TransferState::Ready;
         Ok(())
     }
+
+    /// Explicit-rate detached benchmark build: verify the HAL-selected
+    /// raised clock while pads remain detached. Normal powered routing is
+    /// refused, and the detached benchmark configures its 16-bit local
+    /// profile before any transfer.
+    #[cfg(feature = "explicit32-dma")]
+    pub(crate) fn configure_explicit_benchmark(&mut self) -> Result<(), ConfigError> {
+        if self.state != TransferState::Unconfigured {
+            return Err(ConfigError::Busy);
+        }
+        self.state = TransferState::Faulted;
+        let regs = I2S1::regs();
+        let clock = regs.clkm_conf().read().bits();
+        if !clock_matches(clock) {
+            return Err(ConfigError::UnexpectedClock(clock));
+        }
+        let conf = regs.conf().read();
+        if conf.tx_start().bit_is_set() || conf.rx_start().bit_is_set() {
+            return Err(ConfigError::Busy);
+        }
+        self.state = TransferState::Ready;
+        Ok(())
+    }
 }
 
 const ROW_TIMEOUT_US: u64 = 25_000;

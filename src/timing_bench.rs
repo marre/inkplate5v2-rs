@@ -94,6 +94,7 @@ pub struct DmaTimingTrial {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DmaTimingReport {
     pub prepare_us: u64,
+    pub word_rate_mhz: u32,
     pub bytes_per_trial: usize,
     pub prefilled: DmaTimingTrial,
     pub sequential: DmaTimingTrial,

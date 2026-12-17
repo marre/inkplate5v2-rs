@@ -7,7 +7,7 @@ use super::{
     FailedTransfer, ROW_TIMEOUT_US, TransferError, now_us, request_link_stop, reset_stopped,
 };
 #[cfg(feature = "native16-probe")]
-use crate::power::lifecycle::diagnostic::NativeCounts;
+use crate::power::lifecycle::diagnostic::{NativeCounts, NativeRowsStrategy};
 use crate::{
     DmaTimingReport, TIMING_BLOCK_BYTES,
     compact_phase::{BLOCK_ROWS, COMPACT_BYTES},
@@ -52,8 +52,9 @@ fn configure_detached_16bit() -> Result<(), TransferError> {
         return Err(TransferError::TimingProfile);
     }
     // Only the owning stopped, detached I2S instance calls this. Keep
-    // the HAL-managed 32 MHz MCLK; local BCK divisor 1 is the pinned
-    // HAL's 16-bit setup. No shared clock or pad routing changes.
+    // the HAL-managed MCLK (32 MHz normally, 64 MHz in the explicit-rate
+    // benchmark build); local BCK divisor 1 is the pinned HAL's 16-bit
+    // setup. No shared clock or pad routing changes.
     regs.conf2().write(|w| w.lcd_en().set_bit());
     // SAFETY: documented local field values from pinned HAL setup.
     unsafe {
@@ -128,6 +129,15 @@ fn configure_detached_16bit() -> Result<(), TransferError> {
     Ok(())
 }
 
+fn validate_descriptor(descriptor: usize) -> Result<usize, TransferError> {
+    // The link register stores the low 20 bits of a DRAM descriptor
+    // address. Refuse truncation of an unexpected address.
+    if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
+        return Err(TransferError::DescriptorAddress);
+    }
+    Ok(descriptor)
+}
+
 impl DetachedScan<'_> {
     fn fill_timing_block(
         &mut self,
@@ -163,21 +173,49 @@ impl DetachedScan<'_> {
     fn start_timing_block(&mut self, slot: usize) -> Result<u64, TransferError> {
         self.verify_stopped().map_err(TransferError::Stop)?;
         reset_stopped();
-        self.start_prepared_block(slot, |_| {})
+        #[cfg(feature = "transport-profile")]
+        let mut stamps = [now_us(); 8];
+        self.start_prepared_block(
+            slot,
+            |_| {},
+            #[cfg(feature = "transport-profile")]
+            &mut stamps,
+        )
+    }
+
+    fn prepare_descriptor(&mut self, slot: usize) -> Result<usize, TransferError> {
+        let buffer = &mut self
+            .timing_buffers
+            .as_mut()
+            .ok_or(TransferError::InvalidState)?[slot];
+        validate_descriptor(buffer.prepare().start as usize)
     }
 
     fn start_prepared_block(
         &mut self,
         slot: usize,
         before_tx: impl FnOnce(&mut crate::transport::Pins<'_>),
+        #[cfg(feature = "transport-profile")] stamps: &mut [u64; 8],
     ) -> Result<u64, TransferError> {
-        let buffer = &mut self
-            .timing_buffers
-            .as_mut()
-            .ok_or(TransferError::InvalidState)?[slot];
-        let descriptor = buffer.prepare().start as usize;
-        if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
-            return Err(TransferError::DescriptorAddress);
+        let descriptor = self.prepare_descriptor(slot)?;
+        self.start_prepared_block_with_descriptor(
+            slot,
+            descriptor,
+            before_tx,
+            #[cfg(feature = "transport-profile")]
+            stamps,
+        )
+    }
+
+    fn start_prepared_block_with_descriptor(
+        &mut self,
+        slot: usize,
+        descriptor: usize,
+        before_tx: impl FnOnce(&mut crate::transport::Pins<'_>),
+        #[cfg(feature = "transport-profile")] stamps: &mut [u64; 8],
+    ) -> Result<u64, TransferError> {
+        if slot >= 2 {
+            return Err(TransferError::InvalidState);
         }
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
@@ -196,6 +234,10 @@ impl DetachedScan<'_> {
         }
 
         let start = now_us();
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[3] = start;
+        }
         self.dma_pending = true;
         fence(Ordering::SeqCst);
         regs.out_link().modify(|_, w| w.outlink_start().set_bit());
@@ -219,10 +261,18 @@ impl DetachedScan<'_> {
         regs.conf().modify(|_, w| w.tx_start().set_bit());
         // Keep the existing guard against initially stale TX_IDLE.
         Delay::new().delay_micros(1);
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[4] = now_us();
+        }
         Ok(start)
     }
 
-    fn finish_timing_block(&mut self, start: u64) -> Result<(), TransferError> {
+    fn finish_timing_block(
+        &mut self,
+        start: u64,
+        #[cfg(feature = "transport-profile")] stamps: &mut [u64; 8],
+    ) -> Result<(), TransferError> {
         let regs = I2S1::regs();
         // The deadline begins before OUTLINK_START and includes CPU
         // refill time, not just the wait after refill.
@@ -241,6 +291,10 @@ impl DetachedScan<'_> {
             || {},
         )
         .map_err(TransferError::Poll)?;
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[5] = now_us();
+        }
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(ROW_TIMEOUT_US, now_us, || {
@@ -254,6 +308,10 @@ impl DetachedScan<'_> {
         .map_err(TransferError::Poll)?;
         fence(Ordering::SeqCst);
         self.dma_pending = false;
+        #[cfg(feature = "transport-profile")]
+        {
+            stamps[6] = now_us();
+        }
         Ok(())
     }
 
@@ -298,6 +356,11 @@ impl DetachedScan<'_> {
         configure_detached_16bit()?;
         let regs = I2S1::regs();
         let mut report = DmaTimingReport {
+            word_rate_mhz: if cfg!(feature = "explicit32-dma") {
+                32
+            } else {
+                16
+            },
             clkm_conf: regs.clkm_conf().read().bits(),
             sample_rate_conf: regs.sample_rate_conf().read().bits(),
             fifo_conf: regs.fifo_conf().read().bits(),
@@ -384,7 +447,13 @@ impl DetachedScan<'_> {
                         return Err(TransferError::InvalidState);
                     }
                     let before = now_us();
-                    self.finish_timing_block(start)?;
+                    #[cfg(feature = "transport-profile")]
+                    let mut stamps = [now_us(); 8];
+                    self.finish_timing_block(
+                        start,
+                        #[cfg(feature = "transport-profile")]
+                        &mut stamps,
+                    )?;
                     report.wait_total_us += elapsed(before, ROW_TIMEOUT_US)?;
                     report.max_transfer_and_refill_us = report
                         .max_transfer_and_refill_us
@@ -423,6 +492,9 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
 
     fn stage_native(&mut self, storage: Self::Storage) -> Result<(), ScanError> {
         use crate::dma_timing::{NATIVE_ROW_BYTES, native_probe_row};
+        if cfg!(feature = "explicit32-dma") {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
         let scan = self.active()?;
         if scan.state != TransferState::Ready
             || scan.route != Routing::Detached
@@ -483,12 +555,25 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         // Observe without pausing or clearing PCNT. Keep the CKV-to-TX
         // and idle-to-latch paths free of additional reads.
         let mut cl_before_tx = 0;
+        #[cfg(feature = "transport-profile")]
+        let mut stamps = [now_us(); 8];
         let result = scan
-            .start_prepared_block(0, |pins| {
-                cl_before_tx = probe.clock_count();
-                pins.ckv.set_high()
+            .start_prepared_block(
+                0,
+                |pins| {
+                    cl_before_tx = probe.clock_count();
+                    pins.ckv.set_high()
+                },
+                #[cfg(feature = "transport-profile")]
+                &mut stamps,
+            )
+            .and_then(|start| {
+                scan.finish_timing_block(
+                    start,
+                    #[cfg(feature = "transport-profile")]
+                    &mut stamps,
+                )
             })
-            .and_then(|start| scan.finish_timing_block(start))
             .map(|()| scan.pins.latch_row())
             .map_err(|primary| {
                 ScanError::Transfer(Failure {
@@ -525,6 +610,9 @@ impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
     ) -> Result<(), ScanError> {
         use crate::dma_timing::{NATIVE_ROW_BYTES, NativeRowPattern};
         use crate::power::lifecycle::diagnostic::NativeRowsPlan;
+        if cfg!(feature = "explicit32-dma") {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
         let scan = self.active()?;
         if scan.state != TransferState::Ready
             || scan.route != Routing::Detached
@@ -565,6 +653,11 @@ impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
         reset_stopped();
         scan.verify_stopped()
             .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.native_descriptors = [None, None];
+        #[cfg(feature = "transport-profile")]
+        {
+            scan.native_profile = crate::NativeSequenceProfile::default();
+        }
         scan.state = TransferState::NativeStaged;
         Ok(())
     }
@@ -601,6 +694,7 @@ impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
         &mut self,
         probe: &mut Self::Probe,
         step: crate::power::lifecycle::diagnostic::NativeStep,
+        strategy: NativeRowsStrategy,
     ) -> Result<crate::power::lifecycle::diagnostic::TimingSample, ScanError> {
         let scan = self.active()?;
         if scan.route != Routing::Native
@@ -614,29 +708,96 @@ impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
             return Err(ScanError::Stage(TransferError::InvalidState));
         }
         scan.state = TransferState::Faulted;
+        #[cfg(feature = "transport-profile")]
+        let mut stamps = [now_us(); 8];
         let result = (|| {
             scan.verify_stopped()
                 .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+            #[cfg(feature = "transport-profile")]
+            {
+                stamps[1] = now_us();
+            }
             if step.index != 0 {
                 // One finite transfer per row: stop BCK between rows so no
                 // source clock is emitted during the CKV/LE latch guards.
                 probe.begin_row();
-                reset_stopped();
-                scan.verify_stopped()
-                    .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+                if !matches!(
+                    strategy,
+                    NativeRowsStrategy::SkipReset | NativeRowsStrategy::ReuseAndSkipReset
+                ) {
+                    reset_stopped();
+                    scan.verify_stopped()
+                        .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+                }
             }
-            scan.start_prepared_block(step.slot, |pins| pins.ckv.set_high())
-                .and_then(|start| scan.finish_timing_block(start))
-                .map(|()| scan.pins.latch_row())
-                .map_err(|primary| {
+            #[cfg(feature = "transport-profile")]
+            {
+                stamps[2] = now_us();
+            }
+            let reuse = matches!(
+                strategy,
+                NativeRowsStrategy::ReuseDescriptor | NativeRowsStrategy::ReuseAndSkipReset
+            );
+            let descriptor = if reuse {
+                if let Some(descriptor) = scan.native_descriptors[step.slot] {
+                    validate_descriptor(descriptor).map_err(|primary| {
+                        ScanError::Transfer(Failure {
+                            primary,
+                            stop: scan.stop(),
+                        })
+                    })?
+                } else {
+                    let descriptor = scan.prepare_descriptor(step.slot).map_err(|primary| {
+                        ScanError::Transfer(Failure {
+                            primary,
+                            stop: scan.stop(),
+                        })
+                    })?;
+                    scan.native_descriptors[step.slot] = Some(descriptor);
+                    descriptor
+                }
+            } else {
+                scan.prepare_descriptor(step.slot).map_err(|primary| {
                     ScanError::Transfer(Failure {
                         primary,
                         stop: scan.stop(),
                     })
+                })?
+            };
+            scan.start_prepared_block_with_descriptor(
+                step.slot,
+                descriptor,
+                |pins| pins.ckv.set_high(),
+                #[cfg(feature = "transport-profile")]
+                &mut stamps,
+            )
+            .and_then(|start| {
+                scan.finish_timing_block(
+                    start,
+                    #[cfg(feature = "transport-profile")]
+                    &mut stamps,
+                )
+            })
+            .map(|()| {
+                scan.pins.latch_row();
+                #[cfg(feature = "transport-profile")]
+                {
+                    stamps[7] = now_us();
+                }
+            })
+            .map_err(|primary| {
+                ScanError::Transfer(Failure {
+                    primary,
+                    stop: scan.stop(),
                 })
+            })
         })();
         // Always pause counters before returning or cleanup detaches pads.
         let sample = probe.end_row(0, 0);
+        #[cfg(feature = "transport-profile")]
+        if result.is_ok() {
+            scan.native_profile.record_row(stamps);
+        }
         result?;
         scan.state = TransferState::NativeActive;
         Ok(sample)
@@ -661,5 +822,13 @@ impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
         scan.route = Routing::Detached;
         scan.pins.release_native_clock(probe, &mut release);
         Ok(release)
+    }
+
+    #[cfg(feature = "transport-profile")]
+    fn native_profile(&self) -> crate::NativeSequenceProfile {
+        self.active
+            .as_ref()
+            .map(|scan| scan.native_profile)
+            .unwrap_or_default()
     }
 }
