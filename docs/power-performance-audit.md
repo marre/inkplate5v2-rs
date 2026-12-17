@@ -250,3 +250,12 @@ Limits: public issue reports are observations not root-cause analysis;
 other panels and PMIC variants differ. No exact board RC audit or
 new measurements done, no validated fast-off delay derived. No
 external source code or specification diagram reproduced.
+
+## Interrupt-supervision follow-up
+
+See [interrupt-driven power supervision](pgood-supervision.md) for the
+proposed session-level entry/exit PMIC audit, intermediate health
+checkpoints, IRQ register ownership, race analysis and validation gates.
+Entry/exit-only detailed PMIC reads are conditional on evidence;
+initially retain direct PMIC checks at least once per frame while
+comparing coverage and cost. No live behavior changed.
