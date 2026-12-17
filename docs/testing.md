@@ -190,3 +190,26 @@ verified cleanup and mask restoration. Reset and initialization returned
 Idle. No OE, scan or refresh during the shadow test. No physical rail
 measurements, fault injection or interrupt latency evidence. Retain all
 live checks. A successful run cannot rule out missed events.
+
+## Native 16-bit single-row logic attempt (2026-12-17)
+
+Failed. Codex ran the operator-authorized logic-only sequence on the same
+ESP32 v3.1 board at 5fa12b1, release demo with only native16-probe,
+xtensa-esp32-none-elf, -Zbuild-std=core, same toolchain as the detached
+test. ELF SHA-256
+`9362d99dfcb35aaa1f09f37b846e13bb7176060635af13f7ce58168e6e7cb146`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows
+(336/320/1, 692004 us), digital shutdown verified, Idle.
+
+ARM NATIVE16 CHECK returned Err. The host reader closed on the first
+error fragment before draining the full UART report. A later fragment
+contained d0_high 96 and d1_high 160 and the beginning of cleanup.
+Both data counts match the fixed pattern. The code only includes this
+sample and cleanup together on count rejection, so at least one of CL,
+SPH-low or LE failed. Exact counts and cleanup outcome are unavailable.
+STATUS returned Faulted. No retry, reset, bias, OE or refresh command.
+Do not infer verified shutdown from this state. Preserve the fault and
+use the reviewed recovery procedure before another authorized test.
+Capture a full result line including cleanup on every error. Investigate
+routing and idle edges separately from payload counts. No electrical
+timing, rail or optical measurements were made.
