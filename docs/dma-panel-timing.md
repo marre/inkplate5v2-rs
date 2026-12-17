@@ -706,4 +706,58 @@ DMA timings. No scope, rail or optical validation has been performed.
 Next: instrument DMA preparation/startup/transmission/stop/latch separately
 from I2C verification, investigate descriptor reuse and reset avoidance,
 measure detached explicit-rate DMA throughput, and compare architectures
-before committing further production development.
+before committing further production development. The completed
+instrumentation and comparison follow below.
+
+## Instrumentation and architecture comparison (2026-12-17)
+
+Status: opt-in diagnostics and detached benchmarks only; no production
+transport change. Hardware evidence is recorded in
+[testing.md](testing.md#native-profiling-and-explicit-rate-dma-experiment-result-2026-12-17).
+Instrumentation lives behind `transport-profile` and separates seven
+CPU-observed native phase totals (precheck, reset, preparation, startup,
+transmit, stop, latch) from I2C verification time/count. The reset bucket
+includes the per-row PCNT clear/begin and post-reset stopped check on rows
+after the first; these are CPU-observed boundaries, not pad edge timing.
+
+Measured native baseline (32 rows, two repeats) summed DMA phases to
+2.62 ms (run 1 2.62 ms, run 2 2.61 ms) and I2C verification to 95.6 ms
+across 33 checks. At 720 rows the
+DMA phase sum was 57.96 ms while 721 I2C checks took 2,087.77 ms; the I2C
+verification dominates the diagnostic command, not the DMA/latch path.
+Descriptor reuse preserved all row counts and reduced the summed
+preparation bucket from 192–193 us to 67 us in both repeats; the measured
+stop bucket also fell (305 to 164 us) without an isolated cause. Skipping
+the full inter-row reset failed at row 1 (CL=0, SPH-low=0, LE=1, data
+counts 0) with cleanup stages Ok; the per-row TX reset is required by the
+pinned HAL and the combined reset cannot be removed. Individual fifo/out
+reset components were not isolated.
+
+Detached benchmark at 16 versus 32 Mword/s (the explicit-clock word rate)
+measured 30.18 versus 56.06 MB/s prefilled, 13.98 versus 17.75 MB/s
+sequential, and 24.38/24.52 versus 23.95/24.10 MB/s direct/cached overlap.
+At 32 Mword/s, maximum prefilled throughput is 87.6% of the 64 MB/s peak;
+the 8-row block transfer wait is 190.4 us (23.8 us per 1536-byte row) and
+the per-row time including finite start/stop is 27.4 us. CPU-only
+expansion on the same build took ~57.0 us per explicit row direct
+(56.5 us cached), exceeding the 24–27 us explicit transfer window; the
+overlap trials are therefore producer-limited and stay near 24 MB/s.
+A 720-row explicit stream also needs 1,105,920 bytes of row storage or a
+validated repeated-descriptor chain; neither is implemented or validated.
+
+Architecture comparison and conclusion: native BCK already passes
+logic-only row validation and uses one 672-byte row buffer with finite
+stops; its measured 720-row DMA/latch sequence is ~80.5 us/row including
+per-row stop/reset/latch, and descriptor reuse yields only a small
+preparation saving (about 3.9 us/row) while full reset removal is unsafe.
+The explicit-CL architecture offers a ~2.9x lower raw transport time
+(27.4 us/row prefilled versus 80.5 us/row), but image content is currently
+producer-limited at ~57 us/row, requires the separate 32 Mword/s clock
+profile and a repeated/block descriptor design, and has no validated
+panel transport. Do not commit production development to explicit CL
+until CPU expansion, descriptor/storage and clock profile validation
+show a real end-to-end latency gain. Keep native BCK and the fallback
+8-bit transport as the validated path; keep descriptor reuse gated as an
+opt-in strategy pending broader validation, and do not omit the full
+inter-row reset. Production frame checks remain at frame boundaries
+rather than per-row diagnostic I2C verification.

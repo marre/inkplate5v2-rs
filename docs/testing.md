@@ -484,3 +484,72 @@ pulse timing, rail discharge or optical quality. The 720-row command is
 a logic-only row sequence without vertical start, SPV, bias or OE, not a
 complete powered-frame qualification. Stop on any mismatch; no retry or
 powered testing was performed.
+
+## Native profiling and explicit-rate DMA experiment result (2026-12-17)
+
+Same ESP32 v3.1 board, toolchain, `Cargo.lock`, espflash 4.7.0 and
+logic-only/no-bias restrictions as the multi-row result above. Exact
+tested commit `44cc8b0309824bc197295b1829c392872a4e0b92` (instrumentation/benchmark commit; see
+repository log for follow-up documentation commits) and clean builds:
+
+- Instrumented native demo: `--features native16-probe,transport-profile`,
+  ELF SHA-256
+  `8f120b77563f88043bd8532845e4a93135278c6c977720b5ab44933f62116655`.
+- Explicit-rate detached demo: `--features explicit32-dma`, ELF SHA-256
+  `306546c67f5901cdc0b89f04542e818a127bdb6f54390004cce1728cdd28b832`.
+- 16 Mword/s detached baseline: `--features encoded-demo,dma-panel-timing`,
+  ELF SHA-256
+  `1cd7cf326392229317c0bf5a9db6ef7e452576f25c50a43fe4695e4f39d5c268`.
+
+Each native session booted `Initialize: Ok(()); state=Idle`, passed
+`ARM LOGIC CHECK` (32 rows 336/320/1, ~696245 us, Idle, digital
+shutdown), and ran one terminal strategy command. Profile columns are
+summed CPU-observed microseconds over the named rows: precheck, reset,
+descriptor/link preparation, startup, transmit wait, stop/fence and
+latch. I2C verification is counted separately:
+
+| Session | Result | Phase sums [precheck, reset, prepare, startup, transmit, stop, latch] us | I2C checks / us | Command us |
+| --- | --- | --- | ---: | ---: |
+| baseline 32 rows, run 1 | Ok, all rows counts | [217, 761, 193, 258, 642, 305, 244] | 33 / 95605 | 693272 |
+| baseline 32 rows, run 2 | Ok, all rows counts | [214, 760, 192, 254, 643, 305, 245] | 33 / 95603 | 693266 |
+| descriptor reuse 32 rows, run 1 | Ok, all rows counts | [219, 754, 67, 244, 649, 164, 243] | 33 / 95472 | 692875 |
+| descriptor reuse 32 rows, run 2 | Ok, all rows counts | [219, 754, 67, 244, 649, 164, 243] | 33 / 95472 | 692875 |
+| baseline 720 rows | Ok, all rows counts | [5615, 17264, 3771, 5208, 14263, 6497, 5339] | 721 / 2087774 | 2750444 |
+| reset-skip 32 rows | failed row 1 | CL=0, SPH-low=0, LE=1, D0=0, D1=0 | — | ~600538 |
+
+All successful runs ended `state=Faulted` with verified digital shutdown
+and no refresh authorization. The reset-skip error reported cleanup
+stages (suppress, transport and recovery report) Ok; no retry or
+`ReuseAndSkipReset` run was attempted after that failure.
+
+Descriptor reuse preserved every row's counts in both repeats and cut
+the summed preparation phase from 192–193 us to 67 us (~3.9 us/row);
+the stop/fence bucket also read lower (305 to 164 us), but that
+difference was not isolated. The full per-row reset could not be
+removed: row 1 emitted no source clocks after the first row's reset was
+skipped, consistent with the pinned HAL's TX reset requirement. The
+individual fifo/out reset components were not isolated further.
+
+Detached DMA benchmark at 16 Mword/s versus the explicit 32 Mword/s
+profile (720 finite 12,288-byte blocks, 8,847,360 bytes per trial;
+`word_rate_mhz` 16 / 32; `clkm_conf` 1064965 / 1081602; same
+`sample_rate_conf` 4259905, `fifo_conf` 1652768, `conf2` 32, `conf1`
+393):
+
+| Schedule | 16 Mword/s total us / MB/s | 32 Mword/s total us / MB/s |
+| --- | ---: | ---: |
+| Prefilled | 293116 / 30.18 | 157833 / 56.06 |
+| Sequential | 632643 / 13.98 | 498427 / 17.75 |
+| Overlap direct | 362905 / 24.38 | 369359 / 23.95 |
+| Overlap cached | 360790 / 24.52 | 367085 / 24.10 |
+
+At 32 Mword/s prefilled `start_total_us` was 14381 and `wait_total_us`
+137089 (190.4 us per block, 23.8 us per 1536-byte explicit row);
+maximum simultaneous transfer-and-refill was 262 us. Max refill stayed
+~469–474 us in all runs. The 32 Mword/s build booted Idle and left the
+controller Faulted with controls inactive; no logic, pads, bias or
+refresh were requested. CPU-only expansion on the same 32 Mword/s build
+was 194648–194696 us native direct, 197083–197184 us native cached,
+328447–328482 us explicit direct and 326910–326994 us explicit cached
+across three trials. Exact running ELF hashes above bind these results;
+they are not hardware timing or optical qualification.
