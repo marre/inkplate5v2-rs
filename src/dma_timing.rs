@@ -135,7 +135,7 @@ mod tests {
 
     // Decode the documented HAL output order independently of put_word.
     fn wire_words(dma: &[u8]) -> impl Iterator<Item = u16> + '_ {
-        dma.chunks_exact(4).flat_map(|group| {
+        dma.as_chunks::<4>().0.iter().flat_map(|group| {
             [
                 u16::from_le_bytes([group[2], group[3]]),
                 u16::from_le_bytes([group[0], group[1]]),

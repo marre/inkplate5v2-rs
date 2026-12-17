@@ -78,15 +78,27 @@ pub(crate) fn prepare_compact<'a>(
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct DmaTimingReport {
-    pub prepare_us: u64,
+pub struct DmaTimingTrial {
     pub total_us: u64,
     pub blocks: usize,
     pub initial_fill_us: u64,
+    pub fill_count: usize,
     pub refill_total_us: u64,
     pub max_refill_us: u64,
     pub max_transfer_and_refill_us: u64,
     pub dma_already_idle_after_refill: usize,
+    pub start_total_us: u64,
+    pub wait_total_us: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DmaTimingReport {
+    pub prepare_us: u64,
+    pub bytes_per_trial: usize,
+    pub prefilled: DmaTimingTrial,
+    pub sequential: DmaTimingTrial,
+    pub overlap_direct: DmaTimingTrial,
+    pub overlap_cached: DmaTimingTrial,
     pub clkm_conf: u32,
     pub sample_rate_conf: u32,
     pub fifo_conf: u32,

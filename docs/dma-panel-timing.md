@@ -339,3 +339,37 @@ from internal EOF/idle alone. A later logic-only capture must
 establish actual sample cadence, data and control edges and
 FIFO behavior before considering gapless descriptor handoff.
 No changes to production refresh or its timing acceptance.
+
+### Matched detached benchmarks
+
+The single BENCH TIMING DMA command now runs four finite trials, in
+fixed order, with the same I2S profile, 720 transfers and 12,288-byte
+blocks (8,847,360 bytes per trial). Each trial starts and ends stopped.
+The overall five-second budget covers all four trials, with the same
+per-transfer deadline. Stop on the first failure; no later trial runs.
+
+- Prefilled: fill both slots once with the first two blocks, alternate
+  immutable buffers for all 720 transfers. No producer work during DMA.
+  The reported total includes the two initial fills; this is a DMA-only
+  baseline after priming, not a complete image transfer.
+- Sequential: fill every block before starting DMA, no overlap.
+- Overlap direct: refill the inactive slot from PSRAM while DMA runs.
+- Overlap cached: same overlap, first copy each 320-byte input row to
+  internal CPU scratch, then expand it. Copy cost is included.
+
+Each reports total, block/fill counts, initial fill time, subsequent
+fill total/max, start and finish/wait totals, max transfer+refill
+time and (for overlap) completed-before-refill observations. Start
+time includes descriptor preparation, reset and FIFO startup; wait
+time includes completion polling and stop. These are CPU-observed
+intervals, not an electrical transfer trace. Total includes priming,
+handoff and instrumentation. Sequential and overlap produce the
+same image blocks; the prefilled trial repeats a subset solely for
+throughput comparison. The count of 719 overlap refills must not be
+interpreted as a count of physical FIFO underflows.
+
+For each trial, bytes_per_trial / total_us gives effective MB/s
+including overhead. Compare sequential / overlap total time for
+measured overlap benefit. Compare the direct and cached variants
+for PSRAM contention. Report the register snapshot and the CPU-only
+BENCH TIMING results as well. No new GPIO routing or powered behavior.

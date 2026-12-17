@@ -21,7 +21,9 @@ pub(crate) fn encode(frame: Frame<'_>, output: &mut [u8]) -> bool {
     }
     let mut logical = [0; DRIVE_ROW_BYTES];
     for (index, phase_bytes) in output
-        .chunks_exact_mut(HEIGHT * DRIVE_ROW_BYTES)
+        .as_chunks_mut::<{ HEIGHT * DRIVE_ROW_BYTES }>()
+        .0
+        .iter_mut()
         .enumerate()
     {
         let phase = GrayPhase::new(index).expect("fixed image phase");
@@ -53,7 +55,13 @@ mod tests {
     fn all_phases_and_rows_match_existing_wire_order() {
         let mut pixels = vec![0; FRAME_BYTES];
         let mut fb = Framebuffer::new(&mut pixels).unwrap();
-        for (y, row) in fb.as_bytes_mut().chunks_exact_mut(ROW_BYTES).enumerate() {
+        for (y, row) in fb
+            .as_bytes_mut()
+            .as_chunks_mut::<ROW_BYTES>()
+            .0
+            .iter_mut()
+            .enumerate()
+        {
             for (x, byte) in row.iter_mut().enumerate() {
                 *byte = (x as u8).wrapping_mul(13).wrapping_add(y as u8);
             }
@@ -63,14 +71,19 @@ mod tests {
         assert_eq!(COMPACT_BYTES, 1_843_200);
         let mut logical = [0; DRIVE_ROW_BYTES];
         let mut old = [0; crate::scanline::DMA_ROW_BYTES];
-        for (index, phase) in compact.chunks_exact(HEIGHT * DRIVE_ROW_BYTES).enumerate() {
+        for (index, phase) in compact
+            .as_chunks::<{ HEIGHT * DRIVE_ROW_BYTES }>()
+            .0
+            .iter()
+            .enumerate()
+        {
             let encoder = GrayPhase::new(index).unwrap();
             for (source, wire) in fb
                 .as_bytes()
                 .as_chunks::<ROW_BYTES>()
                 .0
                 .iter()
-                .zip(phase.chunks_exact(DRIVE_ROW_BYTES))
+                .zip(phase.as_chunks::<DRIVE_ROW_BYTES>().0)
             {
                 encoder.encode(source, &mut logical);
                 pack_gray_row(&logical, &mut old);

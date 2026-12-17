@@ -11,9 +11,10 @@ use crate::{
     compact_phase::{BLOCK_ROWS, COMPACT_BYTES},
     dma_poll::{PollError, completed, wait, wait_edge},
     dma_timing::{EXPLICIT_LUT, EXPLICIT_ROW_BYTES, expand_explicit},
-    ping_pong::{self, Event},
+    ping_pong::{self, Event, Schedule},
     row_attempt::{Failure, TransferState},
     scan_profile::clock_matches,
+    timing_bench::DmaTimingTrial,
     transport::{DetachedScan, ScanError, ScanSlot},
     waveform::DRIVE_ROW_BYTES,
 };
@@ -131,19 +132,27 @@ impl DetachedScan<'_> {
         slot: usize,
         input: &[u8],
         lut: &[[u8; 4]; 256],
+        cache_row: bool,
     ) -> Result<(), TransferError> {
         let buffer = &mut self
             .timing_buffers
             .as_mut()
             .ok_or(TransferError::InvalidState)?[slot];
         let dest = buffer.as_mut_slice();
+        let mut cached = [0; DRIVE_ROW_BYTES];
         for (wire, row) in input
             .as_chunks::<DRIVE_ROW_BYTES>()
             .0
             .iter()
             .zip(dest.as_chunks_mut::<EXPLICIT_ROW_BYTES>().0)
         {
-            expand_explicit(black_box(wire), row, lut);
+            let wire = if cache_row {
+                cached.copy_from_slice(black_box(wire));
+                black_box(&cached)
+            } else {
+                black_box(wire)
+            };
+            expand_explicit(wire, row, lut);
         }
         black_box(&*dest);
         Ok(())
@@ -283,11 +292,33 @@ impl DetachedScan<'_> {
             conf1: regs.conf1().read().bits(),
             ..Default::default()
         };
+        report.bytes_per_trial = BLOCKS * TIMING_BLOCK_BYTES;
         let lut = black_box(EXPLICIT_LUT);
+        let begin = now_us();
+        report.prefilled = self.timing_trial(compact, &lut, Schedule::Prefilled, false, begin)?;
+        report.sequential =
+            self.timing_trial(compact, &lut, Schedule::Sequential, false, begin)?;
+        report.overlap_direct =
+            self.timing_trial(compact, &lut, Schedule::Overlap, false, begin)?;
+        report.overlap_cached =
+            self.timing_trial(compact, &lut, Schedule::Overlap, true, begin)?;
+        Ok(report)
+    }
+
+    fn timing_trial(
+        &mut self,
+        compact: &[u8],
+        lut: &[[u8; 4]; 256],
+        schedule: Schedule,
+        cache_row: bool,
+        overall_start: u64,
+    ) -> Result<DmaTimingTrial, TransferError> {
+        let regs = I2S1::regs();
+        let mut report = DmaTimingTrial::default();
         let mut active = None;
         let begin = now_us();
-        ping_pong::run(BLOCKS, |event| {
-            elapsed(begin, BENCH_TIMEOUT_US)?;
+        ping_pong::run(BLOCKS, schedule, |event| {
+            elapsed(overall_start, BENCH_TIMEOUT_US)?;
             match event {
                 Event::Fill { block, slot } => {
                     // In addition to the pure schedule, check that the
@@ -302,12 +333,18 @@ impl DetachedScan<'_> {
                     self.fill_timing_block(
                         slot,
                         &compact[offset..offset + INPUT_BLOCK_BYTES],
-                        &lut,
+                        lut,
+                        cache_row,
                     )?;
                     let fill_us = elapsed(fill_start, ROW_TIMEOUT_US)?;
-                    if active.is_some() {
+                    report.fill_count += 1;
+                    if report.blocks == 0 && active.is_none() {
+                        report.initial_fill_us += fill_us;
+                    } else {
                         report.refill_total_us += fill_us;
                         report.max_refill_us = report.max_refill_us.max(fill_us);
+                    }
+                    if active.is_some() {
                         let raw = regs.int_raw().read();
                         if completed(
                             raw.out_total_eof().bit_is_set(),
@@ -318,15 +355,15 @@ impl DetachedScan<'_> {
                         {
                             report.dma_already_idle_after_refill += 1;
                         }
-                    } else {
-                        report.initial_fill_us = fill_us;
                     }
                 }
                 Event::Start { slot } => {
                     if active.is_some() || self.dma_pending {
                         return Err(TransferError::InvalidState);
                     }
+                    let before = now_us();
                     active = Some((slot, self.start_timing_block(slot)?));
+                    report.start_total_us += elapsed(before, ROW_TIMEOUT_US)?;
                 }
                 Event::Finish { slot } => {
                     let Some((current, start)) = active else {
@@ -335,7 +372,9 @@ impl DetachedScan<'_> {
                     if current != slot || !self.dma_pending {
                         return Err(TransferError::InvalidState);
                     }
+                    let before = now_us();
                     self.finish_timing_block(start)?;
+                    report.wait_total_us += elapsed(before, ROW_TIMEOUT_US)?;
                     report.max_transfer_and_refill_us = report
                         .max_transfer_and_refill_us
                         .max(elapsed(start, ROW_TIMEOUT_US)?);
@@ -350,6 +389,7 @@ impl DetachedScan<'_> {
         }
         self.verify_stopped().map_err(TransferError::Stop)?;
         report.total_us = elapsed(begin, BENCH_TIMEOUT_US)?;
+        elapsed(overall_start, BENCH_TIMEOUT_US)?;
         Ok(report)
     }
 }
