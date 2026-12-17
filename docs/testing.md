@@ -155,4 +155,38 @@ shows R48 (10 kΩ) from INTB to 3V3 and JP6 selecting the GPIO34 path.
 The idle level agrees with that design. It cannot establish installed
 resistance, jumper continuity or response to a known interrupt. No
 controlled input transition was available on the owned PGOOD input
-in verified standby. ARM PGOOD CHECK remains pending.
+in verified standby. The active test below resolves the digital connectivity question.
+
+### Functional GPIO34 check and PGOOD shadow
+
+On 2026-12-17 the operator reported a stock board with no known GPB_7
+attachment. Codex used a temporary standalone diagnostic based on the
+same combined build, ELF SHA-256
+`9d72f77db96582a9ec4fbe1c2a1e5e32b364f40e237be558cd45a4bf580d883e`.
+Two host tests covered effective write failures, stuck-high GPIO34 and
+rejection of an output pin. After checked Idle, the diagnostic temporarily
+reserved GPB_7 as an input with no panel logic or bias request. It required
+both interrupt masks initially full and the pin unlatched, non-inverted
+and pull disabled. Only its pull selection, pull enable and interrupt mask
+bits changed. See [PCAL6416A Rev 7.1](https://www.nxp.com/docs/en/data-sheet/PCAL6416A.pdf)
+sections 7.4 and 7.8. No expansion pin is reserved by the PR firmware.
+
+Four alternating weak pull changes each produced low GPIO34, status
+0x80 on port 1, the expected input level and return to high with clear
+status after reading port 1. All five cleanup checks passed, including
+readback of the three restored registers, prepared controls and high INT.
+This demonstrates interrupt delivery and pull-up function on this unit.
+Resistance, voltage and rise time remain unmeasured.
+
+After restoring the original c85fcb9 ELF, a fresh ARM LOGIC CHECK passed
+32/32 rows (336/320/1, 694073 us), verified digital shutdown and Idle.
+The separately authorized ARM PGOOD CHECK returned Ok with cumulative
+falling edges 0 before ramp, 1 biased, 1 before shutdown and 2 after
+shutdown. INT was high without pending IRQ at all four observations.
+Ramp took 71780 us and shutdown 702159 us. Across eight samples, full
+audit took 2446–2479 us, PMIC reads 513–536 us and expander checks
+1015–1028 us. UART reported the intended terminal Faulted state after
+verified cleanup and mask restoration. Reset and initialization returned
+Idle. No OE, scan or refresh during the shadow test. No physical rail
+measurements, fault injection or interrupt latency evidence. Retain all
+live checks. A successful run cannot rule out missed events.
