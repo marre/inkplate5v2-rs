@@ -40,10 +40,7 @@ fn put_word(dma: &mut [u8], wire_index: usize, word: u16) {
 /// LE and CKV remain software-controlled for this stage. No extra BCK
 /// cycles are inserted to create a latch pulse. The initial SPH setup
 /// time and the actual output cadence must be measured on the board.
-pub(crate) fn pack_native_row(
-    logical: &[u8; DRIVE_ROW_BYTES],
-    dma: &mut [u8; NATIVE_ROW_BYTES],
-) {
+pub(crate) fn pack_native_row(logical: &[u8; DRIVE_ROW_BYTES], dma: &mut [u8; NATIVE_ROW_BYTES]) {
     for (index, &byte) in logical.iter().rev().enumerate() {
         put_word(dma, index, u16::from(reverse_pixels(byte)));
     }
@@ -72,9 +69,57 @@ pub(crate) fn pack_explicit_row(
     }
     // Guard before LE, LE high, guard after LE. CL does not toggle.
     for index in CLOCK_WORDS..EXPLICIT_WORDS {
-        let le = (CLOCK_WORDS + GUARD_WORDS..CLOCK_WORDS + 2 * GUARD_WORDS)
-            .contains(&index);
+        let le = (CLOCK_WORDS + GUARD_WORDS..CLOCK_WORDS + 2 * GUARD_WORDS).contains(&index);
         put_word(dma, index, SPH | if le { LE } else { 0 });
+    }
+}
+
+// One little-endian FIFO pair per source byte. The high-CL word
+// precedes the low-CL word in memory; the peripheral swaps the pair.
+const fn explicit_lut() -> [[u8; 4]; 256] {
+    let mut table = [[0; 4]; 256];
+    let mut index = 0;
+    while index < 256 {
+        let low = CKV | index as u16;
+        table[index] = ((low as u32) << 16 | (low | CL) as u32).to_le_bytes();
+        index += 1;
+    }
+    table
+}
+
+pub(crate) const EXPLICIT_LUT: [[u8; 4]; 256] = explicit_lut();
+
+/// Compact input is already in physical pixel order, but not FIFO order.
+pub(crate) fn expand_native(wire: &[u8; DRIVE_ROW_BYTES], dma: &mut [u8; NATIVE_ROW_BYTES]) {
+    let (active, tail) = dma.split_at_mut(DRIVE_ROW_BYTES * 2);
+    for (pair, dest) in wire.as_chunks::<2>().0.iter().zip(active.as_chunks_mut::<4>().0) {
+        *dest = [pair[1], 0, pair[0], 0];
+    }
+    for word in tail.as_chunks_mut::<2>().0 {
+        *word = SPH.to_le_bytes();
+    }
+}
+
+/// Expand a compact row, with the table supplied by the CPU owner so
+/// benchmarks can compare memory placement without changing the format.
+pub(crate) fn expand_explicit(
+    wire: &[u8; DRIVE_ROW_BYTES],
+    dma: &mut [u8; EXPLICIT_ROW_BYTES],
+    lut: &[[u8; 4]; 256],
+) {
+    let (active, tail) = dma.split_at_mut(DRIVE_ROW_BYTES * 4);
+    for (&byte, dest) in wire.iter().zip(active.as_chunks_mut::<4>().0) {
+        *dest = lut[usize::from(byte)];
+    }
+    let (padding, guards) = tail.split_at_mut(PAD_BYTES * 4);
+    let low = CKV | SPH;
+    let pair = ((u32::from(low) << 16) | u32::from(low | CL)).to_le_bytes();
+    for dest in padding.as_chunks_mut::<4>().0 {
+        *dest = pair;
+    }
+    for (index, word) in guards.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let le = (GUARD_WORDS..2 * GUARD_WORDS).contains(&index);
+        *word = (SPH | if le { LE } else { 0 }).to_le_bytes();
     }
 }
 
@@ -176,6 +221,28 @@ mod tests {
             }
         }
         assert_eq!(words.next(), None);
+    }
+
+    #[test]
+    fn compact_expansion_matches_reference_for_every_byte() {
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        for (index, byte) in logical.iter_mut().enumerate() {
+            *byte = index as u8;
+        }
+        let mut wire = [0; DRIVE_ROW_BYTES];
+        for (dest, &byte) in wire.iter_mut().zip(logical.iter().rev()) {
+            *dest = reverse_pixels(byte);
+        }
+        let mut native = [0xff; NATIVE_ROW_BYTES];
+        let mut expected_native = [0; NATIVE_ROW_BYTES];
+        let mut explicit = [0xff; EXPLICIT_ROW_BYTES];
+        let mut expected_explicit = [0; EXPLICIT_ROW_BYTES];
+        pack_native_row(&logical, &mut expected_native);
+        pack_explicit_row(&logical, &mut expected_explicit);
+        expand_native(&wire, &mut native);
+        expand_explicit(&wire, &mut explicit, &EXPLICIT_LUT);
+        assert_eq!(native, expected_native);
+        assert_eq!(explicit, expected_explicit);
     }
 
     #[test]

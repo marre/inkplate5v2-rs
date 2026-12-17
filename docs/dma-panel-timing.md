@@ -217,3 +217,65 @@ cargo +esp check --lib --features dma-panel-timing \
   --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 The physical clock and GPIO matrix audit is the next target task.
+
+## Preferred image path: compact PSRAM and alternating SRAM blocks
+
+Decision, 2026-12-17: keep phase encoding outside the active scan.
+Store 8 * 720 * 320 = 1,843,200 bytes in phase-major, wire-pixel order
+(no FIFO permutation, timing bits, padding or final constant phase).
+The 460,800-byte Gray4 source plus compact storage uses 2,304,000 bytes
+of 4,194,304 physical PSRAM bytes. Fully expanded native-clock data
+alone is 3,870,720 bytes; keeping the framebuffer as well exceeds
+capacity. Explicit-clock data alone would take 8,847,360 bytes.
+Actual usable capacity depends on other allocations.
+No public arbitrary drive-data API or DMA from PSRAM.
+
+The original grayscale encoder generates a logical row, then the
+compact encoder reverses bytes and two-bit fields to wire order.
+Native expansion inserts zero high bytes and swaps word pairs.
+Explicit expansion uses a 256-entry, 4-byte FIFO-pair table plus
+fixed padding and latch guards; the stored image is independent
+of these timing details. Scalar encoders remain as reference
+implementations. Tests compare all 256 data byte values and the
+whole compact image with the existing packer across eight phases.
+
+Start with two alternating 8-row internal buffers (2 * 12,288 bytes).
+At 24 us per row, eight explicit rows consume in 192 us. Input
+bandwidth is 13.33 MB/s, output 64 MB/s, before contention. This
+is a throughput target, not a measured capability. Both average
+and worst block preparation must leave margin for DMA handoff,
+interrupt latency and PSRAM/cache stalls. For lower word rates
+recompute guard sample counts, do not reuse the nominal 32 MHz
+guard duration blindly. Larger blocks absorb jitter but cannot
+compensate for sustained insufficient production throughput.
+
+First measure CPU-only expansion with the existing demo:
+
+```sh
+cargo +esp build --release --example demo \
+  --features encoded-demo,dma-panel-timing \
+  --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+From verified Idle, send `BENCH TIMING`. No logic, bias, OE, scan
+or DMA start is requested. The command clears previous arming
+flags. It reuses the existing encoded-demo PSRAM scratch, draws
+the native chart and prepares compact data, checks every row
+against scalar timing-word packers before measuring, and alternates
+two separately allocated HAL DMA buffers under CPU ownership.
+It reports preparation time and three rotated trials of 5760
+rows (eight phases). Columns: native/direct PSRAM, native/cached
+row, explicit/direct PSRAM, explicit/cached row. Each reports
+total microseconds (including block timer overhead) and maximum
+8-row expansion time. The cached variant includes the SRAM copy.
+Divide total by 5760 for mean row time. Compare explicit max
+block time to 192 us, with margin; no concurrent DMA is measured.
+Use the normal release profile and record ELF hash and toolchain.
+
+Next: target timing/profile probe, then detached finite DMA bandwidth
+benchmark and concurrent refill benchmark. A real ping-pong sender
+must prove completion for each buffer before CPU writes, respect
+descriptor prefetch and finite chain ownership, and contain a
+producer underrun instead of repeating stale pixels or stretching
+a powered waveform. Neither alternating CPU buffers nor host
+equivalence demonstrates that continuous refill is safe.

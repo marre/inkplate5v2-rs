@@ -78,6 +78,10 @@ fn main() -> ! {
     };
     // Dedicated diagnostic storage: never handed to a peripheral.
     let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    let mut timing_a = dma_tx_buffer!({ inkplate5v2::TIMING_BLOCK_BYTES }).unwrap();
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    let mut timing_b = dma_tx_buffer!({ inkplate5v2::TIMING_BLOCK_BYTES }).unwrap();
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -136,6 +140,8 @@ fn main() -> ! {
         serial,
         "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
     );
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    let _ = writeln!(serial, "Extra CPU-only command: BENCH TIMING");
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -222,6 +228,27 @@ fn main() -> ! {
                             let _ = writeln!(
                                 serial,
                                 "Streaming row chart (us): equal={stream_equal} time={streaming_us}"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+                        b"BENCH TIMING" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            pattern::draw(&mut fb, false);
+                            let result = inkplate5v2::benchmark_timing(
+                                fb.as_frame(),
+                                encoded_storage,
+                                timing_a.as_mut_slice(),
+                                timing_b.as_mut_slice(),
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "CPU-only timing expansion: {result:?}; state={:?}",
+                                board.state()
                             );
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);

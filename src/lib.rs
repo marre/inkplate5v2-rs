@@ -60,6 +60,16 @@ mod scanline;
 #[allow(dead_code)]
 mod dma_timing;
 
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod compact_phase;
+
+#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo", target_arch = "xtensa"))]
+mod timing_bench;
+#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use timing_bench::{TIMING_BLOCK_BYTES, TimingBenchmark, run as benchmark_timing};
+
 // Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]
 mod refresh_plan;
