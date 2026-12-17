@@ -274,6 +274,7 @@ pub(crate) struct ClockRelease {
 #[derive(Debug)]
 pub(crate) struct NativeCounts {
     pub(crate) cl_before_tx: i16,
+    pub(crate) cl_after_settle: i16,
     pub(crate) cl_after_latch: i16,
     pub(crate) release: ClockRelease,
     pub(crate) final_sample: TimingSample,
@@ -328,6 +329,7 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
         };
         let sample = actual.final_sample;
         if actual.cl_before_tx != 0
+            || actual.cl_after_settle != EXPECTED.cl
             || actual.cl_after_latch != EXPECTED.cl
             || actual.release.driven_high
             || actual.release.released_high

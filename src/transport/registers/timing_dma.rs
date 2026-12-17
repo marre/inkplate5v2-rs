@@ -487,7 +487,10 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
                 pins.ckv.set_high()
             })
             .and_then(|start| scan.finish_timing_block(start))
-            .map(|()| scan.pins.latch_row())
+            .map(|()| {
+                scan.pins.latch_row();
+                esp_hal::delay::Delay::new().delay_micros(2);
+            })
             .map_err(|primary| {
                 ScanError::Transfer(Failure {
                     primary,
@@ -500,6 +503,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         let sample = probe.end_row(0, 0);
         result.map(|()| NativeCounts {
             cl_before_tx,
+            cl_after_settle: cl_after_latch,
             cl_after_latch,
             release,
             final_sample: sample,

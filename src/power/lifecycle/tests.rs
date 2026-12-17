@@ -970,6 +970,11 @@ impl diagnostic::NativeScan for Scan<'_> {
             return Err(ErrorKind::Other);
         }
         Ok(diagnostic::NativeCounts {
+            cl_after_settle: if self.bad_count_row == Some(15) {
+                337
+            } else {
+                336
+            },
             cl_before_tx: if self.bad_count_row == Some(6) { 1 } else { 0 },
             cl_after_latch: if self.bad_count_row == Some(7) {
                 335
@@ -1026,7 +1031,7 @@ impl diagnostic::NativeScan for Scan<'_> {
 
 #[test]
 fn native_single_row_is_terminal_even_after_verified_cleanup() {
-    for case in 0..15 {
+    for case in 0..16 {
         let event = Cell::new(None);
         let time = Cell::new(0);
         let mut c = controller(&event);
@@ -1035,7 +1040,13 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
         c.bus.forbid_bias = true;
         c.bus.forbid_oe = true;
         c.scan.fail_row = (case == 1).then_some(1);
-        c.scan.bad_count_row = (case == 2 || case >= 5).then_some(case);
+        c.scan.bad_count_row = if case == 2 || (5..=14).contains(&case) {
+            Some(case)
+        } else if case == 15 {
+            Some(15)
+        } else {
+            None
+        };
         c.scan.fail_stop = case == 1 || case == 3;
         let storage = if case == 4 {
             Err(ErrorKind::Other)
@@ -1055,7 +1066,7 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                 }),
             ) => assert!(cleanup.transport.is_err()),
             (
-                2 | 5..=14,
+                2 | 5..=15,
                 Err(diagnostic::Error::NativeCounts {
                     actual, cleanup, ..
                 }),
@@ -1071,7 +1082,9 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                     11 => assert!(actual.release.released_high),
                     12 => assert_eq!(actual.release.cl_before_disconnect, 337),
                     13 => assert!(actual.release.disconnected_high),
-                    _ => assert_eq!(actual.release.cl_after_disconnect, 337),
+                    14 => assert_eq!(actual.release.cl_after_disconnect, 337),
+                    15 => assert_eq!(actual.cl_after_settle, 337),
+                    _ => unreachable!(),
                 }
                 assert!(cleanup.verified())
             }
@@ -1082,9 +1095,7 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                     primary: ErrorKind::Other,
                     stop: Ok(()),
                 }),
-            ) => {
-                assert_eq!(c.bus.writes, before_writes)
-            }
+            ) => assert_eq!(c.bus.writes, before_writes),
             other => panic!("{other:?}"),
         }
         assert_eq!(c.scan.stops, 1);

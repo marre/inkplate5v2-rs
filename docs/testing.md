@@ -329,7 +329,7 @@ The pinned HAL [requests peripheral output-enable control](https://github.com/es
 and [switches the output selector on disconnect](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L455-L476).
 Clearing GPIO enable alone therefore gives no timestamp for physical
 release. The low sample does not exclude a pull-up rise at disconnect.
-A future probe should read level and PCNT between disconnect and the
+The follow-up below samples level and PCNT between disconnect and the
 latch write. No scope or panel-side measurements were available.
 
 ### BCK disconnect checkpoint on 6c6b875
@@ -353,3 +353,13 @@ The UART report confirmed suppression, transport stop, qualified PG
 low, ENABLE 0x20, successful logic shutdown, pull disable, sleep, gate
 release and inactive final controls. The board stayed Faulted. No bias,
 OE, refresh or further trial.
+
+
+### Post-latch settling check prepared
+
+The next diagnostic samples PCNT after the existing latch guards and an
+additional 2 us wait. The wait checks whether a trailing clock arrives
+after the earlier post-latch observation. This code has not been built or
+run on hardware yet. The host test fixture previously mapped its new
+settle-count injection to case 16 while the test iterated case 15. That
+regression is corrected before validation.
