@@ -187,11 +187,20 @@ impl Pins<'_> {
         OutputSignal::I2S1O_BCK.connect_to(&self.cl);
         self.cl.set_output_enable(true);
     }
-    pub(super) fn detach_native(&mut self, probe: &super::probe::PadCounters<'_>) -> (i16, i16) {
+    pub(super) fn detach_native(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+    ) -> crate::power::lifecycle::diagnostic::ClockRelease {
         // Keep PCNT running across GPIO0 release. These are cumulative
         // samples, not synchronized measurements of an electrical edge.
+        let driven_high = self.cl.is_high();
         self.cl.set_output_enable(false);
         let after_disable = probe.clock_count();
+        // Observe the released pad with its input and BCK route unchanged.
+        // Never drive GPIO0 again, even if the released level is unexpected.
+        Delay::new().delay_micros(2);
+        let released_high = self.cl.is_high();
+        let cl_before_disconnect = probe.clock_count();
         OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
         self.cl.set_low();
         let before_input_off = probe.clock_count();
@@ -205,6 +214,12 @@ impl Pins<'_> {
             pad.set_low();
             pad.set_input_enable(false);
         }
-        (after_disable, before_input_off)
+        crate::power::lifecycle::diagnostic::ClockRelease {
+            driven_high,
+            cl_after_disable: after_disable,
+            released_high,
+            cl_before_disconnect,
+            cl_before_input_off: before_input_off,
+        }
     }
 }

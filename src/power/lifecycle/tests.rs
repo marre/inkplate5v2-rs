@@ -976,15 +976,24 @@ impl diagnostic::NativeScan for Scan<'_> {
             } else {
                 336
             },
-            cl_after_disable: if self.bad_count_row == Some(8) {
-                337
-            } else {
-                336
-            },
-            cl_before_input_off: if self.bad_count_row == Some(9) {
-                337
-            } else {
-                336
+            release: diagnostic::ClockRelease {
+                driven_high: self.bad_count_row == Some(10),
+                released_high: self.bad_count_row == Some(11),
+                cl_before_disconnect: if self.bad_count_row == Some(12) {
+                    337
+                } else {
+                    336
+                },
+                cl_after_disable: if self.bad_count_row == Some(8) {
+                    337
+                } else {
+                    336
+                },
+                cl_before_input_off: if self.bad_count_row == Some(9) {
+                    337
+                } else {
+                    336
+                },
             },
             final_sample: diagnostic::TimingSample {
                 pattern: 0,
@@ -1011,7 +1020,7 @@ impl diagnostic::NativeScan for Scan<'_> {
 
 #[test]
 fn native_single_row_is_terminal_even_after_verified_cleanup() {
-    for case in 0..10 {
+    for case in 0..13 {
         let event = Cell::new(None);
         let time = Cell::new(0);
         let mut c = controller(&event);
@@ -1040,7 +1049,7 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                 }),
             ) => assert!(cleanup.transport.is_err()),
             (
-                2 | 5..=9,
+                2 | 5..=12,
                 Err(diagnostic::Error::NativeCounts {
                     actual, cleanup, ..
                 }),
@@ -1050,8 +1059,11 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                     5 => assert_eq!(actual.final_sample.counts.cl, 337),
                     6 => assert_eq!(actual.cl_before_tx, 1),
                     7 => assert_eq!(actual.cl_after_latch, 335),
-                    8 => assert_eq!(actual.cl_after_disable, 337),
-                    _ => assert_eq!(actual.cl_before_input_off, 337),
+                    8 => assert_eq!(actual.release.cl_after_disable, 337),
+                    9 => assert_eq!(actual.release.cl_before_input_off, 337),
+                    10 => assert!(actual.release.driven_high),
+                    11 => assert!(actual.release.released_high),
+                    _ => assert_eq!(actual.release.cl_before_disconnect, 337),
                 }
                 assert!(cleanup.verified())
             }

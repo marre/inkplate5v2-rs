@@ -260,11 +260,20 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
 
 #[cfg(any(test, feature = "native16-probe"))]
 #[derive(Debug)]
+pub(crate) struct ClockRelease {
+    pub(crate) driven_high: bool,
+    pub(crate) cl_after_disable: i16,
+    pub(crate) released_high: bool,
+    pub(crate) cl_before_disconnect: i16,
+    pub(crate) cl_before_input_off: i16,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Debug)]
 pub(crate) struct NativeCounts {
     pub(crate) cl_before_tx: i16,
     pub(crate) cl_after_latch: i16,
-    pub(crate) cl_after_disable: i16,
-    pub(crate) cl_before_input_off: i16,
+    pub(crate) release: ClockRelease,
     pub(crate) final_sample: TimingSample,
 }
 
@@ -318,8 +327,11 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
         let sample = actual.final_sample;
         if actual.cl_before_tx != 0
             || actual.cl_after_latch != EXPECTED.cl
-            || actual.cl_after_disable != EXPECTED.cl
-            || actual.cl_before_input_off != EXPECTED.cl
+            || actual.release.driven_high
+            || actual.release.released_high
+            || actual.release.cl_before_disconnect != EXPECTED.cl
+            || actual.release.cl_after_disable != EXPECTED.cl
+            || actual.release.cl_before_input_off != EXPECTED.cl
             || sample.counts != EXPECTED
             || sample.d0_high != 96
             || sample.d1_high != 160

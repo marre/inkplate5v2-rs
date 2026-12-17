@@ -274,4 +274,33 @@ OE, refresh, automatic retry or physical voltage measurement.
 The follow-up probe samples the same running counter after disabling
 GPIO0 output and again after disconnecting BCK but before disabling
 the input. Both must still read 336. These extra reads can affect timing
-and are untested on hardware.
+and were tested below.
+
+### GPIO0 release checkpoints on 3a1d736
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial with
+the same ESP32 v3.1 board, toolchain and native16-probe release flags.
+ELF SHA-256 `1b40831bf464ab81a9d549445269eee3870e20a1101163e8a6fbbc1740ef03d8`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows in
+693048 us with 336/320/1 and verified digital shutdown.
+
+The native row failed. UART reported cumulative CL counts of 0 before
+TX, 336 after latch, 336 immediately after disabling the GPIO0 driver,
+337 after BCK disconnect and low latch write with the input still
+enabled, and 337 after detachment. SPH-low 320, LE 1, D0-high 96 and
+D1-high 160 matched. Suppression and transport stop succeeded. Cleanup
+reported ENABLE 0x20, PG 0, qualified PGOOD low, successful logic
+shutdown, pull disable, sleep, gate release and inactive final controls.
+State remained Faulted. No bias, OE, refresh or further trial.
+
+The [V1.1.0 CTRL & COMS schematic](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/blob/7450a321c3beac884dd3053d08eb61ed80828e30/CAD/V1.1.0/CTRL%20%26%20COMS.kicad_sch)
+shows R20 (1 kΩ to 3V3) and R21 (0 Ω across the unpopulated Q1).
+A rising pad level after output release could register after the first
+counter read. The observations cannot attribute the count to matrix
+disconnect or verify installed parts, analog levels or panel-side timing.
+
+The next diagnostic samples GPIO0 before release and again after a
+programmed 2 us with output disabled and BCK still routed. It checks
+PCNT again before disconnecting. Either high level or any extra count
+fails this conservative probe. No change to the production route.
+This follow-up is untested on hardware.
