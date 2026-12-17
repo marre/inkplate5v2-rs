@@ -124,3 +124,18 @@ Direct unrolling saves 95384 us (18.20%) in the setup-inclusive encoder workload
 ## Detached 16-bit DMA benchmark (#65)
 
 [Two runs on c85fcb9](dma-panel-timing.md#detached-device-results) completed 5760 finite transfers across four schedules per run. Both ended in the expected terminal Faulted state and returned to Idle after reset and initialization. Physical timing and powered operation remain unverified for this path.
+
+### Standard logic and bias regression on the combined firmware
+
+On 2026-12-17 Codex ran the operator-authorized checks on the same board
+and [c85fcb9 firmware](dma-panel-timing.md#detached-device-results).
+After successful initialization, ARM LOGIC CHECK passed all 32 rows in
+694073 us. PCNT reported CL 336, SPH-low 320 and LE 1 with matching data
+counts. The 16 staged rows took 1563 us total (87–258 us each), the 16
+repeated rows 1322 us (81–84 us each). Firmware reported verified digital
+shutdown and Idle without bias. This exercises the ordinary 8-bit path.
+
+After confirming Idle, ARM BIAS CHECK passed in 773825 us. UART reported
+verified bias indicators and digital shutdown, Idle, no OE request and no
+scan. This is separate from the GPIO34 shadow experiment. No physical
+edge timing, rail voltages or optical results were recorded.
