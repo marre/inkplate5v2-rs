@@ -660,3 +660,43 @@ not include vertical start, SPV, bias, OE or full-refresh waveform
 validation. Stop on the first mismatch, retain the complete error and
 cleanup report, and do not retry. The single-row `ARM NATIVE16 CHECK`
 remains the regression gate for the original routing/release checkpoints.
+
+### Implementation progress and conclusion (2026-12-17)
+
+Completed on `experiment/native16-multirow` based on the passing PR #67
+head `77652ecf78d7b5816f270e7db11586c9dc445da7`:
+
+- Added independent native row patterns, the fixed two-row/32-row/720-row
+  plans, explicit standard/native route ownership and native cleanup, the
+  per-row finite-transfer state machine, terminal demo commands and
+  per-field failure-injection tests.
+- Retained the single-row `ARM NATIVE16 CHECK` code path and its original
+  routing/release checkpoints unchanged.
+- Added a native-probe release demo build to CI and recorded provenance.
+
+Local verification on the implementation tree `6f9c8e3` (host and target
+only; this documentation follow-up changes no code):
+
+- `cargo +stable fmt --check`: pass.
+- `cargo +stable clippy --all-targets -- -D warnings`: pass; only the
+  pre-existing unused `embedded-graphics-core` manifest warning appeared.
+- `cargo +stable test`: 140 lib tests plus integration tests pass.
+- `cargo +stable test --lib --tests --features transport-profile,lean-transport`:
+  143 lib tests plus integration tests pass.
+- `cargo +stable test --lib --tests --features native16-probe`:
+  142 lib tests plus integration tests pass.
+- `cargo +esp check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core`:
+  pass.
+- Release demo builds with `native16-probe`, `encoded-demo` and
+  `encoded-demo,lean-transport`: pass.
+
+Conclusion: under the retained 16 MHz source-clock profile and native BCK,
+the safe deterministic multi-row architecture is one finite native transfer
+per row with hardware SPH, verified TX stop between rows and CPU CKV/LE
+latch guards. A single continuous native-BCK chain cannot include the
+latch guards without emitting unwanted source clocks; explicit CL remains
+a separate 32 Mword/s clock-profile candidate and is not part of this step.
+No multi-row hardware, scope, rail or optical validation has been
+performed. The next gate is the operator-authorized two-asymmetric-row
+trial, with 319/337 or any mismatch treated as a stop condition, followed
+by 32 rows and then the 720-row logic-only sequence.
