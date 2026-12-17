@@ -495,12 +495,14 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
                 })
             });
         let cl_after_latch = probe.clock_count();
-        scan.pins.detach_native();
+        let (cl_after_disable, cl_before_input_off) = scan.pins.detach_native(probe);
         scan.routed = false;
         let sample = probe.end_row(0, 0);
         result.map(|()| NativeCounts {
             cl_before_tx,
             cl_after_latch,
+            cl_after_disable,
+            cl_before_input_off,
             final_sample: sample,
         })
     }

@@ -187,8 +187,15 @@ impl Pins<'_> {
         OutputSignal::I2S1O_BCK.connect_to(&self.cl);
         self.cl.set_output_enable(true);
     }
-    pub(super) fn detach_native(&mut self) {
-        detach(&mut self.cl, OutputSignal::I2S1O_BCK);
+    pub(super) fn detach_native(&mut self, probe: &super::probe::PadCounters<'_>) -> (i16, i16) {
+        // Keep PCNT running across GPIO0 release. These are cumulative
+        // samples, not synchronized measurements of an electrical edge.
+        self.cl.set_output_enable(false);
+        let after_disable = probe.clock_count();
+        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        self.cl.set_low();
+        let before_input_off = probe.clock_count();
+        self.cl.set_input_enable(false);
         detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
         for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
             detach(pad, signal);
@@ -198,5 +205,6 @@ impl Pins<'_> {
             pad.set_low();
             pad.set_input_enable(false);
         }
+        (after_disable, before_input_off)
     }
 }

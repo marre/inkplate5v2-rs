@@ -246,5 +246,32 @@ The aggregate count includes routing through release. It cannot locate
 the extra edge. The next diagnostic samples the running CL counter just
 before CKV/TX and after latch guards before detachment, without clearing
 or pausing it. Require cumulative counts 0, 336 and 336, respectively.
-These added checkpoints have not been tested on hardware. They cannot
+These checkpoints cannot
 establish precise edge timing or what the panel received.
+
+### Instrumented native row on a210bcc
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial on the
+same ESP32 v3.1 board with the release native16-probe demo, same flags
+and toolchain as 5fa12b1. ELF SHA-256
+`e27f7fc2dfee6c68a11f9148cf939c2e7fc109331ea97f18143dcab92eecdcc6`.
+Fresh initialization returned Idle. The 8-bit baseline passed all 32 rows
+in 692122 us with counts 336/320/1 and verified digital shutdown.
+
+The native check failed. Cumulative PCNT readings were 0 before TX,
+336 after the latch guards and 337 after detachment. SPH-low 320, LE 1,
+D0-high 96 and D1-high 160 matched. The extra count appeared between
+the post-latch and final observations. This does not distinguish an
+electrical edge on GPIO0 from an input-path counting artifact or prove
+that the panel saw another clock. Do not remove a payload word or
+exclude release from counting.
+
+The UART report confirmed suppression, transport stop, qualified PG low,
+ENABLE 0x20, successful logic shutdown, pull disable, sleep, clock gate
+release and inactive final controls. The board stayed Faulted. No bias,
+OE, refresh, automatic retry or physical voltage measurement.
+
+The follow-up probe samples the same running counter after disabling
+GPIO0 output and again after disconnecting BCK but before disabling
+the input. Both must still read 336. These extra reads can affect timing
+and are untested on hardware.

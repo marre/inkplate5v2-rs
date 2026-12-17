@@ -976,6 +976,16 @@ impl diagnostic::NativeScan for Scan<'_> {
             } else {
                 336
             },
+            cl_after_disable: if self.bad_count_row == Some(8) {
+                337
+            } else {
+                336
+            },
+            cl_before_input_off: if self.bad_count_row == Some(9) {
+                337
+            } else {
+                336
+            },
             final_sample: diagnostic::TimingSample {
                 pattern: 0,
                 guard_periods: 0,
@@ -1001,7 +1011,7 @@ impl diagnostic::NativeScan for Scan<'_> {
 
 #[test]
 fn native_single_row_is_terminal_even_after_verified_cleanup() {
-    for case in 0..8 {
+    for case in 0..10 {
         let event = Cell::new(None);
         let time = Cell::new(0);
         let mut c = controller(&event);
@@ -1030,7 +1040,7 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                 }),
             ) => assert!(cleanup.transport.is_err()),
             (
-                2 | 5..=7,
+                2 | 5..=9,
                 Err(diagnostic::Error::NativeCounts {
                     actual, cleanup, ..
                 }),
@@ -1039,7 +1049,9 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                     2 => assert_eq!(actual.final_sample.d0_high, 95),
                     5 => assert_eq!(actual.final_sample.counts.cl, 337),
                     6 => assert_eq!(actual.cl_before_tx, 1),
-                    _ => assert_eq!(actual.cl_after_latch, 335),
+                    7 => assert_eq!(actual.cl_after_latch, 335),
+                    8 => assert_eq!(actual.cl_after_disable, 337),
+                    _ => assert_eq!(actual.cl_before_input_off, 337),
                 }
                 assert!(cleanup.verified())
             }
