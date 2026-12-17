@@ -411,3 +411,76 @@ the logic-only gate. No bias, OE, vertical start, refresh, scope, rail
 measurement or optical result was produced. Edge counts still do not
 verify word order, setup, hold, edge spacing or optical behavior; the
 physical timing and final power gates remain open.
+
+## Native 16-bit multi-row procedure (unvalidated)
+
+No multi-row hardware trial has been run. Host tests cover the fixed
+plans, row/release count failures at every field, stage and transfer
+failure retention, cleanup verification and terminal lockout. Target
+compilation checks the native probe build; neither establishes physical
+edge timing or optical behavior.
+
+Build the release demo with `--features native16-probe` only after the
+reviewed commit is checked and flash/recovery is available. Boot, confirm
+initialization and Idle, then send `ARM LOGIC CHECK`. Stop unless all 32
+rows pass and digital shutdown returns Idle. Separately authorize and send
+one multi-row command at a time, in the order below, resetting and
+reinitializing between commands:
+
+1. `ARM NATIVE16 TWO ROWS` — two asymmetric rows in one routed logic-only
+   session. Require `CL=336`, `SPH-low=320`, `LE=1` on both rows;
+   `D0-high=96`, `D1-high=0` on row 0 and `D0-high=0`, `D1-high=160` on
+   row 1. Verify the second row's SPH falling setup before its first CL
+   and absence of CL edges during reset/relink and latch guards with
+   suitable measurement equipment where available.
+2. `ARM NATIVE16 32 ROWS` — the mixed probe row repeated 32 times; every
+   row must match 336/320/1, D0-high 96, D1-high 160.
+3. `ARM NATIVE16 720 ROWS` — the uniform 0xaa row repeated 720 times;
+   every row must match 336/320/1, D0-high 0, D1-high 320. This is a
+   logic-only 720-row sequence without vertical start, SPV, bias or OE,
+   not a complete powered frame or waveform qualification.
+
+Each command consumes both benchmark buffers, leaves the board Faulted
+even on success, and never arms refresh. On any mismatch, transport
+fault or shutdown failure, stop and retain the full serial error with
+its row index and cleanup outcome; do not retry or proceed to powered
+testing without resolving the failure. Record the exact commit, ELF
+identity, toolchain, board/jumper state, command sequence, per-command
+result, elapsed time, digital shutdown evidence and any physical
+measurements or missing measurements.
+
+## Multi-row native 16-bit hardware result (2026-12-17)
+
+Operator-authorized logic-only staged validation completed on the same
+ESP32 v3.1 board (40 MHz crystal, 4 MiB flash, 4 MiB PSRAM, MAC
+`d0:ef:76:05:69:98`), espflash 4.7.0, `rustc +esp` 1.100.0-nightly
+`(860c29730 2026-11-16)` and `cargo` 1.100.0-nightly
+`(3acc79c0c 2026-11-05)`. PCB/panel revision and jumper positions were
+not independently re-recorded. Exact tested commit
+`91082ef1e175eef8dffd8a1100a11b4ea1fdc6a1`; ELF SHA-256
+`d7298d5e26094e66c907517a7d90273f6d6f48122e25d742f9b487cbc4c43e38`;
+`Cargo.lock` SHA-256
+`7a3c8b0a7907c14356f75a0b3494c1ced4f2bda3eac1798a965565c7ca52f2b9`.
+Built with `--release --example demo --features native16-probe`,
+`xtensa-esp32-none-elf`, `-Zbuild-std=core`.
+
+Each stage used a fresh boot reporting `Initialize: Ok(()); state=Idle`
+and PSRAM 4194304 bytes, followed by `ARM LOGIC CHECK` (32 rows,
+336/320/1, elapsed about 692853 us, state Idle, digital shutdown
+verified). No bias, OE, vertical start, SPV, refresh, scope, rail or
+optical measurement was requested.
+
+| Command | Result | Elapsed | Final state | Per-row observation |
+| --- | --- | ---: | --- | --- |
+| `ARM NATIVE16 TWO ROWS` | Ok | 603477 us | Faulted | row 0 336/320/1, D0=96, D1=0; row 1 336/320/1, D0=0, D1=160 |
+| `ARM NATIVE16 32 ROWS` | Ok | 691484 us | Faulted | all 32 rows 336/320/1, D0=96, D1=160 |
+| `ARM NATIVE16 720 ROWS` | Ok | 2708473 us | Faulted | all 720 rows 336/320/1, D0=0, D1=320 |
+
+All three returned `digital shutdown verified; no refresh authorized`.
+The elapsed values include logic activation, per-row logic verification,
+PCNT handling and verified shutdown, not isolated DMA timing. Counts
+cannot verify word order, first-row/later-row SPH setup/hold, CKV/LE
+pulse timing, rail discharge or optical quality. The 720-row command is
+a logic-only row sequence without vertical start, SPV, bias or OE, not a
+complete powered-frame qualification. Stop on any mismatch; no retry or
+powered testing was performed.

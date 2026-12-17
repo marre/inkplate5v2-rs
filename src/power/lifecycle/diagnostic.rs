@@ -3,6 +3,8 @@
 //! Fixed demo-only logic and separately armed bias diagnostics.
 
 use super::{Cleanup, Controller, FrameScan, OperationError, ScanControl, State, logic};
+#[cfg(any(test, feature = "native16-probe"))]
+use crate::dma_timing::NativeRowPattern;
 use crate::{
     refresh_plan::uniform_row, scan_profile::SOURCE_RELEASE_GUARD_PERIODS, scanline::DMA_ROW_BYTES,
 };
@@ -92,6 +94,24 @@ pub(crate) enum Error<I, T> {
     NativeStage {
         primary: T,
         stop: Result<(), T>,
+    },
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeSequenceCounts {
+        plan: NativeRowsPlan,
+        index: usize,
+        actual: TimingSample,
+        cleanup: Cleanup<I, T>,
+    },
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeFinish {
+        primary: T,
+        cleanup: Cleanup<I, T>,
+    },
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeSequenceRelease {
+        plan: NativeRowsPlan,
+        actual: ClockRelease,
+        cleanup: Cleanup<I, T>,
     },
     Logic {
         primary: logic::Error<I>,
@@ -259,6 +279,198 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
 }
 
 #[cfg(any(test, feature = "native16-probe"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeRowsPlan {
+    TwoAsymmetric,
+    ThirtyTwo,
+    UniformFrame,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+impl NativeRowsPlan {
+    pub(crate) const fn rows(self) -> usize {
+        match self {
+            Self::TwoAsymmetric => 2,
+            Self::ThirtyTwo => 32,
+            Self::UniformFrame => 720,
+        }
+    }
+
+    pub(crate) fn step(self, index: usize) -> Option<NativeStep> {
+        if index >= self.rows() {
+            return None;
+        }
+        let (slot, pattern) = match self {
+            Self::TwoAsymmetric => match index {
+                0 => (0, NativeRowPattern::ProbeD0),
+                1 => (1, NativeRowPattern::ProbeD1),
+                _ => return None,
+            },
+            Self::ThirtyTwo => (0, NativeRowPattern::ProbeMixed),
+            Self::UniformFrame => (0, NativeRowPattern::UniformAA),
+        };
+        Some(NativeStep {
+            index,
+            slot,
+            pattern,
+        })
+    }
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct NativeStep {
+    pub(crate) index: usize,
+    pub(crate) slot: usize,
+    pub(crate) pattern: NativeRowPattern,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Debug, Eq, PartialEq)]
+pub struct NativeRowsReport {
+    pub plan: NativeRowsPlan,
+    pub rows: usize,
+    pub first: TimingSample,
+    pub last: TimingSample,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+pub(crate) fn clock_release_matches(release: &ClockRelease) -> bool {
+    !release.driven_high
+        && release.cl_before_disconnect == EXPECTED.cl
+        && !release.handover_high
+        && release.cl_after_disconnect == EXPECTED.cl
+        && release.cl_before_release == EXPECTED.cl
+        && release.released_high
+        && release.cl_after_release == EXPECTED.cl
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+pub(crate) trait NativeSequenceScan: DiagnosticScan {
+    type Storage;
+    fn stage_native_sequence(
+        &mut self,
+        storage: Self::Storage,
+        plan: NativeRowsPlan,
+    ) -> Result<(), Self::Error>;
+    fn native_begin(&mut self, probe: &mut Self::Probe) -> Result<(), Self::Error>;
+    fn native_step(
+        &mut self,
+        probe: &mut Self::Probe,
+        step: NativeStep,
+    ) -> Result<TimingSample, Self::Error>;
+    fn native_finish(&mut self, probe: &mut Self::Probe) -> Result<ClockRelease, Self::Error>;
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
+    pub(crate) fn native_rows_check<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        storage: T::Storage,
+        plan: NativeRowsPlan,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<NativeRowsReport, Error<I::Error, T::Error>> {
+        if self.state != State::Idle {
+            return Err(Error::Start(OperationError::InvalidState(self.state)));
+        }
+        self.state = State::Faulted;
+        if let Err(primary) = self.scan.stage_native_sequence(storage, plan) {
+            return Err(Error::NativeStage {
+                primary,
+                stop: self.scan.quiesce(),
+            });
+        }
+        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+            .map_err(|error| Error::Start(OperationError::Logic(error)))?;
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = self.scan.native_begin(probe) {
+            return Err(Error::Start(OperationError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            }));
+        }
+        let mut first = None;
+        let mut last = None;
+        for index in 0..plan.rows() {
+            if index != 0
+                && let Err(primary) = logic::verify_refresh_logic(&mut self.bus)
+            {
+                return Err(Error::Logic {
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+            let step = plan.step(index).expect("fixed native plan");
+            let sample = match self.scan.native_step(probe, step) {
+                Ok(sample) => sample,
+                Err(primary) => {
+                    return Err(Error::Row {
+                        index,
+                        primary,
+                        cleanup: self.cleanup(delay, now_ms),
+                    });
+                }
+            };
+            let expected = step.pattern.expected_high();
+            if sample.counts != EXPECTED
+                || sample.d0_high != expected.0
+                || sample.d1_high != expected.1
+            {
+                return Err(Error::NativeSequenceCounts {
+                    plan,
+                    index,
+                    actual: sample,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+            if first.is_none() {
+                first = Some(sample);
+            }
+            last = Some(sample);
+        }
+        let release = match self.scan.native_finish(probe) {
+            Ok(release) => release,
+            Err(primary) => {
+                return Err(Error::NativeFinish {
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+        };
+        if !clock_release_matches(&release) {
+            return Err(Error::NativeSequenceRelease {
+                plan,
+                actual: release,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(Error::Shutdown(cleanup));
+        }
+        Ok(NativeRowsReport {
+            plan,
+            rows: plan.rows(),
+            first: first.expect("fixed native plan has rows"),
+            last: last.expect("fixed native plan has rows"),
+        })
+    }
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
 #[derive(Debug, Default)]
 pub(crate) struct ClockRelease {
     pub(crate) driven_high: bool,
@@ -331,13 +543,7 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
         if actual.cl_before_tx != 0
             || actual.cl_after_settle != EXPECTED.cl
             || actual.cl_after_latch != EXPECTED.cl
-            || actual.release.driven_high
-            || actual.release.cl_before_disconnect != EXPECTED.cl
-            || actual.release.handover_high
-            || actual.release.cl_after_disconnect != EXPECTED.cl
-            || actual.release.cl_before_release != EXPECTED.cl
-            || !actual.release.released_high
-            || actual.release.cl_after_release != EXPECTED.cl
+            || !clock_release_matches(&actual.release)
             || sample.counts != EXPECTED
             || sample.d0_high != 96
             || sample.d1_high != 160

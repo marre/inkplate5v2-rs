@@ -17,7 +17,7 @@ use crate::{
     row_attempt::{Failure, TransferState},
     scan_profile::clock_matches,
     timing_bench::DmaTimingTrial,
-    transport::{DetachedScan, ScanError, ScanSlot},
+    transport::{DetachedScan, Routing, ScanError, ScanSlot},
     waveform::DRIVE_ROW_BYTES,
 };
 use core::{
@@ -274,7 +274,9 @@ impl DetachedScan<'_> {
         compact: &[u8],
         buffers: [DmaTxBuf; 2],
     ) -> Result<DmaTimingReport, TransferError> {
-        let ready = self.state == TransferState::Ready && !self.routed && !self.dma_pending;
+        let ready = self.state == TransferState::Ready
+            && self.route == Routing::Detached
+            && !self.dma_pending;
         // Terminal experiment; never restore the ordinary powered mode.
         self.state = TransferState::Faulted;
         if !ready || self.timing_buffers.is_some() {
@@ -423,7 +425,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         use crate::dma_timing::{NATIVE_ROW_BYTES, native_probe_row};
         let scan = self.active()?;
         if scan.state != TransferState::Ready
-            || scan.routed
+            || scan.route != Routing::Detached
             || scan.dma_pending
             || scan.timing_buffers.is_some()
         {
@@ -457,7 +459,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
     fn native_row(&mut self, probe: &mut Self::Probe) -> Result<NativeCounts, ScanError> {
         use crate::power::lifecycle::diagnostic::DiagnosticScan;
         let scan = self.active()?;
-        if scan.routed
+        if scan.route != Routing::Detached
             || scan.dma_pending
             || scan.state != TransferState::NativeStaged
             || !scan
@@ -475,7 +477,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         // Count from before routing through release, including unwanted
         // BCK edges introduced by connection or idle transitions.
         probe.begin_row();
-        scan.routed = true;
+        scan.route = Routing::Native;
         scan.pins.route_native();
         // No early returns while routed. SPH is entirely hardware driven.
         // Observe without pausing or clearing PCNT. Keep the CKV-to-TX
@@ -499,7 +501,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         let cl_after_settle = probe.clock_count();
         let mut release = crate::power::lifecycle::diagnostic::ClockRelease::default();
         scan.pins.detach_native(probe, &mut release);
-        scan.routed = false;
+        scan.route = Routing::Detached;
         let sample = probe.end_row(0, 0);
         scan.pins.release_native_clock(probe, &mut release);
         result.map(|()| NativeCounts {
@@ -509,5 +511,155 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
             release,
             final_sample: sample,
         })
+    }
+}
+
+#[cfg(feature = "native16-probe")]
+impl crate::power::lifecycle::diagnostic::NativeSequenceScan for ScanSlot<'_> {
+    type Storage = [DmaTxBuf; 2];
+
+    fn stage_native_sequence(
+        &mut self,
+        storage: Self::Storage,
+        plan: crate::power::lifecycle::diagnostic::NativeRowsPlan,
+    ) -> Result<(), ScanError> {
+        use crate::dma_timing::{NATIVE_ROW_BYTES, NativeRowPattern};
+        use crate::power::lifecycle::diagnostic::NativeRowsPlan;
+        let scan = self.active()?;
+        if scan.state != TransferState::Ready
+            || scan.route != Routing::Detached
+            || scan.dma_pending
+            || scan.timing_buffers.is_some()
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.state = TransferState::Faulted;
+        scan.stop()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        let buffers = scan.timing_buffers.insert(storage);
+        if buffers
+            .iter()
+            .any(|buffer| buffer.capacity() < NATIVE_ROW_BYTES)
+        {
+            return Err(ScanError::Stage(TransferError::TimingInput));
+        }
+        for (slot, buffer) in buffers.iter_mut().enumerate() {
+            buffer
+                .set_burst_config(BurstConfig::Enabled)
+                .map_err(|_| ScanError::Stage(TransferError::BurstConfiguration))?;
+            let pattern = match plan {
+                NativeRowsPlan::TwoAsymmetric if slot == 0 => NativeRowPattern::ProbeD0,
+                NativeRowsPlan::TwoAsymmetric => NativeRowPattern::ProbeD1,
+                NativeRowsPlan::ThirtyTwo => NativeRowPattern::ProbeMixed,
+                NativeRowsPlan::UniformFrame => NativeRowPattern::UniformAA,
+            };
+            let mut row = [0; NATIVE_ROW_BYTES];
+            pattern.write(&mut row);
+            // Capacity checked above. This aligned row fits one descriptor.
+            buffer.fill(&row);
+            if buffer.len() != NATIVE_ROW_BYTES {
+                return Err(ScanError::Stage(TransferError::TimingInput));
+            }
+        }
+        configure_detached_16bit().map_err(ScanError::Stage)?;
+        reset_stopped();
+        scan.verify_stopped()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.state = TransferState::NativeStaged;
+        Ok(())
+    }
+
+    fn native_begin(&mut self, probe: &mut Self::Probe) -> Result<(), ScanError> {
+        use crate::power::lifecycle::diagnostic::DiagnosticScan;
+        let scan = self.active()?;
+        if scan.state != TransferState::NativeStaged
+            || scan.route != Routing::Detached
+            || scan.dma_pending
+            || !scan.timing_buffers.as_ref().is_some_and(|buffers| {
+                buffers
+                    .iter()
+                    .all(|buffer| buffer.len() == crate::dma_timing::NATIVE_ROW_BYTES)
+            })
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.verify_stopped()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.state = TransferState::Faulted;
+        self.attach_probe(probe)?;
+        let scan = self.active()?;
+        // Count from before routing so the first row also detects any
+        // connection or idle-transition clock edges.
+        probe.begin_row();
+        scan.route = Routing::Native;
+        scan.pins.route_native();
+        scan.state = TransferState::NativeActive;
+        Ok(())
+    }
+
+    fn native_step(
+        &mut self,
+        probe: &mut Self::Probe,
+        step: crate::power::lifecycle::diagnostic::NativeStep,
+    ) -> Result<crate::power::lifecycle::diagnostic::TimingSample, ScanError> {
+        let scan = self.active()?;
+        if scan.route != Routing::Native
+            || scan.state != TransferState::NativeActive
+            || scan.dma_pending
+            || step.slot >= 2
+            || !scan.timing_buffers.as_ref().is_some_and(|buffers| {
+                buffers[step.slot].len() == crate::dma_timing::NATIVE_ROW_BYTES
+            })
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.state = TransferState::Faulted;
+        let result = (|| {
+            scan.verify_stopped()
+                .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+            if step.index != 0 {
+                // One finite transfer per row: stop BCK between rows so no
+                // source clock is emitted during the CKV/LE latch guards.
+                probe.begin_row();
+                reset_stopped();
+                scan.verify_stopped()
+                    .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+            }
+            scan.start_prepared_block(step.slot, |pins| pins.ckv.set_high())
+                .and_then(|start| scan.finish_timing_block(start))
+                .map(|()| scan.pins.latch_row())
+                .map_err(|primary| {
+                    ScanError::Transfer(Failure {
+                        primary,
+                        stop: scan.stop(),
+                    })
+                })
+        })();
+        // Always pause counters before returning or cleanup detaches pads.
+        let sample = probe.end_row(0, 0);
+        result?;
+        scan.state = TransferState::NativeActive;
+        Ok(sample)
+    }
+
+    fn native_finish(
+        &mut self,
+        probe: &mut Self::Probe,
+    ) -> Result<crate::power::lifecycle::diagnostic::ClockRelease, ScanError> {
+        let scan = self.active()?;
+        if scan.route != Routing::Native
+            || scan.state != TransferState::NativeActive
+            || scan.dma_pending
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.verify_stopped()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.state = TransferState::Faulted;
+        let mut release = crate::power::lifecycle::diagnostic::ClockRelease::default();
+        scan.pins.detach_native(probe, &mut release);
+        scan.route = Routing::Detached;
+        scan.pins.release_native_clock(probe, &mut release);
+        Ok(release)
     }
 }

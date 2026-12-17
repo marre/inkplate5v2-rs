@@ -8,6 +8,8 @@ pub(crate) enum TransferState {
     Unconfigured,
     #[cfg(all(feature = "native16-probe", target_arch = "xtensa"))]
     NativeStaged,
+    #[cfg(all(feature = "native16-probe", target_arch = "xtensa"))]
+    NativeActive,
     Ready,
     Staged,
     // Last finite row completed, its immutable DMA bytes remain available.

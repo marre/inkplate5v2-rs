@@ -274,6 +274,24 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }
 
+    /// Terminal logic-only multi-row probe. No frame, bias or OE authorization.
+    #[cfg(feature = "native16-probe")]
+    #[doc(hidden)]
+    pub fn native_rows_check(
+        &mut self,
+        counters: &mut crate::PadCounters<'d>,
+        buffers: [esp_hal::dma::DmaTxBuf; 2],
+        plan: crate::NativeRowsPlan,
+    ) -> Result<crate::NativeRowsReport, LogicCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(LogicCheckFailure(None));
+        };
+        let result =
+            controller.native_rows_check(counters, buffers, plan, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| LogicCheckFailure(Some(error)))
+    }
+
     /// Demo-only fixed logic test. Does not request bias or enable OE.
     /// Success is digital evidence, not physical pad-timing verification.
     #[cfg(feature = "demo")]
