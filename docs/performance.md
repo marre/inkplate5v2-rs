@@ -91,3 +91,11 @@ and minimum physical guards must be verified, not inferred.
   optical regression only after appropriate physical checks. No automatic
   flash or panel power. Merge in dependency order. A successful old device
   run is not proof of edge timing after a refactor.
+
+## Follow-up audit (2026-12-17)
+
+See [power lifecycle and performance audit](power-performance-audit.md)
+for the recovered 1566 ms vendor white-update return, its unrecorded
+shutdown boundary, #65 theoretical scan floor and the ED052TC4 Ted
+constraint. The vendor number must not be interpreted as verified-off
+latency. Keep the 500 ms dwell and current checks pending evidence.
