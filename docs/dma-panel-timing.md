@@ -1,7 +1,9 @@
 # Experiment: DMA-clocked panel timing
 
-Status: proposed, logic-only development; 2026-12-17. Independent of PRs
-#62–64. No default, waveform, board power, or production refresh change.
+The detached benchmark passed on one board. The native 16-bit logic
+probe remains blocked by an extra clock count during GPIO0 release.
+The production refresh path remains unchanged. See the
+[bring-up record](#native-logic-bring-up) for the current gate.
 The goal is to remove CPU scheduling from SPH, LE and CKV edges and
 eventually amortize DMA setup over a finite frame, not to increase the
 panel's drive voltage or shorten grayscale exposure without evidence.
@@ -510,3 +512,26 @@ active and padding data zero. The timing report's uniform pattern and
 software SPH guard fields are unused (zero). Any error retains the
 primary failure and cleanup status. Counts cannot verify word order,
 setup, hold, edge spacing, final idle level or optical behavior.
+
+### Native logic bring-up
+
+On 2026-12-17 the strict 8-bit baseline passed before each native
+trial. The baseline counts a routed row. The native probe also counts
+connection and release, so its final count covers a longer interval.
+
+| Firmware | Before TX | After latch | After disabling output | Before disabling input | Final CL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 5fa12b1, retry | — | — | — | — | 337 |
+| a210bcc | 0 | 336 | — | — | 337 |
+| 3a1d736 | 0 | 336 | 336 | 337 | 337 |
+
+Dashes indicate missing checkpoints. These three complete reports
+matched SPH-low, LE and both data counts. The [first attempt](testing.md#native-16-bit-single-row-logic-attempt-2026-12-17)
+had incomplete UART evidence. The [release trial](testing.md#gpio0-release-checkpoints-on-3a1d736)
+verified digital shutdown and left the controller faulted as designed.
+
+The next probe (69a640f) keeps PCNT running and samples the pad with
+the BCK route still connected after disabling the driver. A rise before
+disconnect would narrow the investigation to output release. Keep all
+336 clocks and the final count check. Do not advance to multiple rows,
+bias or optical testing while the extra count remains unexplained.
