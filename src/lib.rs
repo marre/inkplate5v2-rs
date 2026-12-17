@@ -18,6 +18,13 @@ pub use row_profile::{RowBreakdown, TransportBreakdown};
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
+
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::PgoodCheckFailure;
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use power::lifecycle::pgood_probe::{PgoodObservation, PgoodReport};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]

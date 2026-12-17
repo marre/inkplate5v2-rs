@@ -83,6 +83,8 @@ fn main() -> ! {
         dma_tx_buffer!({ inkplate5v2::TIMING_BLOCK_BYTES }).unwrap(),
         dma_tx_buffer!({ inkplate5v2::TIMING_BLOCK_BYTES }).unwrap(),
     ]);
+    #[cfg(feature = "pgood-experiment")]
+    let mut pgood_pins = Some((p.IO_MUX, p.GPIO34));
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -143,6 +145,8 @@ fn main() -> ! {
     );
     #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
     let _ = writeln!(serial, "Extra commands: BENCH TIMING | BENCH TIMING DMA");
+    #[cfg(feature = "pgood-experiment")]
+    let _ = writeln!(serial, "Extra bias-only command: ARM PGOOD CHECK");
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -482,6 +486,31 @@ fn main() -> ! {
                                 let _ = writeln!(
                                     serial,
                                     "Check physical timing before authorizing bias check"
+                                );
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "pgood-experiment")]
+                        b"ARM PGOOD CHECK"
+                            if logic_passed
+                                && !bias_passed
+                                && board.state() == BoardState::Idle =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            if let Some((io, pin)) = pgood_pins.take() {
+                                let result = board.display().pgood_check(io, pin);
+                                let _ = writeln!(
+                                    serial,
+                                    "PGOOD shadow: {result:?}; state={:?}",
+                                    board.state()
+                                );
+                                let _ = writeln!(
+                                    serial,
+                                    "Terminal bias-only test; no refresh authorized"
                                 );
                             }
                             while serial.read_ready() {

@@ -373,3 +373,53 @@ including overhead. Compare sequential / overlap total time for
 measured overlap benefit. Compare the direct and cached variants
 for PSRAM contention. Report the register snapshot and the CPU-only
 BENCH TIMING results as well. No new GPIO routing or powered behavior.
+
+
+## Combined diagnostic firmware: PGOOD shadow and I2C cost
+
+Build with `encoded-demo,dma-panel-timing,pgood-experiment`. The PGOOD
+experiment is independent of the detached DMA benchmark and production
+refresh. See PR #66 for the full power-supervision design. The demo owns
+IO_MUX and GPIO34 only when the separate diagnostic is requested; the
+pinned HAL's documented GPIO handler pattern uses a critical-section
+protected Input and a falling-edge counter. No I2C in the handler.
+Verify the default JP6 connection and physical INT pull-up first.
+
+Run BENCH TIMING and BENCH TIMING DMA with Idle, no panel logic or
+bias. The DMA command is terminal; reset and verify initialization
+before further tests, no reflash required. For the power experiment
+separately run the strict ARM LOGIC CHECK, inspect timing and physical
+rails as required by the existing gates, then explicitly authorize
+ARM PGOOD CHECK instead of ARM BIAS CHECK. No automated sequencing
+or reuse of a previous boot's authorization.
+
+This command uses the existing checked bias ramp with OE low, no
+rows, no SPV scan. It requires the prepared inactive snapshot and
+PGOOD interrupt initially masked. Only PCAL mask bit P0.7 is changed;
+all unrelated bits are preserved. No input latching (incompatible
+with the existing unlatched snapshot contract). GPIO34's falling
+edges, line and pending status are recorded before ramp, at stable
+bias, before shutdown and after existing cleanup. Eight samples of
+full bias audit, direct PMIC PG/ENABLE/INT1/2 and one qualified
+expander snapshot are timed, with unchanged full audits bracketing
+each sample. PMIC reads are never used alone to authorize output.
+An unexplained INT event during stable bias aborts the sample;
+expected ramp/down events are merely observations. Sampling budget
+250 ms checked at each checkpoint; individual I2C transactions
+retain existing bounded timeout, independent watchdog retained.
+Always perform existing checked shutdown including 500 ms dwell
+after successful ramp, then restore masked PGOOD and unlisten.
+The controller remains Faulted even if successful. Errors retain
+primary, containment and restoration evidence. Reset before any
+other command. No powered refresh is authorized by this test.
+
+Expect at least one IRQ indication in the ramp and shutdown phases
+on a working path, but no count is treated as proof; unrelated IRQs,
+coalesced or acknowledged pulses, and unlatched short excursions
+remain possible. Zero edges or a stuck line are diagnostic evidence,
+not a reason to reduce checks. This test is intentionally not an
+armed latched monitor, a fault-injection test on powered glass or a
+test of IRQ-to-OE abort latency. Do not remove any live polling based
+on it. Full fault/acknowledgment race validation requires a separate
+safe fixture and later experiment. Benchmark timings exclude the
+extra mask read and IRQ checks from the individual component times.

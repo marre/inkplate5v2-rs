@@ -47,5 +47,5 @@ jobs:
       - name: Check experimental detached 16-bit I2S constructor
         run: cargo check --lib --features dma-panel-timing --target xtensa-esp32-none-elf -Zbuild-std=core
 
-      - name: Build CPU-only timing expansion demo
-        run: cargo build --release --example demo --features encoded-demo,dma-panel-timing --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build combined detached DMA and PGOOD diagnostic demo
+        run: cargo build --release --example demo --features encoded-demo,dma-panel-timing,pgood-experiment --target xtensa-esp32-none-elf -Zbuild-std=core

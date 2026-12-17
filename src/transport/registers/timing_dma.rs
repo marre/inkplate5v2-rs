@@ -296,12 +296,10 @@ impl DetachedScan<'_> {
         let lut = black_box(EXPLICIT_LUT);
         let begin = now_us();
         report.prefilled = self.timing_trial(compact, &lut, Schedule::Prefilled, false, begin)?;
-        report.sequential =
-            self.timing_trial(compact, &lut, Schedule::Sequential, false, begin)?;
+        report.sequential = self.timing_trial(compact, &lut, Schedule::Sequential, false, begin)?;
         report.overlap_direct =
             self.timing_trial(compact, &lut, Schedule::Overlap, false, begin)?;
-        report.overlap_cached =
-            self.timing_trial(compact, &lut, Schedule::Overlap, true, begin)?;
+        report.overlap_cached = self.timing_trial(compact, &lut, Schedule::Overlap, true, begin)?;
         Ok(report)
     }
 

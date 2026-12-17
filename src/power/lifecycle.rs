@@ -444,6 +444,9 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
     }
 }
 
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+pub(crate) mod pgood_probe;
+
 pub(crate) mod refresh;
 
 #[cfg(any(test, feature = "demo"))]

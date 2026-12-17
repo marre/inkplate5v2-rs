@@ -122,6 +122,28 @@ fn verify_live<I: I2c>(bus: &mut I, expected: u8) -> Result<(), Error<I::Error>>
     Ok(())
 }
 
+// Diagnostic components only: bracket these with unchanged full bias
+// checks. Neither helper establishes or authorizes a live scan.
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+pub(super) fn probe_pmic<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
+    let pg = read(bus, PG)?;
+    let enable = read(bus, ENABLE)?;
+    faults(bus)?;
+    if pg != READY_PG || enable & RAIL_ENABLES != RAIL_ENABLES {
+        return Err(Error::RailsLost { pg, enable });
+    }
+    Ok(())
+}
+
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+pub(super) fn probe_expander<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> {
+    let s = snapshot(bus, BIASED)?;
+    if s.port0.input & PGOOD == 0 {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(())
+}
+
 /// Enable OE only after a fresh successful bias check. The owning controller
 /// must have established direct-pin idle levels and must quiesce/recover on
 /// any error, including an uncertain OE write.
