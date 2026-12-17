@@ -55,6 +55,11 @@ mod waveform;
 #[allow(dead_code)]
 mod scanline;
 
+// Experimental fixed timing words. No hardware start or public waveform API.
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod dma_timing;
+
 // Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]
 mod refresh_plan;

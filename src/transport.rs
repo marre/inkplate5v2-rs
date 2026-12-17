@@ -158,6 +158,9 @@ mod registers;
 
 mod pins;
 
+#[cfg(feature = "dma-panel-timing")]
+mod dma_timing;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScanError {
     Configuration(registers::ConfigError),

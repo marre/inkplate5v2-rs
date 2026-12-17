@@ -21,6 +21,7 @@ encoded-demo = ["demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
 lean-transport = ["iram-transport"]
+dma-panel-timing = ["esp32"]
 esp32 = ["dep:esp-hal"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 

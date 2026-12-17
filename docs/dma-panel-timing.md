@@ -195,3 +195,25 @@ deterministic, 64 MB/s sustained DMA, safe descriptor sharing and
 ownership, gate/source overlap and settling, actual panel-side
 levels and propagation through board circuitry. Keep physical
 waveform validation separate from the model and build results.
+
+## Initial implementation
+
+The portable implementation is in [src/dma_timing.rs](../src/dma_timing.rs).
+It produces caller-owned fixed-size little-endian byte arrays for
+both candidates, including the 16-bit FIFO pair permutation.
+The tests decode the wire order, compare against the existing
+8-bit packer, check every single-pixel position and drive code, and
+count edges over consecutive explicit-clock rows. The target-only
+[src/transport/dma_timing.rs](../src/transport/dma_timing.rs) compile
+seam uses the HAL constructor with NoPin on every output. It is
+not called. No route, register profile, DMA start, or demo command
+has been implemented yet. The initial change is intentionally not
+a flashable new timing mode.
+
+Host tests: `cargo +stable test dma_timing`.
+Target type check:
+```sh
+cargo +esp check --lib --features dma-panel-timing \
+  --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+The physical clock and GPIO matrix audit is the next target task.
