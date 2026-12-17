@@ -92,6 +92,8 @@ pub(crate) struct DetachedScan<'d> {
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
     routed: bool,
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    timing_buffers: Option<[DmaTxBuf; 2]>,
     #[cfg(feature = "transport-profile")]
     row_profile: crate::TransportBreakdown,
 }
@@ -130,6 +132,8 @@ impl<'d> PendingScan<'d> {
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
             routed: false,
+            #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+            timing_buffers: None,
             #[cfg(feature = "transport-profile")]
             row_profile: crate::TransportBreakdown::default(),
         })

@@ -98,6 +98,10 @@ pub(crate) enum TransferError {
     BurstConfiguration,
     DescriptorAddress,
     StaleDmaStatus(u32),
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    TimingProfile,
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    TimingInput,
     Poll(PollError),
     Stop(StopFailure),
 }
@@ -457,3 +461,6 @@ impl RowIo for DetachedScan<'_> {
         }
     }
 }
+
+#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+mod timing_dma;

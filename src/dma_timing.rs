@@ -92,7 +92,12 @@ pub(crate) const EXPLICIT_LUT: [[u8; 4]; 256] = explicit_lut();
 /// Compact input is already in physical pixel order, but not FIFO order.
 pub(crate) fn expand_native(wire: &[u8; DRIVE_ROW_BYTES], dma: &mut [u8; NATIVE_ROW_BYTES]) {
     let (active, tail) = dma.split_at_mut(DRIVE_ROW_BYTES * 2);
-    for (pair, dest) in wire.as_chunks::<2>().0.iter().zip(active.as_chunks_mut::<4>().0) {
+    for (pair, dest) in wire
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(active.as_chunks_mut::<4>().0)
+    {
         *dest = [pair[1], 0, pair[0], 0];
     }
     for word in tail.as_chunks_mut::<2>().0 {

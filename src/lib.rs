@@ -64,11 +64,33 @@ mod dma_timing;
 #[allow(dead_code)]
 mod compact_phase;
 
-#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo", target_arch = "xtensa"))]
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
 mod timing_bench;
-#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo", target_arch = "xtensa"))]
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
 #[doc(hidden)]
-pub use timing_bench::{TIMING_BLOCK_BYTES, TimingBenchmark, run as benchmark_timing};
+pub use timing_bench::{
+    DmaTimingReport, TIMING_BLOCK_BYTES, TimingBenchmark, run as benchmark_timing,
+};
+
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+#[doc(hidden)]
+pub use board::TimingDmaFailure;
+
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod ping_pong;
 
 // Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]

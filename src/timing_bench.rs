@@ -62,6 +62,38 @@ fn verify(frame: Frame<'_>, compact: &[u8], lut: &[[u8; 4]; 256]) -> bool {
     true
 }
 
+/// Prepare and check compact bytes before any DMA starts.
+pub(crate) fn prepare_compact<'a>(
+    frame: Frame<'_>,
+    scratch: &'a mut [u8],
+) -> Option<(&'a [u8], u64)> {
+    let compact = scratch.get_mut(..COMPACT_BYTES)?;
+    let start = Instant::now();
+    if !encode(frame, compact) {
+        return None;
+    }
+    let prepare_us = start.elapsed().as_micros();
+    let lut = black_box(EXPLICIT_LUT);
+    verify(frame, compact, &lut).then_some((compact, prepare_us))
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DmaTimingReport {
+    pub prepare_us: u64,
+    pub total_us: u64,
+    pub blocks: usize,
+    pub initial_fill_us: u64,
+    pub refill_total_us: u64,
+    pub max_refill_us: u64,
+    pub max_transfer_and_refill_us: u64,
+    pub dma_already_idle_after_refill: usize,
+    pub clkm_conf: u32,
+    pub sample_rate_conf: u32,
+    pub fifo_conf: u32,
+    pub conf2: u32,
+    pub conf1: u32,
+}
+
 /// Buffers are exclusively CPU-owned; the demo passes two actual internal
 /// DMA-capable allocations that are never submitted to a peripheral.
 /// Scratch may reuse existing encoded-demo PSRAM storage. None on invalid
@@ -100,7 +132,10 @@ pub fn run(
             };
             let mut max_block_us = 0;
             let start = Instant::now();
-            for (index, block) in compact.chunks_exact(BLOCK_ROWS * DRIVE_ROW_BYTES).enumerate() {
+            for (index, block) in compact
+                .chunks_exact(BLOCK_ROWS * DRIVE_ROW_BYTES)
+                .enumerate()
+            {
                 let dest = if index % 2 == 0 { &mut *a } else { &mut *b };
                 let dest = &mut dest[..BLOCK_ROWS * row_bytes];
                 let block_start = Instant::now();

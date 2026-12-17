@@ -20,7 +20,10 @@ pub(crate) fn encode(frame: Frame<'_>, output: &mut [u8]) -> bool {
         return false;
     }
     let mut logical = [0; DRIVE_ROW_BYTES];
-    for (index, phase_bytes) in output.chunks_exact_mut(HEIGHT * DRIVE_ROW_BYTES).enumerate() {
+    for (index, phase_bytes) in output
+        .chunks_exact_mut(HEIGHT * DRIVE_ROW_BYTES)
+        .enumerate()
+    {
         let phase = GrayPhase::new(index).expect("fixed image phase");
         for (source, dest) in frame
             .as_bytes()

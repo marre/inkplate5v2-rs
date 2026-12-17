@@ -279,3 +279,63 @@ descriptor prefetch and finite chain ownership, and contain a
 producer underrun instead of repeating stale pixels or stretching
 a powered waveform. Neither alternating CPU buffers nor host
 equivalence demonstrates that continuous refill is safe.
+
+## Detached double-buffer DMA experiment
+
+`BENCH TIMING DMA` (same build as BENCH TIMING) implements actual
+CPU/DMA overlap, using the existing two 12,288-byte internal HAL
+DMA allocations. Run the CPU-only benchmark first if comparing
+the two. The DMA command consumes both buffers and is terminal:
+reset and initialize again before any other test. It prepares
+and verifies the compact chart before starting, then checks
+inactive expander controls from the already verified Idle state.
+It never requests logic power, bias, OE, clock gate or pad routing.
+
+    fill A (block 0)
+    start finite DMA A -> fill B (block 1) -> wait EOF + idle -> stop A
+    start finite DMA B -> fill A (block 2) -> wait EOF + idle -> stop B
+    ...
+    finish final block, no refill, verify stopped and detach
+
+The 720 blocks cover eight image-dependent phases (5760 rows).
+Each finite HAL descriptor chain contains exactly eight expanded
+rows, no circular links or cross-buffer links. The same owner
+retains both static buffers even on failure. The HAL prepares
+the descriptors; its scoped TX implementation marks EOF on the
+last descriptor and disables auto writeback. The ordinary
+transport's fresh status, FIFO-ready guard, DMA pending flag,
+finite polling, distinct total EOF and TX_IDLE, explicit stop
+and fence are retained. The per-block 25 ms deadline includes
+the concurrent refill; an overall 5 s budget and independent
+demo watchdog remain. A failed transfer attempts stop and
+the controller invokes normal containment; uncertain completion
+never permits reuse. A pure schedule test covers zero, single,
+multiple and 720 blocks, active-slot exclusion, and failure
+at every event of a four-block transfer.
+
+With pads still detached, configure local I2S LCD registers to
+the pinned HAL's 16-bit mode: clear WRX2/SDX2, 16-bit TX/RX,
+BCK divisors 1, forced FIFO mode 1/thresholds 32, descriptor
+enable, PCM bypass, auto-stop, channel mode 1, mono/right-first.
+Verify fields and existing MCLK divisor (5, PLL160), do not
+write shared clock state. No output pad is connected. Nominal
+word cadence is 32 Mword/s, but physical timing is not established.
+The controller remains Faulted on successful completion too;
+the old 8-bit profile is intentionally not restored. Quiesce
+and recheck inactive control snapshots before returning success.
+
+The result includes pre-encoding time, total transfer pipeline
+time, initial fill, total/max overlapping refill, maximum
+transfer-and-refill time, count of blocks already EOF+idle when
+the next refill finished, and register readbacks. Compare the
+max refill with the nominal 192 us block interval and compare
+mean refill against the CPU-only benchmark. The idle count
+has 719 opportunities (not a precise underrun measurement).
+The complete pipeline includes CPU/descriptor/stop/start gaps.
+This is real DMA concurrency but **not gapless frame streaming**:
+a new finite transfer starts at each block boundary. No claim
+of data integrity at physical pads or measured 64 MB/s follows
+from internal EOF/idle alone. A later logic-only capture must
+establish actual sample cadence, data and control edges and
+FIFO behavior before considering gapless descriptor handoff.
+No changes to production refresh or its timing acceptance.

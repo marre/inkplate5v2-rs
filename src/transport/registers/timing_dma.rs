@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Detached finite-block DMA benchmark. No panel GPIO routing, no
+//! continuous descriptor ring, and no new system clock configuration.
+
+use super::{
+    FailedTransfer, ROW_TIMEOUT_US, TransferError, now_us, request_link_stop, reset_stopped,
+};
+use crate::{
+    DmaTimingReport, TIMING_BLOCK_BYTES,
+    compact_phase::{BLOCK_ROWS, COMPACT_BYTES},
+    dma_poll::{PollError, completed, wait, wait_edge},
+    dma_timing::{EXPLICIT_LUT, EXPLICIT_ROW_BYTES, expand_explicit},
+    ping_pong::{self, Event},
+    row_attempt::{Failure, TransferState},
+    scan_profile::clock_matches,
+    transport::{DetachedScan, ScanError, ScanSlot},
+    waveform::DRIVE_ROW_BYTES,
+};
+use core::{
+    hint::black_box,
+    sync::atomic::{Ordering, fence},
+};
+use esp_hal::{
+    delay::Delay,
+    dma::{BurstConfig, DmaTxBuf, DmaTxBuffer},
+    peripherals::I2S1,
+};
+
+const INPUT_BLOCK_BYTES: usize = BLOCK_ROWS * DRIVE_ROW_BYTES;
+const BLOCKS: usize = COMPACT_BYTES / INPUT_BLOCK_BYTES;
+const BENCH_TIMEOUT_US: u64 = 5_000_000;
+const _: () = assert!(COMPACT_BYTES.is_multiple_of(INPUT_BLOCK_BYTES));
+
+fn elapsed(start: u64, budget: u64) -> Result<u64, TransferError> {
+    match now_us().checked_sub(start) {
+        None => Err(TransferError::Poll(PollError::ClockRegressed)),
+        Some(us) if us >= budget => Err(TransferError::Poll(PollError::Timeout)),
+        Some(us) => Ok(us),
+    }
+}
+
+fn configure_detached_16bit() -> Result<(), TransferError> {
+    let regs = I2S1::regs();
+    if !clock_matches(regs.clkm_conf().read().bits())
+        || regs.conf().read().tx_start().bit_is_set()
+        || regs.conf().read().rx_start().bit_is_set()
+    {
+        return Err(TransferError::TimingProfile);
+    }
+    // Only the owning stopped, detached I2S instance calls this. Keep
+    // the HAL-managed 32 MHz MCLK; local BCK divisor 1 is the pinned
+    // HAL's 16-bit setup. No shared clock or pad routing changes.
+    regs.conf2().write(|w| w.lcd_en().set_bit());
+    // SAFETY: documented local field values from pinned HAL setup.
+    unsafe {
+        regs.sample_rate_conf().modify(|_, w| {
+            w.rx_bits_mod().bits(16);
+            w.tx_bits_mod().bits(16);
+            w.rx_bck_div_num().bits(1);
+            w.tx_bck_div_num().bits(1)
+        });
+        regs.fifo_conf().write(|w| {
+            w.rx_fifo_mod_force_en().set_bit();
+            w.tx_fifo_mod_force_en().set_bit();
+            w.rx_fifo_mod().bits(1);
+            w.tx_fifo_mod().bits(1);
+            w.rx_data_num().bits(32);
+            w.tx_data_num().bits(32);
+            w.dscr_en().set_bit()
+        });
+        regs.conf_chan().write(|w| {
+            w.rx_chan_mod().bits(1);
+            w.tx_chan_mod().bits(1)
+        });
+    }
+    regs.conf1().write(|w| {
+        w.tx_stop_en().set_bit();
+        w.rx_pcm_bypass().set_bit();
+        w.tx_pcm_bypass().set_bit()
+    });
+    regs.conf().modify(|_, w| {
+        w.rx_mono().set_bit();
+        w.tx_mono().set_bit();
+        w.rx_right_first().set_bit();
+        w.tx_right_first().set_bit()
+    });
+
+    let conf2 = regs.conf2().read();
+    let sample = regs.sample_rate_conf().read();
+    let fifo = regs.fifo_conf().read();
+    let conf1 = regs.conf1().read();
+    let chan = regs.conf_chan().read();
+    let conf = regs.conf().read();
+    if !clock_matches(regs.clkm_conf().read().bits())
+        || !conf2.lcd_en().bit_is_set()
+        || conf2.lcd_tx_wrx2_en().bit_is_set()
+        || conf2.lcd_tx_sdx2_en().bit_is_set()
+        || sample.tx_bits_mod().bits() != 16
+        || sample.rx_bits_mod().bits() != 16
+        || sample.tx_bck_div_num().bits() != 1
+        || sample.rx_bck_div_num().bits() != 1
+        || !fifo.dscr_en().bit_is_set()
+        || !fifo.tx_fifo_mod_force_en().bit_is_set()
+        || !fifo.rx_fifo_mod_force_en().bit_is_set()
+        || fifo.tx_fifo_mod().bits() != 1
+        || fifo.rx_fifo_mod().bits() != 1
+        || fifo.tx_data_num().bits() != 32
+        || fifo.rx_data_num().bits() != 32
+        || !conf1.tx_stop_en().bit_is_set()
+        || !conf1.tx_pcm_bypass().bit_is_set()
+        || !conf1.rx_pcm_bypass().bit_is_set()
+        || chan.tx_chan_mod().bits() != 1
+        || chan.rx_chan_mod().bits() != 1
+        || !conf.tx_mono().bit_is_set()
+        || !conf.rx_mono().bit_is_set()
+        || !conf.tx_right_first().bit_is_set()
+        || !conf.rx_right_first().bit_is_set()
+        || conf.tx_start().bit_is_set()
+        || conf.rx_start().bit_is_set()
+        || regs.timing().read().bits() != 0
+    {
+        return Err(TransferError::TimingProfile);
+    }
+    Ok(())
+}
+
+impl DetachedScan<'_> {
+    fn fill_timing_block(
+        &mut self,
+        slot: usize,
+        input: &[u8],
+        lut: &[[u8; 4]; 256],
+    ) -> Result<(), TransferError> {
+        let buffer = &mut self
+            .timing_buffers
+            .as_mut()
+            .ok_or(TransferError::InvalidState)?[slot];
+        let dest = buffer.as_mut_slice();
+        for (wire, row) in input
+            .as_chunks::<DRIVE_ROW_BYTES>()
+            .0
+            .iter()
+            .zip(dest.as_chunks_mut::<EXPLICIT_ROW_BYTES>().0)
+        {
+            expand_explicit(black_box(wire), row, lut);
+        }
+        black_box(&*dest);
+        Ok(())
+    }
+
+    fn start_timing_block(&mut self, slot: usize) -> Result<u64, TransferError> {
+        self.verify_stopped().map_err(TransferError::Stop)?;
+        reset_stopped();
+        let buffer = &mut self
+            .timing_buffers
+            .as_mut()
+            .ok_or(TransferError::InvalidState)?[slot];
+        let descriptor = buffer.prepare().start as usize;
+        if !(0x3ff0_0000..0x4000_0000).contains(&descriptor) || descriptor & 3 != 0 {
+            return Err(TransferError::DescriptorAddress);
+        }
+        let regs = I2S1::regs();
+        let pending = regs.int_raw().read().bits();
+        // SAFETY: exclusive I2S1/DMA owner, verified previous finite
+        // completion, static HAL descriptor list, address checked above.
+        // Match ordinary sender: observed W1C bits, bursts, no writeback.
+        unsafe {
+            regs.int_clr().write(|w| w.bits(pending));
+            regs.lc_conf().write(|w| w.bits(0x0a00));
+            regs.out_link()
+                .modify(|_, w| w.outlink_addr().bits((descriptor & 0x000f_ffff) as u32));
+        }
+        let raw = regs.int_raw().read();
+        if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
+            return Err(TransferError::StaleDmaStatus(raw.bits()));
+        }
+
+        let start = now_us();
+        self.dma_pending = true;
+        fence(Ordering::SeqCst);
+        regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+        wait_edge(
+            start,
+            ROW_TIMEOUT_US,
+            now_us,
+            || {
+                let raw = regs.int_raw().read();
+                if raw.out_dscr_err().bit_is_set() {
+                    Err(PollError::Descriptor)
+                } else {
+                    Ok(raw.tx_rempty().bit_is_set())
+                }
+            },
+            || {},
+        )
+        .map_err(TransferError::Poll)?;
+        Delay::new().delay_micros(1);
+        regs.conf().modify(|_, w| w.tx_start().set_bit());
+        // Keep the existing guard against initially stale TX_IDLE.
+        Delay::new().delay_micros(1);
+        Ok(start)
+    }
+
+    fn finish_timing_block(&mut self, start: u64) -> Result<(), TransferError> {
+        let regs = I2S1::regs();
+        // The deadline begins before OUTLINK_START and includes CPU
+        // refill time, not just the wait after refill.
+        wait_edge(
+            start,
+            ROW_TIMEOUT_US,
+            now_us,
+            || {
+                let raw = regs.int_raw().read();
+                completed(
+                    raw.out_total_eof().bit_is_set(),
+                    regs.state().read().tx_idle().bit_is_set(),
+                    raw.out_dscr_err().bit_is_set(),
+                )
+            },
+            || {},
+        )
+        .map_err(TransferError::Poll)?;
+        request_link_stop();
+        regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        wait(ROW_TIMEOUT_US, now_us, || {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                return Err(PollError::Descriptor);
+            }
+            Ok(!regs.conf().read().tx_start().bit_is_set()
+                && regs.state().read().tx_idle().bit_is_set())
+        })
+        .map_err(TransferError::Poll)?;
+        fence(Ordering::SeqCst);
+        self.dma_pending = false;
+        Ok(())
+    }
+
+    fn run_timing_dma(
+        &mut self,
+        compact: &[u8],
+        buffers: [DmaTxBuf; 2],
+    ) -> Result<DmaTimingReport, FailedTransfer> {
+        let result = self.run_timing_dma_inner(compact, buffers);
+        result.map_err(|primary| Failure {
+            primary,
+            stop: self.stop(),
+        })
+    }
+
+    fn run_timing_dma_inner(
+        &mut self,
+        compact: &[u8],
+        buffers: [DmaTxBuf; 2],
+    ) -> Result<DmaTimingReport, TransferError> {
+        let ready = self.state == TransferState::Ready && !self.routed && !self.dma_pending;
+        // Terminal experiment; never restore the ordinary powered mode.
+        self.state = TransferState::Faulted;
+        if !ready || self.timing_buffers.is_some() {
+            return Err(TransferError::InvalidState);
+        }
+        self.timing_buffers = Some(buffers);
+        if compact.len() != COMPACT_BYTES {
+            return Err(TransferError::TimingInput);
+        }
+        self.verify_stopped().map_err(TransferError::Stop)?;
+        for buffer in self.timing_buffers.as_mut().expect("owned buffers") {
+            if buffer.capacity() != TIMING_BLOCK_BYTES || buffer.len() != TIMING_BLOCK_BYTES {
+                return Err(TransferError::TimingInput);
+            }
+            buffer
+                .set_burst_config(BurstConfig::Enabled)
+                .map_err(|_| TransferError::BurstConfiguration)?;
+        }
+        configure_detached_16bit()?;
+        let regs = I2S1::regs();
+        let mut report = DmaTimingReport {
+            clkm_conf: regs.clkm_conf().read().bits(),
+            sample_rate_conf: regs.sample_rate_conf().read().bits(),
+            fifo_conf: regs.fifo_conf().read().bits(),
+            conf2: regs.conf2().read().bits(),
+            conf1: regs.conf1().read().bits(),
+            ..Default::default()
+        };
+        let lut = black_box(EXPLICIT_LUT);
+        let mut active = None;
+        let begin = now_us();
+        ping_pong::run(BLOCKS, |event| {
+            elapsed(begin, BENCH_TIMEOUT_US)?;
+            match event {
+                Event::Fill { block, slot } => {
+                    // In addition to the pure schedule, check that the
+                    // producer never writes the slot currently in flight.
+                    if active.is_some_and(|(current, _)| current == slot)
+                        || self.dma_pending != active.is_some()
+                    {
+                        return Err(TransferError::InvalidState);
+                    }
+                    let fill_start = now_us();
+                    let offset = block * INPUT_BLOCK_BYTES;
+                    self.fill_timing_block(
+                        slot,
+                        &compact[offset..offset + INPUT_BLOCK_BYTES],
+                        &lut,
+                    )?;
+                    let fill_us = elapsed(fill_start, ROW_TIMEOUT_US)?;
+                    if active.is_some() {
+                        report.refill_total_us += fill_us;
+                        report.max_refill_us = report.max_refill_us.max(fill_us);
+                        let raw = regs.int_raw().read();
+                        if completed(
+                            raw.out_total_eof().bit_is_set(),
+                            regs.state().read().tx_idle().bit_is_set(),
+                            raw.out_dscr_err().bit_is_set(),
+                        )
+                        .map_err(TransferError::Poll)?
+                        {
+                            report.dma_already_idle_after_refill += 1;
+                        }
+                    } else {
+                        report.initial_fill_us = fill_us;
+                    }
+                }
+                Event::Start { slot } => {
+                    if active.is_some() || self.dma_pending {
+                        return Err(TransferError::InvalidState);
+                    }
+                    active = Some((slot, self.start_timing_block(slot)?));
+                }
+                Event::Finish { slot } => {
+                    let Some((current, start)) = active else {
+                        return Err(TransferError::InvalidState);
+                    };
+                    if current != slot || !self.dma_pending {
+                        return Err(TransferError::InvalidState);
+                    }
+                    self.finish_timing_block(start)?;
+                    report.max_transfer_and_refill_us = report
+                        .max_transfer_and_refill_us
+                        .max(elapsed(start, ROW_TIMEOUT_US)?);
+                    active = None;
+                    report.blocks += 1;
+                }
+            }
+            Ok(())
+        })?;
+        if active.is_some() || self.dma_pending {
+            return Err(TransferError::InvalidState);
+        }
+        self.verify_stopped().map_err(TransferError::Stop)?;
+        report.total_us = elapsed(begin, BENCH_TIMEOUT_US)?;
+        Ok(report)
+    }
+}
+
+impl ScanSlot<'_> {
+    pub(crate) fn detached_timing_dma(
+        &mut self,
+        compact: &[u8],
+        buffers: [DmaTxBuf; 2],
+    ) -> Result<DmaTimingReport, ScanError> {
+        self.active()?
+            .run_timing_dma(compact, buffers)
+            .map_err(ScanError::Transfer)
+    }
+}
