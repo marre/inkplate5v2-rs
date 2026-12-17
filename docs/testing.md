@@ -139,3 +139,20 @@ After confirming Idle, ARM BIAS CHECK passed in 773825 us. UART reported
 verified bias indicators and digital shutdown, Idle, no OE request and no
 scan. This is separate from the GPIO34 shadow experiment. No physical
 edge timing, rail voltages or optical results were recorded.
+
+### Passive GPIO34 observation
+
+On 2026-12-17 Codex used a temporary diagnostic derived from c85fcb9
+with the same combined build flags and board as above. ELF SHA-256
+`8fcb388cb1d263e14ae17031e52123add7257ff9e43ec5456e24e374e3b67781`.
+After successful initialization in Idle, the demo borrowed GPIO34 as a
+HAL input with default configuration. UART reported high on 10000/10000
+reads spaced by a programmed 100 us delay. No panel logic or bias request.
+The original c85fcb9 ELF was restored and initialization returned Idle.
+
+The [V1.1.0 MCU sheet](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/blob/7450a321c3beac884dd3053d08eb61ed80828e30/CAD/V1.1.0/MCU.kicad_sch)
+shows R48 (10 kΩ) from INTB to 3V3 and JP6 selecting the GPIO34 path.
+The idle level agrees with that design. It cannot establish installed
+resistance, jumper continuity or response to a known interrupt. No
+controlled input transition was available on the owned PGOOD input
+in verified standby. ARM PGOOD CHECK remains pending.
