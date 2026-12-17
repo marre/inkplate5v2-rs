@@ -567,10 +567,13 @@ multiple rows, bias or optical testing.
 
 ## Multi-row native BCK sequencing
 
-Status, 2026-12-17: host tests and target compilation only. The single-row
-probe remains available unchanged as `ARM NATIVE16 CHECK`. No multi-row
-hardware trial has been run. The 16 MHz source-clock profile, fixed panel
-row sequence and validated 8-bit fallback transport are unchanged.
+Status, 2026-12-17: logic-only multi-row hardware validation passed on
+commit `91082ef` for two asymmetric rows, 32 rows and 720 rows (see
+[the hardware record](testing.md#multi-row-native-16-bit-hardware-result-2026-12-17)).
+Physical setup/hold, scope and optical checks remain open. The single-row
+probe remains available unchanged as `ARM NATIVE16 CHECK`. The 16 MHz
+source-clock profile, fixed panel row sequence and validated 8-bit
+fallback transport are unchanged.
 
 ### Architecture investigation
 
@@ -696,7 +699,11 @@ per row with hardware SPH, verified TX stop between rows and CPU CKV/LE
 latch guards. A single continuous native-BCK chain cannot include the
 latch guards without emitting unwanted source clocks; explicit CL remains
 a separate 32 Mword/s clock-profile candidate and is not part of this step.
-No multi-row hardware, scope, rail or optical validation has been
-performed. The next gate is the operator-authorized two-asymmetric-row
-trial, with 319/337 or any mismatch treated as a stop condition, followed
-by 32 rows and then the 720-row logic-only sequence.
+The staged two-row, 32-row and 720-row logic-only hardware trials passed on
+`91082ef` (see [hardware record](testing.md#multi-row-native-16-bit-hardware-result-2026-12-17));
+the elapsed values include per-row I2C verification and are not isolated
+DMA timings. No scope, rail or optical validation has been performed.
+Next: instrument DMA preparation/startup/transmission/stop/latch separately
+from I2C verification, investigate descriptor reuse and reset avoidance,
+measure detached explicit-rate DMA throughput, and compare architectures
+before committing further production development.
