@@ -190,23 +190,19 @@ impl Pins<'_> {
     pub(super) fn detach_native(
         &mut self,
         probe: &super::probe::PadCounters<'_>,
-    ) -> crate::power::lifecycle::diagnostic::ClockRelease {
-        // Keep PCNT running across GPIO0 release. These are cumulative
-        // samples, not synchronized measurements of an electrical edge.
-        let driven_high = self.cl.is_high();
-        self.cl.set_output_enable(false);
-        let after_disable = probe.clock_count();
-        // Observe the released pad with its input and BCK route unchanged.
-        // Never drive GPIO0 again, even if the released level is unexpected.
-        Delay::new().delay_micros(2);
-        let released_high = self.cl.is_high();
-        let cl_before_disconnect = probe.clock_count();
-        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
-        let disconnected_high = self.cl.is_high();
-        let cl_after_disconnect = probe.clock_count();
+        release: &mut crate::power::lifecycle::diagnostic::ClockRelease,
+    ) {
+        // HAL routing sets OEN_SEL=0 (peripheral OE) and I2S1O_BCK's
+        // peripheral OE is tied high, so clearing GPIO_ENABLE does not
+        // release the pad while BCK remains selected. Keep GPIO_ENABLE set
+        // and the GPIO latch low across the selector switch so the pad stays
+        // driven low instead of tri-stating to the board pull-up.
+        release.driven_high = self.cl.is_high();
+        release.cl_before_disconnect = probe.clock_count();
         self.cl.set_low();
-        let before_input_off = probe.clock_count();
-        self.cl.set_input_enable(false);
+        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        release.handover_high = self.cl.is_high();
+        release.cl_after_disconnect = probe.clock_count();
         detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
         for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
             detach(pad, signal);
@@ -216,14 +212,21 @@ impl Pins<'_> {
             pad.set_low();
             pad.set_input_enable(false);
         }
-        crate::power::lifecycle::diagnostic::ClockRelease {
-            driven_high,
-            cl_after_disable: after_disable,
-            released_high,
-            cl_before_disconnect,
-            disconnected_high,
-            cl_after_disconnect,
-            cl_before_input_off: before_input_off,
-        }
+    }
+    pub(super) fn release_native_clock(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+        release: &mut crate::power::lifecycle::diagnostic::ClockRelease,
+    ) {
+        // Counters must already be paused: tri-stating GPIO0 lets the external
+        // 1 kOhm pull-up raise CL, which the counter would otherwise record as
+        // an extra clock. Sample the released level with the input still on.
+        release.cl_before_release = probe.clock_count();
+        self.cl.set_output_enable(false);
+        Delay::new().delay_micros(2);
+        release.released_high = self.cl.is_high();
+        release.cl_after_release = probe.clock_count();
+        self.cl.set_low();
+        self.cl.set_input_enable(false);
     }
 }

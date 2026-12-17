@@ -970,7 +970,7 @@ impl diagnostic::NativeScan for Scan<'_> {
             return Err(ErrorKind::Other);
         }
         Ok(diagnostic::NativeCounts {
-            cl_after_settle: if self.bad_count_row == Some(15) {
+            cl_after_settle: if self.bad_count_row == Some(8) {
                 337
             } else {
                 336
@@ -982,25 +982,25 @@ impl diagnostic::NativeScan for Scan<'_> {
                 336
             },
             release: diagnostic::ClockRelease {
-                driven_high: self.bad_count_row == Some(10),
-                released_high: self.bad_count_row == Some(11),
-                cl_before_disconnect: if self.bad_count_row == Some(12) {
+                driven_high: self.bad_count_row == Some(9),
+                cl_before_disconnect: if self.bad_count_row == Some(10) {
                     337
                 } else {
                     336
                 },
-                cl_after_disable: if self.bad_count_row == Some(8) {
+                handover_high: self.bad_count_row == Some(11),
+                cl_after_disconnect: if self.bad_count_row == Some(12) {
                     337
                 } else {
                     336
                 },
-                disconnected_high: self.bad_count_row == Some(13),
-                cl_after_disconnect: if self.bad_count_row == Some(14) {
+                cl_before_release: if self.bad_count_row == Some(13) {
                     337
                 } else {
                     336
                 },
-                cl_before_input_off: if self.bad_count_row == Some(9) {
+                released_high: self.bad_count_row != Some(14),
+                cl_after_release: if self.bad_count_row == Some(15) {
                     337
                 } else {
                     336
@@ -1040,10 +1040,8 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
         c.bus.forbid_bias = true;
         c.bus.forbid_oe = true;
         c.scan.fail_row = (case == 1).then_some(1);
-        c.scan.bad_count_row = if case == 2 || (5..=14).contains(&case) {
+        c.scan.bad_count_row = if case == 2 || (5..=15).contains(&case) {
             Some(case)
-        } else if case == 15 {
-            Some(15)
         } else {
             None
         };
@@ -1076,14 +1074,14 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                     5 => assert_eq!(actual.final_sample.counts.cl, 337),
                     6 => assert_eq!(actual.cl_before_tx, 1),
                     7 => assert_eq!(actual.cl_after_latch, 335),
-                    8 => assert_eq!(actual.release.cl_after_disable, 337),
-                    9 => assert_eq!(actual.release.cl_before_input_off, 337),
-                    10 => assert!(actual.release.driven_high),
-                    11 => assert!(actual.release.released_high),
-                    12 => assert_eq!(actual.release.cl_before_disconnect, 337),
-                    13 => assert!(actual.release.disconnected_high),
-                    14 => assert_eq!(actual.release.cl_after_disconnect, 337),
-                    15 => assert_eq!(actual.cl_after_settle, 337),
+                    8 => assert_eq!(actual.cl_after_settle, 337),
+                    9 => assert!(actual.release.driven_high),
+                    10 => assert_eq!(actual.release.cl_before_disconnect, 337),
+                    11 => assert!(actual.release.handover_high),
+                    12 => assert_eq!(actual.release.cl_after_disconnect, 337),
+                    13 => assert_eq!(actual.release.cl_before_release, 337),
+                    14 => assert!(!actual.release.released_high),
+                    15 => assert_eq!(actual.release.cl_after_release, 337),
                     _ => unreachable!(),
                 }
                 assert!(cleanup.verified())

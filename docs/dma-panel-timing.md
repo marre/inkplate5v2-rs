@@ -1,12 +1,16 @@
 # Experiment: DMA-clocked panel timing
 
-The detached benchmark passed on one board. The native 16-bit logic
-probe remains blocked by an extra clock count during GPIO0 release.
-The production refresh path remains unchanged. See the
+The detached benchmark passed on one board. The revised native 16-bit
+logic probe passed one row on that board on 2026-12-17: the earlier 337th
+count is attributed to GPIO0's external pull-up when the pad tri-stated
+at BCK disconnect. The revised ordering keeps GPIO0 driven low through
+the selector handover and pauses PCNT before release. That pass does not
+authorize bias, OE, optical testing or refresh. See the
 [bring-up record](#native-logic-bring-up) for the current gate.
-The goal is to remove CPU scheduling from SPH, LE and CKV edges and
-eventually amortize DMA setup over a finite frame, not to increase the
-panel's drive voltage or shorten grayscale exposure without evidence.
+The production refresh path remains unchanged. The goal is to remove CPU
+scheduling from SPH, LE and CKV edges and eventually amortize DMA setup
+over a finite frame, not to increase the panel's drive voltage or shorten
+grayscale exposure without evidence.
 
 ## Requirements and references
 
@@ -505,13 +509,17 @@ profile from the DMA benchmark selects 16-bit mode before logic power.
 The [pinned HAL I2S1 mapping](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs#L885-L918)
 offsets 16-bit data by eight. D0–D7 use signals 8–15, SPH uses 16 and
 CL uses native BCK. CKV and LE retain software control. After checked
-logic power, count from before routing until detachment. Require 336 CL,
-320 SPH-low clocks, one LE, 96 D0-high and 160 D1-high. Physical active
-clock indices 16–111 carry 0x55 and 128–287 carry 0xaa, all other
-active and padding data zero. The timing report's uniform pattern and
-software SPH guard fields are unused (zero). Any error retains the
-primary failure and cleanup status. Counts cannot verify word order,
-setup, hold, edge spacing, final idle level or optical behavior.
+logic power, count from before routing through the selector handover
+while GPIO0 stays driven low. Require 336 CL at the before-TX, latch,
+settle and disconnect checkpoints, then pause PCNT before tri-stating
+GPIO0. The external 1 kΩ pull-up must then raise the released pad with
+the count still 336. Require 320 SPH-low clocks, one LE, 96 D0-high and
+160 D1-high. Physical active clock indices 16–111 carry 0x55 and
+128–287 carry 0xaa, all other active and padding data zero. The timing
+report's uniform pattern and software SPH guard fields are unused (zero).
+Any error retains the primary failure and cleanup status. Counts cannot
+verify word order, setup, hold, edge spacing, final idle level or optical
+behavior.
 
 ### Native logic bring-up
 
@@ -534,7 +542,25 @@ verified digital shutdown and left the controller faulted as designed.
 The [disconnect checkpoint](testing.md#bck-disconnect-checkpoint-on-6c6b875)
 showed 336 counts before BCK disconnect and 337 before the GPIO latch
 write. The sampled pad level was low on both sides of the disconnect.
-The extra count is visible before the latch write. Its electrical
-cause and panel-side effect remain unverified. Keep all 336 clocks and
-the final count check before advancing to multiple rows, bias or optical
-testing.
+The extra count is visible before the latch write.
+
+The 337th count is attributed to GPIO0's external pull-up, not a BCK
+edge. The pinned HAL routes peripheral outputs with `OEN_SEL=0`,
+selecting the peripheral output-enable signal. [TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+Table 6.9-1 lists I2S1O_BCK's output enable as `1'b1`, so clearing
+`GPIO_ENABLE` does not release GPIO0 while BCK is still selected. HAL
+disconnect only rewrites `OUT_SEL` to `0x100` (GPIO); TRM section 6.13.1
+states that value uses `GPIO_ENABLE` as output enable. Because that bit
+was already cleared, the pad goes high-impedance at disconnect and the
+board's 1 kΩ pull-up (R20/R21 in the V1.1.0 CTRL & COMS schematic)
+raises CL, producing one counted rising edge. An immediate level read
+can still observe low before the line rises. The revised probe keeps
+`GPIO_ENABLE` asserted and the GPIO latch low across the selector switch,
+then pauses PCNT before releasing the pad and checks that the pull-up
+raises it. This explains the recorded trials and was confirmed by a
+2026-12-17 [hardware trial](testing.md#gpio0-release-cause-and-hardware-validation-2026-12-17):
+the revised probe returned Ok on one row with state Faulted and verified
+digital shutdown after a passing 32-row baseline, while still counting
+and checking every required checkpoint. No analog edge measurement was
+made. Keep all 336 clocks and the final count check before advancing to
+multiple rows, bias or optical testing.

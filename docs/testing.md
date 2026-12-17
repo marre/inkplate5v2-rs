@@ -355,11 +355,59 @@ release and inactive final controls. The board stayed Faulted. No bias,
 OE, refresh or further trial.
 
 
-### Post-latch settling check prepared
+### GPIO0 release cause and hardware validation (2026-12-17)
 
-The next diagnostic samples PCNT after the existing latch guards and an
-additional 2 us wait. The wait checks whether a trailing clock arrives
-after the earlier post-latch observation. This code has not been built or
-run on hardware yet. The host test fixture previously mapped its new
-settle-count injection to case 16 while the test iterated case 15. That
-regression is corrected before validation.
+The extra 337th clock is attributed to the GPIO0 pull-up rather than the
+BCK source. The pinned HAL [routes outputs with peripheral output enable](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L275-L287)
+(`OEN_SEL=0`), and [TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+Table 6.9-1 lists I2S1O_BCK's output enable as `1'b1`. Clearing
+`GPIO_ENABLE` therefore leaves GPIO0 driven while BCK is selected. The
+pinned HAL [switches the output selector on disconnect](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L455-L476)
+to `0x100` (GPIO), which TRM section 6.13.1 says uses `GPIO_ENABLE` as
+output enable. Since that bit was cleared, the pad tri-states at
+disconnect and the board's 1 kΩ pull-up (R20/R21) raises CL, which PCNT
+records as edge 337. The immediate low level read does not contradict a
+later rise.
+
+The revised probe preloads the GPIO latch low and keeps `GPIO_ENABLE`
+asserted across the selector switch so the pad stays driven low while
+counted. It retains the extra 2 us post-latch settle observation, then
+pauses PCNT before releasing the output. With the counter paused, it
+samples the released pad after 2 us; the pull-up should read high while
+the stored count stays 336. Both the handover level and release behavior
+are checked.
+
+On 2026-12-17 the operator authorized one logic-only trial on the same
+ESP32 v3.1 board. The firmware was the release native16-probe demo built
+from HEAD `949e64f9d982528abf326222bff50b1feb6bc67d` plus the working-tree
+source diff `1854f181ed472c2470829985741d35296b4b689c12672d221c14369b7052b72b`,
+with toolchain `rustc 1.100.0-nightly (860c29730 2026-11-16)` and
+`cargo 1.100.0-nightly (3acc79c0c 2026-11-05)`. Its ELF SHA-256 was
+`e7f8d534977b38223321d4a75abd32a9d5637aba4e897dee6bb0f5bb93ef3622`;
+`Cargo.lock` SHA-256 was
+`7a3c8b0a7907c14356f75a0b3494c1ced4f2bda3eac1798a965565c7ca52f2b9`.
+espflash 4.7.0 reported chip revision v3.1, 40 MHz crystal, 4 MiB flash and
+MAC `d0:ef:76:05:69:98`; app size 2,172,992/4,128,768 bytes (52.63%).
+PCB and panel revisions and jumper positions were not independently
+re-recorded.
+
+An RTS reset captured boot output reporting `Initialize: Ok(()); state=Idle`
+and PSRAM capacity 4194304 bytes. `STATUS` returned Idle. The separate
+`ARM LOGIC CHECK` returned `Ok(LogicCheckReport { rows: 32, counts:
+PadCounts { cl: 336, sph_low: 320, le: 1 } })` in 692204 us, state Idle,
+with 16 staged rows in 1237 us (66–241 us) and 16 repeated rows in
+1031 us (64–65 us), digital shutdown verified and no bias request.
+
+`ARM NATIVE16 CHECK` then returned `Ok(TimingSample { pattern: 0,
+guard_periods: 0, counts: PadCounts { cl: 336, sph_low: 320, le: 1 },
+d0_high: 96, d1_high: 160 })`, followed by `One row; digital shutdown
+verified; no refresh authorized`, with `state=Faulted`. A final `STATUS`
+also returned Faulted. The success path requires 0 before TX, 336 at the
+latch, settle and selector-handover checkpoints, GPIO0 low before and
+after handover, 336 before and after the paused release, the released pad
+reading high after 2 us, and the count/data checks. The success line does
+not print each checkpoint. This is the first native 16-bit row to pass
+the logic-only gate. No bias, OE, vertical start, refresh, scope, rail
+measurement or optical result was produced. Edge counts still do not
+verify word order, setup, hold, edge spacing or optical behavior; the
+physical timing and final power gates remain open.
