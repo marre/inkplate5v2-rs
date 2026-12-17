@@ -77,6 +77,16 @@ pub struct LogicCheckFailure(Option<crate::power::lifecycle::diagnostic::Error<E
 #[allow(dead_code)]
 pub struct BiasCheckFailure(Option<OperationError<Error, ScanError>>);
 
+#[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct TimingDmaFailure(Option<crate::power::lifecycle::DetachedTimingError<Error>>);
+
+#[cfg(feature = "pgood-experiment")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct PgoodCheckFailure(Option<crate::power::lifecycle::pgood_probe::Error<Error, ScanError>>);
+
 enum Owned<'d> {
     Pending(BoardResources<'d>),
     Controller(PowerController<'d>),
@@ -209,6 +219,43 @@ impl<'d> Display<'_, 'd> {
             })
             .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
         Ok(profile.finish())
+    }
+
+    /// One-shot detached DMA/CPU overlap characterization. The two
+    /// static buffers are consumed and retained by the transport; this
+    /// experiment never authorizes panel output or another refresh.
+    #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
+    #[doc(hidden)]
+    pub fn benchmark_timing_dma(
+        &mut self,
+        frame: Frame<'_>,
+        scratch: &mut [u8],
+        buffers: [esp_hal::dma::DmaTxBuf; 2],
+    ) -> Result<crate::DmaTimingReport, TimingDmaFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(TimingDmaFailure(None));
+        };
+        controller
+            .benchmark_timing_dma(frame, scratch, buffers, &mut Delay::new(), now_ms)
+            .map_err(|error| TimingDmaFailure(Some(error)))
+    }
+
+    /// Explicitly armed, terminal bias-only shadow experiment. No OE,
+    /// scan or changed production monitoring policy. Owns the demo's
+    /// otherwise-unused GPIO interrupt dispatcher and GPIO34.
+    #[cfg(feature = "pgood-experiment")]
+    #[doc(hidden)]
+    pub fn pgood_check(
+        &mut self,
+        io: esp_hal::peripherals::IO_MUX<'static>,
+        int: esp_hal::peripherals::GPIO34<'static>,
+    ) -> Result<crate::PgoodReport, PgoodCheckFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(PgoodCheckFailure(None));
+        };
+        controller
+            .pgood_check(io, int, &mut Delay::new(), now_ms)
+            .map_err(|error| PgoodCheckFailure(Some(error)))
     }
 
     /// Demo-only fixed logic test. Does not request bias or enable OE.

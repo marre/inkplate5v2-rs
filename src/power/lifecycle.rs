@@ -368,6 +368,85 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
     }
 }
 
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+#[derive(Debug)]
+pub(crate) enum DetachedTimingError<I> {
+    InvalidState(State),
+    Input,
+    Standby {
+        observed: Result<bool, I>,
+        cleanup: Cleanup<I, crate::transport::ScanError>,
+    },
+    Transport {
+        primary: crate::transport::ScanError,
+        cleanup: Cleanup<I, crate::transport::ScanError>,
+    },
+}
+
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
+    /// Single-use detached DMA experiment. No logic activation, OE or
+    /// bias request. Verify the inactive controls before and after;
+    /// retain the terminal fault and all buffers even on success.
+    pub(crate) fn benchmark_timing_dma<D: DelayNs>(
+        &mut self,
+        frame: crate::Frame<'_>,
+        scratch: &mut [u8],
+        buffers: [esp_hal::dma::DmaTxBuf; 2],
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<crate::DmaTimingReport, DetachedTimingError<I::Error>> {
+        if self.state != State::Idle {
+            return Err(DetachedTimingError::InvalidState(self.state));
+        }
+        self.state = State::Faulted;
+        let (compact, prepare_us) = crate::timing_bench::prepare_compact(frame, scratch)
+            .ok_or(DetachedTimingError::Input)?;
+        let observed = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
+        if !matches!(observed, Ok(true)) {
+            return Err(DetachedTimingError::Standby {
+                observed,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let mut report = match self.scan.detached_timing_dma(compact, buffers) {
+            Ok(report) => report,
+            Err(primary) => {
+                return Err(DetachedTimingError::Transport {
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+        };
+        if let Err(primary) = self.scan.quiesce() {
+            return Err(DetachedTimingError::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let observed = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
+        if !matches!(observed, Ok(true)) {
+            return Err(DetachedTimingError::Standby {
+                observed,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        report.prepare_us = prepare_us;
+        Ok(report)
+    }
+}
+
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+pub(crate) mod pgood_probe;
+
 pub(crate) mod refresh;
 
 #[cfg(any(test, feature = "demo"))]

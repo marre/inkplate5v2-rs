@@ -18,6 +18,13 @@ pub use row_profile::{RowBreakdown, TransportBreakdown};
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
+
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::PgoodCheckFailure;
+#[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use power::lifecycle::pgood_probe::{PgoodObservation, PgoodReport};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
@@ -54,6 +61,43 @@ mod waveform;
 // Pure scanline packing; the target transport will consume it later.
 #[allow(dead_code)]
 mod scanline;
+
+// Experimental fixed timing words. No hardware start or public waveform API.
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod dma_timing;
+
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod compact_phase;
+
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+mod timing_bench;
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+#[doc(hidden)]
+pub use timing_bench::{
+    DmaTimingReport, TIMING_BLOCK_BYTES, TimingBenchmark, run as benchmark_timing,
+};
+
+#[cfg(all(
+    feature = "dma-panel-timing",
+    feature = "encoded-demo",
+    target_arch = "xtensa"
+))]
+#[doc(hidden)]
+pub use board::TimingDmaFailure;
+
+#[cfg(any(test, feature = "dma-panel-timing"))]
+#[allow(dead_code)]
+mod ping_pong;
 
 // Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]

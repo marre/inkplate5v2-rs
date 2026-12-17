@@ -11,7 +11,7 @@ use crate::waveform::DRIVE_ROW_BYTES;
 pub(crate) const PAD_BYTES: usize = 16;
 pub(crate) const DMA_ROW_BYTES: usize = DRIVE_ROW_BYTES + PAD_BYTES;
 
-const fn reverse_pixels(byte: u8) -> u8 {
+pub(crate) const fn reverse_pixels(byte: u8) -> u8 {
     // Exchange adjacent two-bit fields, then exchange the two nibbles.
     let pairs = ((byte & 0x33) << 2) | ((byte & 0xcc) >> 2);
     pairs.rotate_left(4)

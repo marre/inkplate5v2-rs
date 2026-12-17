@@ -21,10 +21,13 @@ encoded-demo = ["demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
 lean-transport = ["iram-transport"]
+dma-panel-timing = ["esp32"]
+pgood-experiment = ["demo", "dep:critical-section"]
 esp32 = ["dep:esp-hal"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 
 [target.'cfg(target_arch = "xtensa")'.dependencies]
+critical-section = { version = "1.2", optional = true }
 esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "7d89defe15b838fd0171f168c84c5d684748b65a", optional = true, features = ["esp32", "unstable"] }
 
 esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = "7d89defe15b838fd0171f168c84c5d684748b65a", optional = true, features = ["esp32"] }
