@@ -957,3 +957,154 @@ mod encoded_refresh {
         }
     }
 }
+
+impl diagnostic::NativeScan for Scan<'_> {
+    type Storage = Result<(), ErrorKind>;
+    fn stage_native(&mut self, storage: Self::Storage) -> Result<(), ErrorKind> {
+        assert_eq!(self.starts, 0);
+        storage
+    }
+    fn native_row(&mut self, _: &mut ()) -> Result<diagnostic::NativeCounts, ErrorKind> {
+        self.rows += 1;
+        if self.fail_row.is_some() {
+            return Err(ErrorKind::Other);
+        }
+        Ok(diagnostic::NativeCounts {
+            cl_after_settle: if self.bad_count_row == Some(8) {
+                337
+            } else {
+                336
+            },
+            cl_before_tx: if self.bad_count_row == Some(6) { 1 } else { 0 },
+            cl_after_latch: if self.bad_count_row == Some(7) {
+                335
+            } else {
+                336
+            },
+            release: diagnostic::ClockRelease {
+                driven_high: self.bad_count_row == Some(9),
+                cl_before_disconnect: if self.bad_count_row == Some(10) {
+                    337
+                } else {
+                    336
+                },
+                handover_high: self.bad_count_row == Some(11),
+                cl_after_disconnect: if self.bad_count_row == Some(12) {
+                    337
+                } else {
+                    336
+                },
+                cl_before_release: if self.bad_count_row == Some(13) {
+                    337
+                } else {
+                    336
+                },
+                released_high: self.bad_count_row != Some(14),
+                cl_after_release: if self.bad_count_row == Some(15) {
+                    337
+                } else {
+                    336
+                },
+            },
+            final_sample: diagnostic::TimingSample {
+                pattern: 0,
+                guard_periods: 0,
+                counts: diagnostic::PadCounts {
+                    cl: if self.bad_count_row == Some(5) {
+                        337
+                    } else {
+                        336
+                    },
+                    sph_low: 320,
+                    le: 1,
+                },
+                d0_high: if self.bad_count_row == Some(2) {
+                    95
+                } else {
+                    96
+                },
+                d1_high: 160,
+            },
+        })
+    }
+}
+
+#[test]
+fn native_single_row_is_terminal_even_after_verified_cleanup() {
+    for case in 0..16 {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        c.scan.fail_row = (case == 1).then_some(1);
+        c.scan.bad_count_row = if case == 2 || (5..=15).contains(&case) {
+            Some(case)
+        } else {
+            None
+        };
+        c.scan.fail_stop = case == 1 || case == 3;
+        let storage = if case == 4 {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(())
+        };
+        let before_writes = c.bus.writes;
+        let result = c.native_check(&mut (), storage, &mut delay, || time.get());
+        match (case, result) {
+            (0, Ok(_)) => {}
+            (
+                1,
+                Err(diagnostic::Error::Row {
+                    primary: ErrorKind::Other,
+                    cleanup,
+                    ..
+                }),
+            ) => assert!(cleanup.transport.is_err()),
+            (
+                2 | 5..=15,
+                Err(diagnostic::Error::NativeCounts {
+                    actual, cleanup, ..
+                }),
+            ) => {
+                match case {
+                    2 => assert_eq!(actual.final_sample.d0_high, 95),
+                    5 => assert_eq!(actual.final_sample.counts.cl, 337),
+                    6 => assert_eq!(actual.cl_before_tx, 1),
+                    7 => assert_eq!(actual.cl_after_latch, 335),
+                    8 => assert_eq!(actual.cl_after_settle, 337),
+                    9 => assert!(actual.release.driven_high),
+                    10 => assert_eq!(actual.release.cl_before_disconnect, 337),
+                    11 => assert!(actual.release.handover_high),
+                    12 => assert_eq!(actual.release.cl_after_disconnect, 337),
+                    13 => assert_eq!(actual.release.cl_before_release, 337),
+                    14 => assert!(!actual.release.released_high),
+                    15 => assert_eq!(actual.release.cl_after_release, 337),
+                    _ => unreachable!(),
+                }
+                assert!(cleanup.verified())
+            }
+            (3, Err(diagnostic::Error::Shutdown(cleanup))) => assert!(cleanup.transport.is_err()),
+            (
+                4,
+                Err(diagnostic::Error::NativeStage {
+                    primary: ErrorKind::Other,
+                    stop: Ok(()),
+                }),
+            ) => assert_eq!(c.bus.writes, before_writes),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        assert!(
+            c.native_check(&mut (), Ok(()), &mut delay, || time.get())
+                .is_err()
+        );
+        assert!(c.bias_check(&mut delay, || time.get()).is_err());
+        assert_eq!(c.scan.rows, usize::from(case != 4));
+    }
+}

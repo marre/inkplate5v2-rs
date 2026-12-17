@@ -159,10 +159,7 @@ fn stable<I>(baseline: PgoodObservation, start: Instant) -> Result<(), SampleErr
 }
 
 impl<I: I2c, T: ScanControl> Controller<I, T> {
-    fn sample_pgood(
-        &mut self,
-        report: &mut PgoodReport,
-    ) -> Result<(), SampleError<I::Error>> {
+    fn sample_pgood(&mut self, report: &mut PgoodReport) -> Result<(), SampleError<I::Error>> {
         let start = Instant::now();
         let baseline = report.biased;
         for i in 0..SAMPLES {

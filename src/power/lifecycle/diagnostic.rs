@@ -83,6 +83,16 @@ pub(crate) trait DiagnosticScan: FrameScan {
 #[derive(Debug)]
 pub(crate) enum Error<I, T> {
     Start(OperationError<I, T>),
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeCounts {
+        actual: NativeCounts,
+        cleanup: Cleanup<I, T>,
+    },
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeStage {
+        primary: T,
+        stop: Result<(), T>,
+    },
     Logic {
         primary: logic::Error<I>,
         cleanup: Cleanup<I, T>,
@@ -245,5 +255,108 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         }
         self.state = State::Idle;
         Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Debug, Default)]
+pub(crate) struct ClockRelease {
+    pub(crate) driven_high: bool,
+    pub(crate) cl_before_disconnect: i16,
+    pub(crate) handover_high: bool,
+    pub(crate) cl_after_disconnect: i16,
+    pub(crate) cl_before_release: i16,
+    pub(crate) released_high: bool,
+    pub(crate) cl_after_release: i16,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Debug)]
+pub(crate) struct NativeCounts {
+    pub(crate) cl_before_tx: i16,
+    pub(crate) cl_after_settle: i16,
+    pub(crate) cl_after_latch: i16,
+    pub(crate) release: ClockRelease,
+    pub(crate) final_sample: TimingSample,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+pub(crate) trait NativeScan: DiagnosticScan {
+    type Storage;
+    fn stage_native(&mut self, storage: Self::Storage) -> Result<(), Self::Error>;
+    /// One scoped route and transfer. Always disconnect before returning.
+    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<NativeCounts, Self::Error>;
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+impl<I: I2c, T: NativeScan> Controller<I, T> {
+    pub(crate) fn native_check<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        storage: T::Storage,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<TimingSample, Error<I::Error, T::Error>> {
+        if self.state != State::Idle {
+            return Err(Error::Start(OperationError::InvalidState(self.state)));
+        }
+        self.state = State::Faulted;
+        // Change the stopped profile and build the finite list while detached.
+        if let Err(primary) = self.scan.stage_native(storage) {
+            // No power write has occurred. Keep the sleeping PMIC untouched.
+            return Err(Error::NativeStage {
+                primary,
+                stop: self.scan.quiesce(),
+            });
+        }
+        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+            .map_err(|error| Error::Start(OperationError::Logic(error)))?;
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let actual = match self.scan.native_row(probe) {
+            Ok(s) => s,
+            Err(primary) => {
+                return Err(Error::Row {
+                    index: 0,
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+        };
+        let sample = actual.final_sample;
+        if actual.cl_before_tx != 0
+            || actual.cl_after_settle != EXPECTED.cl
+            || actual.cl_after_latch != EXPECTED.cl
+            || actual.release.driven_high
+            || actual.release.cl_before_disconnect != EXPECTED.cl
+            || actual.release.handover_high
+            || actual.release.cl_after_disconnect != EXPECTED.cl
+            || actual.release.cl_before_release != EXPECTED.cl
+            || !actual.release.released_high
+            || actual.release.cl_after_release != EXPECTED.cl
+            || sample.counts != EXPECTED
+            || sample.d0_high != 96
+            || sample.d1_high != 160
+        {
+            return Err(Error::NativeCounts {
+                actual,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(Error::Shutdown(cleanup));
+        }
+        Ok(sample)
     }
 }

@@ -290,3 +290,30 @@ mod tests {
         }
     }
 }
+
+/// Single logic-only probe in physical order. Distinct runs exercise both
+/// PCNT data gates with low data at the first and last active clocks.
+#[cfg(any(test, feature = "native16-probe"))]
+pub(crate) fn native_probe_row(dest: &mut [u8; NATIVE_ROW_BYTES]) {
+    let mut wire = [0; DRIVE_ROW_BYTES];
+    wire[16..112].fill(0x55);
+    wire[128..288].fill(0xaa);
+    expand_native(&wire, dest);
+}
+
+#[test]
+fn native_probe_active_and_padding_boundaries() {
+    let mut row = [0xff; NATIVE_ROW_BYTES];
+    native_probe_row(&mut row);
+    assert_eq!(row.len(), 672);
+    for clock in 0..336 {
+        let offset = (clock / 2) * 4 + if clock % 2 == 0 { 2 } else { 0 };
+        let expected = match clock {
+            16..=111 => 0x55,
+            128..=287 => 0xaa,
+            320..=335 => 0x100,
+            _ => 0,
+        };
+        assert_eq!(u16::from_le_bytes([row[offset], row[offset + 1]]), expected);
+    }
+}

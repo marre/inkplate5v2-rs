@@ -190,3 +190,224 @@ verified cleanup and mask restoration. Reset and initialization returned
 Idle. No OE, scan or refresh during the shadow test. No physical rail
 measurements, fault injection or interrupt latency evidence. Retain all
 live checks. A successful run cannot rule out missed events.
+
+## Native 16-bit single-row logic attempt (2026-12-17)
+
+Failed. Codex ran the operator-authorized logic-only sequence on the same
+ESP32 v3.1 board at 5fa12b1, release demo with only native16-probe,
+xtensa-esp32-none-elf, -Zbuild-std=core, same toolchain as the detached
+test. ELF SHA-256
+`9362d99dfcb35aaa1f09f37b846e13bb7176060635af13f7ce58168e6e7cb146`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows
+(336/320/1, 692004 us), digital shutdown verified, Idle.
+
+ARM NATIVE16 CHECK returned Err. The host reader closed on the first
+error fragment before draining the full UART report. A later fragment
+contained d0_high 96 and d1_high 160 and the beginning of cleanup.
+Both data counts match the fixed pattern. The code only includes this
+sample and cleanup together on count rejection, so at least one of CL,
+SPH-low or LE failed. Exact counts and cleanup outcome are unavailable.
+STATUS returned Faulted. No retry, reset, bias, OE or refresh command.
+Do not infer verified shutdown from this state. Preserve the fault and
+use the reviewed recovery procedure before another authorized test.
+Capture a full result line including cleanup on every error. Investigate
+routing and idle edges separately from payload counts. No electrical
+timing, rail or optical measurements were made.
+
+### Explicit recovery after the count failure
+
+On 2026-12-17 the operator authorized recovery. STATUS reported Faulted.
+One RECOVER on the same boot returned successful suppression, transport
+stop, panel/VCOM/PWRUP deassertion, pull disable, sleep and clock gate
+cleanup. Both reported snapshots had port 0 input/output/direction
+0x00/0xc0/0xc0 and port 1 0x04/0xfe/0xfe. WAKEUP was already low.
+The report contained `rails: Err(UntrustedControl)`, `logic: None` and
+`Digital shutdown verified: false`. Recovery does not wake the PMIC to
+sample rails. This is consistent with the passing host regression
+`sleeping_pmic_is_not_woken_by_recovery`. Neither the snapshots nor
+the regression establish discharge or recover the missing original
+cleanup evidence. No reset, reflash or second scan was attempted.
+
+### Authorized single-row retry after USB reconnect
+
+On 2026-12-17 the USB adapter re-enumerated from device 029 to 117.
+This establishes a reconnect only. After an invalid UART command, a
+line-synchronized STATUS returned Idle. Fresh initialization completed
+with checked standby and Idle on the unchanged 5fa12b1 firmware. The
+strict logic baseline passed all 32 rows in 692011 us with verified
+digital shutdown. The operator-authorized native row failed with CL
+337 (expected 336), SPH-low 320, LE 1, D0-high 96 and D1-high 160.
+The full UART report showed successful suppression and transport stop,
+ENABLE 0x20, PG 0 and qualified PGOOD low before successful logic
+shutdown, pull disable, sleep, gate release and inactive final controls.
+The board remained Faulted. No bias, OE, refresh or further retry.
+
+The aggregate count includes routing through release. It cannot locate
+the extra edge. The next diagnostic samples the running CL counter just
+before CKV/TX and after latch guards before detachment, without clearing
+or pausing it. Require cumulative counts 0, 336 and 336, respectively.
+These checkpoints cannot
+establish precise edge timing or what the panel received.
+
+### Instrumented native row on a210bcc
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial on the
+same ESP32 v3.1 board with the release native16-probe demo, same flags
+and toolchain as 5fa12b1. ELF SHA-256
+`e27f7fc2dfee6c68a11f9148cf939c2e7fc109331ea97f18143dcab92eecdcc6`.
+Fresh initialization returned Idle. The 8-bit baseline passed all 32 rows
+in 692122 us with counts 336/320/1 and verified digital shutdown.
+
+The native check failed. Cumulative PCNT readings were 0 before TX,
+336 after the latch guards and 337 after detachment. SPH-low 320, LE 1,
+D0-high 96 and D1-high 160 matched. The extra count appeared between
+the post-latch and final observations. This does not distinguish an
+electrical edge on GPIO0 from an input-path counting artifact or prove
+that the panel saw another clock. Do not remove a payload word or
+exclude release from counting.
+
+The UART report confirmed suppression, transport stop, qualified PG low,
+ENABLE 0x20, successful logic shutdown, pull disable, sleep, clock gate
+release and inactive final controls. The board stayed Faulted. No bias,
+OE, refresh, automatic retry or physical voltage measurement.
+
+The follow-up probe samples the same running counter after disabling
+GPIO0 output and again after disconnecting BCK but before disabling
+the input. Both must still read 336. These extra reads can affect timing
+and were tested below.
+
+### GPIO0 release checkpoints on 3a1d736
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial with
+the same ESP32 v3.1 board, toolchain and native16-probe release flags.
+ELF SHA-256 `1b40831bf464ab81a9d549445269eee3870e20a1101163e8a6fbbc1740ef03d8`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows in
+693048 us with 336/320/1 and verified digital shutdown.
+
+The native row failed. UART reported cumulative CL counts of 0 before
+TX, 336 after latch, 336 immediately after requesting GPIO0 output disable,
+337 after BCK disconnect and low latch write with the input still
+enabled, and 337 after detachment. SPH-low 320, LE 1, D0-high 96 and
+D1-high 160 matched. Suppression and transport stop succeeded. Cleanup
+reported ENABLE 0x20, PG 0, qualified PGOOD low, successful logic
+shutdown, pull disable, sleep, gate release and inactive final controls.
+State remained Faulted. No bias, OE, refresh or further trial.
+
+The [V1.1.0 CTRL & COMS schematic](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/blob/7450a321c3beac884dd3053d08eb61ed80828e30/CAD/V1.1.0/CTRL%20%26%20COMS.kicad_sch)
+shows R20 (1 kΩ to 3V3) and R21 (0 Ω across the unpopulated Q1).
+A rising pad level after output release could register after the first
+counter read. The observations cannot attribute the count to matrix
+disconnect or verify installed parts, analog levels or panel-side timing.
+
+The next diagnostic samples GPIO0 before release and again after a
+programmed 2 us with output disabled and BCK still routed. It checks
+PCNT again before disconnecting. Either high level or any extra count
+fails this conservative probe. No change to the production route.
+See the next trial for the result.
+
+### GPIO0 levels on 69a640f
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial on
+the same ESP32 v3.1 board, release native16-probe demo, same flags and
+toolchain. The checkout at e755190 differed from 69a640f only in docs.
+ELF SHA-256 `12357623d0d03f4a5d4805408b9927fe49b004da52534cb61aa21aebad1daca4`.
+Initialization returned Idle. The 8-bit baseline passed all 32 rows
+in 692319 us with 336/320/1 and verified digital shutdown.
+
+The native check failed. PCNT read 0 before TX and 336 after latch.
+GPIO0 read low before clearing the GPIO output enable. PCNT still
+read 336 immediately afterward. After a programmed 2 us with BCK
+connected, GPIO0 still read low and PCNT read 336. Following BCK
+disconnect and the low latch write, PCNT read 337 before input disable
+and 337 after detachment. SPH-low 320, LE 1, D0-high 96 and D1-high
+160 matched. UART reported successful suppression, transport stop,
+ENABLE 0x20, PG 0, qualified PGOOD low, successful logic shutdown,
+pull disable, sleep, gate release and inactive final controls.
+State remained Faulted. No bias, OE, refresh or retry.
+
+The pinned HAL [requests peripheral output-enable control](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L275-L287)
+and [switches the output selector on disconnect](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L455-L476).
+Clearing GPIO enable alone therefore gives no timestamp for physical
+release. The low sample does not exclude a pull-up rise at disconnect.
+The follow-up below samples level and PCNT between disconnect and the
+latch write. No scope or panel-side measurements were available.
+
+### BCK disconnect checkpoint on 6c6b875
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial with
+the same ESP32 v3.1 board, toolchain and native16-probe release flags.
+ELF SHA-256 `49e8aa5207269ccc52766a658e5f1447ee3d8559d8413b55c27046963d8e383d`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows in
+691944 us with 336/320/1 and verified digital shutdown.
+
+The native check failed. PCNT read 0 before TX, 336 after latch,
+336 after the GPIO disable request, 336 before BCK disconnect, and
+337 after disconnect before the GPIO latch write. It remained 337
+through detachment. GPIO0 read low before release, before disconnect,
+and immediately after disconnect. SPH-low 320, LE 1, D0-high 96 and
+D1-high 160 matched. The count was visible before the latch write.
+Software reads cannot resolve a brief pad transition or establish
+whether the panel received another clock.
+
+The UART report confirmed suppression, transport stop, qualified PG
+low, ENABLE 0x20, successful logic shutdown, pull disable, sleep, gate
+release and inactive final controls. The board stayed Faulted. No bias,
+OE, refresh or further trial.
+
+
+### GPIO0 release cause and hardware validation (2026-12-17)
+
+The extra 337th clock is attributed to the GPIO0 pull-up rather than the
+BCK source. The pinned HAL [routes outputs with peripheral output enable](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L275-L287)
+(`OEN_SEL=0`), and [TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+Table 6.9-1 lists I2S1O_BCK's output enable as `1'b1`. Clearing
+`GPIO_ENABLE` therefore leaves GPIO0 driven while BCK is selected. The
+pinned HAL [switches the output selector on disconnect](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L455-L476)
+to `0x100` (GPIO), which TRM section 6.13.1 says uses `GPIO_ENABLE` as
+output enable. Since that bit was cleared, the pad tri-states at
+disconnect and the board's 1 kΩ pull-up (R20/R21) raises CL, which PCNT
+records as edge 337. The immediate low level read does not contradict a
+later rise.
+
+The revised probe preloads the GPIO latch low and keeps `GPIO_ENABLE`
+asserted across the selector switch so the pad stays driven low while
+counted. It retains the extra 2 us post-latch settle observation, then
+pauses PCNT before releasing the output. With the counter paused, it
+samples the released pad after 2 us; the pull-up should read high while
+the stored count stays 336. Both the handover level and release behavior
+are checked.
+
+On 2026-12-17 the operator authorized one logic-only trial on the same
+ESP32 v3.1 board. The firmware was the release native16-probe demo built
+from HEAD `949e64f9d982528abf326222bff50b1feb6bc67d` plus the working-tree
+source diff `1854f181ed472c2470829985741d35296b4b689c12672d221c14369b7052b72b`,
+with toolchain `rustc 1.100.0-nightly (860c29730 2026-11-16)` and
+`cargo 1.100.0-nightly (3acc79c0c 2026-11-05)`. Its ELF SHA-256 was
+`e7f8d534977b38223321d4a75abd32a9d5637aba4e897dee6bb0f5bb93ef3622`;
+`Cargo.lock` SHA-256 was
+`7a3c8b0a7907c14356f75a0b3494c1ced4f2bda3eac1798a965565c7ca52f2b9`.
+espflash 4.7.0 reported chip revision v3.1, 40 MHz crystal, 4 MiB flash and
+MAC `d0:ef:76:05:69:98`; app size 2,172,992/4,128,768 bytes (52.63%).
+PCB and panel revisions and jumper positions were not independently
+re-recorded.
+
+An RTS reset captured boot output reporting `Initialize: Ok(()); state=Idle`
+and PSRAM capacity 4194304 bytes. `STATUS` returned Idle. The separate
+`ARM LOGIC CHECK` returned `Ok(LogicCheckReport { rows: 32, counts:
+PadCounts { cl: 336, sph_low: 320, le: 1 } })` in 692204 us, state Idle,
+with 16 staged rows in 1237 us (66–241 us) and 16 repeated rows in
+1031 us (64–65 us), digital shutdown verified and no bias request.
+
+`ARM NATIVE16 CHECK` then returned `Ok(TimingSample { pattern: 0,
+guard_periods: 0, counts: PadCounts { cl: 336, sph_low: 320, le: 1 },
+d0_high: 96, d1_high: 160 })`, followed by `One row; digital shutdown
+verified; no refresh authorized`, with `state=Faulted`. A final `STATUS`
+also returned Faulted. The success path requires 0 before TX, 336 at the
+latch, settle and selector-handover checkpoints, GPIO0 low before and
+after handover, 336 before and after the paused release, the released pad
+reading high after 2 us, and the count/data checks. The success line does
+not print each checkpoint. This is the first native 16-bit row to pass
+the logic-only gate. No bias, OE, vertical start, refresh, scope, rail
+measurement or optical result was produced. Edge counts still do not
+verify word order, setup, hold, edge spacing or optical behavior; the
+physical timing and final power gates remain open.

@@ -155,3 +155,78 @@ fn set(pin: &mut Flex<'_>, high: bool) {
         pin.set_low();
     }
 }
+
+// Classic ESP32 I2S1 parallel 16-bit mode starts at signal 8
+// (pinned HAL parallel.rs, data_out_signal). Logical bit 8 is SPH.
+#[cfg(feature = "native16-probe")]
+const NATIVE_DATA: [OutputSignal; 8] = [
+    OutputSignal::I2S1O_DATA_8,
+    OutputSignal::I2S1O_DATA_9,
+    OutputSignal::I2S1O_DATA_10,
+    OutputSignal::I2S1O_DATA_11,
+    OutputSignal::I2S1O_DATA_12,
+    OutputSignal::I2S1O_DATA_13,
+    OutputSignal::I2S1O_DATA_14,
+    OutputSignal::I2S1O_DATA_15,
+];
+
+#[cfg(feature = "native16-probe")]
+impl Pins<'_> {
+    pub(super) fn route_native(&mut self) {
+        idle(&mut self.le);
+        idle(&mut self.ckv);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            pad.set_low();
+            signal.connect_to(pad);
+            pad.set_output_enable(true);
+        }
+        self.sph.set_low();
+        OutputSignal::I2S1O_DATA_16.connect_to(&self.sph);
+        self.sph.set_output_enable(true);
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.connect_to(&self.cl);
+        self.cl.set_output_enable(true);
+    }
+    pub(super) fn detach_native(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+        release: &mut crate::power::lifecycle::diagnostic::ClockRelease,
+    ) {
+        // HAL routing sets OEN_SEL=0 (peripheral OE) and I2S1O_BCK's
+        // peripheral OE is tied high, so clearing GPIO_ENABLE does not
+        // release the pad while BCK remains selected. Keep GPIO_ENABLE set
+        // and the GPIO latch low across the selector switch so the pad stays
+        // driven low instead of tri-stating to the board pull-up.
+        release.driven_high = self.cl.is_high();
+        release.cl_before_disconnect = probe.clock_count();
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        release.handover_high = self.cl.is_high();
+        release.cl_after_disconnect = probe.clock_count();
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            detach(pad, signal);
+        }
+        for pad in [&mut self.ckv, &mut self.le] {
+            pad.set_output_enable(false);
+            pad.set_low();
+            pad.set_input_enable(false);
+        }
+    }
+    pub(super) fn release_native_clock(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+        release: &mut crate::power::lifecycle::diagnostic::ClockRelease,
+    ) {
+        // Counters must already be paused: tri-stating GPIO0 lets the external
+        // 1 kOhm pull-up raise CL, which the counter would otherwise record as
+        // an extra clock. Sample the released level with the input still on.
+        release.cl_before_release = probe.clock_count();
+        self.cl.set_output_enable(false);
+        Delay::new().delay_micros(2);
+        release.released_high = self.cl.is_high();
+        release.cl_after_release = probe.clock_count();
+        self.cl.set_low();
+        self.cl.set_input_enable(false);
+    }
+}
