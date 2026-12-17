@@ -213,3 +213,17 @@ use the reviewed recovery procedure before another authorized test.
 Capture a full result line including cleanup on every error. Investigate
 routing and idle edges separately from payload counts. No electrical
 timing, rail or optical measurements were made.
+
+### Explicit recovery after the count failure
+
+On 2026-12-17 the operator authorized recovery. STATUS reported Faulted.
+One RECOVER on the same boot returned successful suppression, transport
+stop, panel/VCOM/PWRUP deassertion, pull disable, sleep and clock gate
+cleanup. Both reported snapshots had port 0 input/output/direction
+0x00/0xc0/0xc0 and port 1 0x04/0xfe/0xfe. WAKEUP was already low.
+The report contained `rails: Err(UntrustedControl)`, `logic: None` and
+`Digital shutdown verified: false`. Recovery does not wake the PMIC to
+sample rails. This is consistent with the passing host regression
+`sleeping_pmic_is_not_woken_by_recovery`. Neither the snapshots nor
+the regression establish discharge or recover the missing original
+cleanup evidence. No reset, reflash or second scan was attempted.
