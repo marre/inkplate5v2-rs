@@ -135,3 +135,16 @@ table, diagram or descriptor implementation is imported. The ED052TC4
 specification's XSTL discrepancy remains unresolved. The host model
 deliberately preserves the known board pulse-count contract and does
 not claim a datasheet-qualified or electrically validated waveform.
+
+## Multi-row native BCK sequencing
+
+Original Apache-2.0 extension of the existing native 16-bit single-row
+probe, pinned HAL/DMA ownership and validated row timing sequence. The
+row patterns are derived from the same independently implemented probe
+layout; the plan metadata, route tracking, per-row finite-transfer state
+machine, native cleanup and host failure-injection tests were written for
+this repository. The architecture investigation uses the pinned esp-hal
+LCD parallel implementation and the [ESP32 TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+as hardware references; no EPDPi, vendor or other restricted source or
+waveform data was imported. No clean-room claim or hardware validation is
+implied.

@@ -291,14 +291,54 @@ mod tests {
     }
 }
 
+/// Single-row native BCK probe patterns. Each pattern is defined in
+/// physical wire order and expanded into FIFO order by the same packer
+/// used by the full frames.
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum NativeRowPattern {
+    /// Active clocks 16..112 carry 0x55; all other active data is zero.
+    ProbeD0,
+    /// Active clocks 128..288 carry 0xaa; all other active data is zero.
+    ProbeD1,
+    /// Both regions of the original single-row probe.
+    ProbeMixed,
+    /// Every active clock carries 0xaa, for uniform 720-row sequences.
+    UniformAA,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+impl NativeRowPattern {
+    /// Independent expected D0/D1-gated CL counts for one row.
+    pub(crate) const fn expected_high(self) -> (i16, i16) {
+        match self {
+            Self::ProbeD0 => (96, 0),
+            Self::ProbeD1 => (0, 160),
+            Self::ProbeMixed => (96, 160),
+            Self::UniformAA => (0, 320),
+        }
+    }
+
+    pub(crate) fn write(self, dest: &mut [u8; NATIVE_ROW_BYTES]) {
+        let mut wire = [0; DRIVE_ROW_BYTES];
+        match self {
+            Self::ProbeD0 => wire[16..112].fill(0x55),
+            Self::ProbeD1 => wire[128..288].fill(0xaa),
+            Self::ProbeMixed => {
+                wire[16..112].fill(0x55);
+                wire[128..288].fill(0xaa);
+            }
+            Self::UniformAA => wire.fill(0xaa),
+        }
+        expand_native(&wire, dest);
+    }
+}
+
 /// Single logic-only probe in physical order. Distinct runs exercise both
 /// PCNT data gates with low data at the first and last active clocks.
 #[cfg(any(test, feature = "native16-probe"))]
 pub(crate) fn native_probe_row(dest: &mut [u8; NATIVE_ROW_BYTES]) {
-    let mut wire = [0; DRIVE_ROW_BYTES];
-    wire[16..112].fill(0x55);
-    wire[128..288].fill(0xaa);
-    expand_native(&wire, dest);
+    NativeRowPattern::ProbeMixed.write(dest);
 }
 
 #[test]
@@ -315,5 +355,40 @@ fn native_probe_active_and_padding_boundaries() {
             _ => 0,
         };
         assert_eq!(u16::from_le_bytes([row[offset], row[offset + 1]]), expected);
+    }
+}
+
+#[test]
+fn native_pattern_rows_match_declared_data_and_padding_counts() {
+    for (pattern, d0, d1) in [
+        (NativeRowPattern::ProbeD0, 96, 0),
+        (NativeRowPattern::ProbeD1, 0, 160),
+        (NativeRowPattern::ProbeMixed, 96, 160),
+        (NativeRowPattern::UniformAA, 0, 320),
+    ] {
+        let mut row = [0xff; NATIVE_ROW_BYTES];
+        pattern.write(&mut row);
+        let (mut sph_low, mut d0_high, mut d1_high) = (0, 0, 0);
+        for clock in 0..336 {
+            let offset = (clock / 2) * 4 + if clock % 2 == 0 { 2 } else { 0 };
+            let word = u16::from_le_bytes([row[offset], row[offset + 1]]);
+            // Only D0..D7 and SPH are present in the native format.
+            assert_eq!(word & !0x01ff, 0);
+            assert_eq!(word & SPH != 0, clock >= 320);
+            if clock >= 320 {
+                assert_eq!(word as u8, 0);
+                continue;
+            }
+            assert_eq!(word & SPH, 0);
+            sph_low += 1;
+            if word & 1 != 0 {
+                d0_high += 1;
+            }
+            if word & 2 != 0 {
+                d1_high += 1;
+            }
+        }
+        assert_eq!((sph_low, d0_high, d1_high), (320, d0, d1));
+        assert_eq!(pattern.expected_high(), (d0, d1));
     }
 }

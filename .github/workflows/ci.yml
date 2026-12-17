@@ -49,3 +49,6 @@ jobs:
 
       - name: Build combined detached DMA and PGOOD diagnostic demo
         run: cargo build --release --example demo --features encoded-demo,dma-panel-timing,pgood-experiment --target xtensa-esp32-none-elf -Zbuild-std=core
+
+      - name: Build native 16-bit logic probe demo
+        run: cargo build --release --example demo --features native16-probe --target xtensa-esp32-none-elf -Zbuild-std=core

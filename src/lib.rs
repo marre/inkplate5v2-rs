@@ -24,6 +24,9 @@ pub use board::{BiasCheckFailure, LogicCheckFailure};
 pub use board::PgoodCheckFailure;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
+#[cfg(all(feature = "native16-probe", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use power::lifecycle::diagnostic::{NativeRowsPlan, NativeRowsReport};
 #[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use power::lifecycle::pgood_probe::{PgoodObservation, PgoodReport};

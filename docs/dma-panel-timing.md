@@ -564,3 +564,99 @@ digital shutdown after a passing 32-row baseline, while still counting
 and checking every required checkpoint. No analog edge measurement was
 made. Keep all 336 clocks and the final count check before advancing to
 multiple rows, bias or optical testing.
+
+## Multi-row native BCK sequencing
+
+Status, 2026-12-17: host tests and target compilation only. The single-row
+probe remains available unchanged as `ARM NATIVE16 CHECK`. No multi-row
+hardware trial has been run. The 16 MHz source-clock profile, fixed panel
+row sequence and validated 8-bit fallback transport are unchanged.
+
+### Architecture investigation
+
+In classic ESP32 LCD master transmitting mode, `I2S1O_BCK` is generated
+while the transmitter is active; it is not a per-word gated clock. A
+single DMA chain containing row words plus latch/guard words would keep
+emitting CL edges through the 1 us CKV-low and 1 us LE-high/low guards
+and add clocks beyond the required 336. `TX_STOP_EN` stops BCK when the
+TX FIFO empties, not at an arbitrary word boundary, and adjacent linked
+descriptors continue without a guaranteed clock gap. [TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+section 22.4.6 and register 22.28 describe TX data looping while started
+and stopping BCK/WS only on stop or FIFO-empty auto-stop. Streaming latch
+words with native BCK therefore introduces unwanted source clocks and
+violates the documented row timing.
+
+The explicit CL lane (bit 11) could encode clock-low/high pairs and idle
+guards in one stream, but a true 16 MHz CL needs two 16-bit words per
+period: 32 Mword/s, 64 MB/s peak, double the current modeled 16 Mword/s
+and above the measured detached overlap rate. It also requires a
+different HAL clock profile. Keep that as a separate future candidate,
+not part of this native-BCK step, and preserve the 16 MHz target.
+
+The chosen coordination uses one finite native transfer per row:
+
+- Each row is 336 native words (672 bytes): active D0..D7/SPH words and
+  16 zero-data SPH-high padding words. SPH is entirely hardware driven by
+  word bit 8; CKV and LE remain direct CPU pins.
+- Before each row the stopped predicate is checked. Between rows the
+  minimum retained sequence is: verified stopped state, local reset while
+  BCK is silent and pads are routed, HAL descriptor preparation, bounded
+  FIFO readiness, CKV raised before `TX_START`, fresh EOF and independent
+  TX idle, link stop, `TX_START` clear, bounded stop predicate and fence,
+  then the 1 us CKV-low / 1 us LE-high / 1 us LE-low latch. No CKV or LE
+  transition is encoded while BCK is running, so the latch guards have no
+  source clocks by construction.
+- The next row starts only after that latch: reset/relink/verify again,
+  raise CKV, start the next finite transfer. PCNT is cleared before the
+  reset/prepare so stray clocks during reset, relink or start are counted
+  with that row; the first row also counts routing. PCNT is paused before
+  every return and before final detachment.
+- The two asymmetric rows are preloaded into the two caller DMA buffers.
+  The 32-row and 720-row sequences stage one immutable row once and repeat
+  finite transfers from the same buffer with no per-row CPU packing.
+  Descriptors are still HAL-prepared per transfer, with no circular list,
+  auto-writeback or raw descriptor access. Route ownership tracks the
+  8-bit and native mappings explicitly; quiesce detaches the native data,
+  SPH (DATA16), CKV and LE routes and releases GPIO0 across the selector
+  handover. All failures remain fault-latched with primary and cleanup
+  outcomes retained.
+- Logic power is verified before routing, before each subsequent row and
+  after detach. No bias, OE, vertical start, SPV or refresh is requested.
+
+Open hardware validation for the first two-row run: confirm the second
+row's SPH falling setup before its first CL (whether reset/idle returns
+the data lane low is not established), exact per-row 336/320/1 counts,
+absence of CL edges during reset/relink and latch guards, and physical
+CKV/LE setup/hold. A 319 or 337 count is a stop condition, not a reason to
+add an arbitrary delay. Counts still do not verify word order, setup/hold
+or optical behavior.
+
+### Multi-row commands and acceptance
+
+Build the release demo with `--features native16-probe` on classic ESP32.
+After operator authorization, verified initialization and a passing
+`ARM LOGIC CHECK` with Idle, run a separate terminal command:
+
+- `ARM NATIVE16 TWO ROWS`
+- `ARM NATIVE16 32 ROWS`
+- `ARM NATIVE16 720 ROWS`
+
+Each consumes both benchmark DMA buffers, leaves the controller Faulted
+even on success, and does not set any refresh authorization flag. Reset
+and reinitialize before another test. No bias, OE, vertical start/SPV or
+refresh is issued.
+
+Every row must report `CL=336`, `SPH-low=320`, `LE=1`, zero D0/D1-high
+outside its declared active regions, and zero data in padding words:
+
+| Command | Rows | Row pattern | D0-high | D1-high |
+| --- | ---: | --- | ---: | ---: |
+| `TWO ROWS` | 2 | row 0 clocks 16..111 = 0x55; row 1 clocks 128..287 = 0xaa | 96 then 0 | 0 then 160 |
+| `32 ROWS` | 32 | original mixed probe row repeated | 96 | 160 |
+| `720 ROWS` | 720 | all 320 active clocks = 0xaa | 0 | 320 |
+
+The 720-row command exercises 720 logic-only row transmissions; it does
+not include vertical start, SPV, bias, OE or full-refresh waveform
+validation. Stop on the first mismatch, retain the complete error and
+cleanup report, and do not retry. The single-row `ARM NATIVE16 CHECK`
+remains the regression gate for the original routing/release checkpoints.

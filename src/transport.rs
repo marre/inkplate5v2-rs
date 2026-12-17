@@ -82,6 +82,16 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
     pad
 }
 
+/// Current physical routing of the owned scan pads. Cleanup must detach
+/// the exact set connected by the active route rather than assuming the
+/// validated 8-bit lane mapping.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Routing {
+    Detached,
+    Standard,
+    Native,
+}
+
 /// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
 /// Initially detached; powered routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
@@ -91,7 +101,7 @@ pub(crate) struct DetachedScan<'d> {
     state: TransferState,
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
-    routed: bool,
+    route: Routing,
     #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
     timing_buffers: Option<[DmaTxBuf; 2]>,
     #[cfg(feature = "transport-profile")]
@@ -131,7 +141,7 @@ impl<'d> PendingScan<'d> {
             state: TransferState::Unconfigured,
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
-            routed: false,
+            route: Routing::Detached,
             #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
             timing_buffers: None,
             #[cfg(feature = "transport-profile")]

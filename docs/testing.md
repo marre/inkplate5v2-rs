@@ -411,3 +411,40 @@ the logic-only gate. No bias, OE, vertical start, refresh, scope, rail
 measurement or optical result was produced. Edge counts still do not
 verify word order, setup, hold, edge spacing or optical behavior; the
 physical timing and final power gates remain open.
+
+## Native 16-bit multi-row procedure (unvalidated)
+
+No multi-row hardware trial has been run. Host tests cover the fixed
+plans, row/release count failures at every field, stage and transfer
+failure retention, cleanup verification and terminal lockout. Target
+compilation checks the native probe build; neither establishes physical
+edge timing or optical behavior.
+
+Build the release demo with `--features native16-probe` only after the
+reviewed commit is checked and flash/recovery is available. Boot, confirm
+initialization and Idle, then send `ARM LOGIC CHECK`. Stop unless all 32
+rows pass and digital shutdown returns Idle. Separately authorize and send
+one multi-row command at a time, in the order below, resetting and
+reinitializing between commands:
+
+1. `ARM NATIVE16 TWO ROWS` — two asymmetric rows in one routed logic-only
+   session. Require `CL=336`, `SPH-low=320`, `LE=1` on both rows;
+   `D0-high=96`, `D1-high=0` on row 0 and `D0-high=0`, `D1-high=160` on
+   row 1. Verify the second row's SPH falling setup before its first CL
+   and absence of CL edges during reset/relink and latch guards with
+   suitable measurement equipment where available.
+2. `ARM NATIVE16 32 ROWS` — the mixed probe row repeated 32 times; every
+   row must match 336/320/1, D0-high 96, D1-high 160.
+3. `ARM NATIVE16 720 ROWS` — the uniform 0xaa row repeated 720 times;
+   every row must match 336/320/1, D0-high 0, D1-high 320. This is a
+   logic-only 720-row sequence without vertical start, SPV, bias or OE,
+   not a complete powered frame or waveform qualification.
+
+Each command consumes both benchmark buffers, leaves the board Faulted
+even on success, and never arms refresh. On any mismatch, transport
+fault or shutdown failure, stop and retain the full serial error with
+its row index and cleanup outcome; do not retry or proceed to powered
+testing without resolving the failure. Record the exact commit, ELF
+identity, toolchain, board/jumper state, command sequence, per-command
+result, elapsed time, digital shutdown evidence and any physical
+measurements or missing measurements.

@@ -27,6 +27,13 @@ struct Scan<'a> {
     fail_row: Option<usize>,
     bad_count_row: Option<usize>,
     diagnostic_guards: [Option<(u32, bool)>; 32],
+    native_active: bool,
+    native_plan: Option<diagnostic::NativeRowsPlan>,
+    native_steps: usize,
+    native_fail_step: Option<usize>,
+    native_finish_fails: bool,
+    native_bad_row: Option<(usize, u8)>,
+    native_bad_release: Option<u8>,
     #[cfg(feature = "encoded-demo")]
     trace: Option<std::vec::Vec<[u8; crate::scanline::DMA_ROW_BYTES]>>,
     #[cfg(feature = "encoded-demo")]
@@ -49,6 +56,7 @@ impl ScanControl for Scan<'_> {
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {
         self.last_row = None;
+        self.native_active = false;
         self.stops += 1;
         self.event.set(Some(Event::Stop));
         if self.fail_stop {
@@ -281,6 +289,13 @@ fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
             fail_row: None,
             bad_count_row: None,
             diagnostic_guards: [None; 32],
+            native_active: false,
+            native_plan: None,
+            native_steps: 0,
+            native_fail_step: None,
+            native_finish_fails: false,
+            native_bad_row: None,
+            native_bad_release: None,
             #[cfg(feature = "encoded-demo")]
             trace: None,
             #[cfg(feature = "encoded-demo")]
@@ -956,6 +971,388 @@ mod encoded_refresh {
             assert_eq!(c.scan.stops, 1);
         }
     }
+}
+
+impl diagnostic::NativeSequenceScan for Scan<'_> {
+    type Storage = Result<(), ErrorKind>;
+    fn stage_native_sequence(
+        &mut self,
+        storage: Self::Storage,
+        plan: diagnostic::NativeRowsPlan,
+    ) -> Result<(), ErrorKind> {
+        assert_eq!(self.starts, 0);
+        assert!(!self.native_active);
+        self.native_plan = Some(plan);
+        storage
+    }
+    fn native_begin(&mut self, _: &mut ()) -> Result<(), ErrorKind> {
+        assert!(!self.native_active);
+        self.native_active = true;
+        Ok(())
+    }
+    fn native_step(
+        &mut self,
+        _: &mut (),
+        step: diagnostic::NativeStep,
+    ) -> Result<diagnostic::TimingSample, ErrorKind> {
+        assert!(self.native_active);
+        assert_eq!(
+            self.native_plan.and_then(|plan| plan.step(step.index)),
+            Some(step)
+        );
+        self.native_steps += 1;
+        if self.native_fail_step == Some(self.native_steps) {
+            return Err(ErrorKind::Other);
+        }
+        let (d0_high, d1_high) = step.pattern.expected_high();
+        let mut sample = diagnostic::TimingSample {
+            pattern: 0,
+            guard_periods: 0,
+            counts: diagnostic::EXPECTED,
+            d0_high,
+            d1_high,
+        };
+        if let Some((row, case)) = self.native_bad_row
+            && row == step.index
+        {
+            match case {
+                0 => sample.counts.cl = 337,
+                1 => sample.counts.sph_low = 319,
+                2 => sample.counts.le = 2,
+                3 => sample.d0_high -= 1,
+                4 => sample.d1_high -= 1,
+                _ => unreachable!(),
+            }
+        }
+        Ok(sample)
+    }
+    fn native_finish(&mut self, _: &mut ()) -> Result<diagnostic::ClockRelease, ErrorKind> {
+        assert!(self.native_active);
+        if self.native_finish_fails {
+            return Err(ErrorKind::Other);
+        }
+        self.native_active = false;
+        let mut release = diagnostic::ClockRelease {
+            driven_high: false,
+            cl_before_disconnect: 336,
+            handover_high: false,
+            cl_after_disconnect: 336,
+            cl_before_release: 336,
+            released_high: true,
+            cl_after_release: 336,
+        };
+        if let Some(case) = self.native_bad_release {
+            match case {
+                0 => release.driven_high = true,
+                1 => release.cl_before_disconnect = 337,
+                2 => release.handover_high = true,
+                3 => release.cl_after_disconnect = 337,
+                4 => release.cl_before_release = 337,
+                5 => release.released_high = false,
+                6 => release.cl_after_release = 337,
+                _ => unreachable!(),
+            }
+        }
+        Ok(release)
+    }
+}
+
+#[test]
+fn native_plans_have_exact_row_sequences() {
+    use super::diagnostic::NativeRowsPlan;
+    for (plan, rows, first, last, first_slot, last_slot) in [
+        (
+            NativeRowsPlan::TwoAsymmetric,
+            2,
+            crate::dma_timing::NativeRowPattern::ProbeD0,
+            crate::dma_timing::NativeRowPattern::ProbeD1,
+            0,
+            1,
+        ),
+        (
+            NativeRowsPlan::ThirtyTwo,
+            32,
+            crate::dma_timing::NativeRowPattern::ProbeMixed,
+            crate::dma_timing::NativeRowPattern::ProbeMixed,
+            0,
+            0,
+        ),
+        (
+            NativeRowsPlan::UniformFrame,
+            720,
+            crate::dma_timing::NativeRowPattern::UniformAA,
+            crate::dma_timing::NativeRowPattern::UniformAA,
+            0,
+            0,
+        ),
+    ] {
+        assert_eq!(plan.rows(), rows);
+        assert_eq!(plan.step(rows), None);
+        for index in 0..rows {
+            let step = plan.step(index).unwrap();
+            assert_eq!(step.index, index);
+            assert_eq!(step.pattern, if index == 0 { first } else { last });
+            assert_eq!(step.slot, if index == 0 { first_slot } else { last_slot });
+        }
+    }
+}
+
+#[test]
+fn native_sequence_runs_plan_and_remains_terminal() {
+    use super::diagnostic::NativeRowsPlan;
+    for plan in [
+        NativeRowsPlan::TwoAsymmetric,
+        NativeRowsPlan::ThirtyTwo,
+        NativeRowsPlan::UniformFrame,
+    ] {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let report = c
+            .native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+            .unwrap();
+        assert_eq!(report.plan, plan);
+        assert_eq!(report.rows, plan.rows());
+        assert_eq!(c.scan.native_steps, plan.rows());
+        assert_eq!(c.scan.native_plan, Some(plan));
+        assert!(!c.scan.native_active);
+        assert_eq!(report.first.counts, diagnostic::EXPECTED);
+        assert_eq!(report.last.counts, diagnostic::EXPECTED);
+        let (first, last) = match plan {
+            NativeRowsPlan::TwoAsymmetric => ((96, 0), (0, 160)),
+            NativeRowsPlan::ThirtyTwo => ((96, 160), (96, 160)),
+            NativeRowsPlan::UniformFrame => ((0, 320), (0, 320)),
+        };
+        assert_eq!((report.first.d0_high, report.first.d1_high), first);
+        assert_eq!((report.last.d0_high, report.last.d1_high), last);
+        assert_eq!(c.scan.starts, 0);
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        assert_eq!(c.bus.bias_requests, 0);
+        assert_eq!(c.bus.vcom_requests, 0);
+        assert!(
+            c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+                .is_err()
+        );
+        assert!(c.bias_check(&mut delay, || time.get()).is_err());
+        assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
+        assert_eq!(c.scan.native_steps, plan.rows());
+    }
+}
+
+#[test]
+fn native_sequence_stage_failure_does_not_touch_power() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    c.initialize(&mut delay, || time.get()).unwrap();
+    c.bus.forbid_bias = true;
+    c.bus.forbid_oe = true;
+    let before_writes = c.bus.writes;
+    let plan = diagnostic::NativeRowsPlan::TwoAsymmetric;
+    match c.native_rows_check(&mut (), Err(ErrorKind::Other), plan, &mut delay, || {
+        time.get()
+    }) {
+        Err(diagnostic::Error::NativeStage {
+            primary: ErrorKind::Other,
+            stop: Ok(()),
+        }) => {}
+        other => panic!("unexpected stage result: {other:?}"),
+    }
+    assert_eq!(c.bus.writes, before_writes);
+    assert_eq!(c.scan.native_steps, 0);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert_eq!(c.bus.out, 0xc0);
+    assert_eq!(c.bus.gate, 0xfe);
+    assert!(
+        c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+            .is_err()
+    );
+    assert!(c.bias_check(&mut delay, || time.get()).is_err());
+}
+
+#[test]
+fn native_sequence_row_failure_retains_cleanup_and_never_rearms() {
+    use super::diagnostic::NativeRowsPlan;
+    for (plan, failed_step) in [
+        (NativeRowsPlan::TwoAsymmetric, 1),
+        (NativeRowsPlan::TwoAsymmetric, 2),
+        (NativeRowsPlan::ThirtyTwo, 17),
+        (NativeRowsPlan::ThirtyTwo, 32),
+        (NativeRowsPlan::UniformFrame, 720),
+    ] {
+        for fail_stop in [false, true] {
+            let event = Cell::new(None);
+            let time = Cell::new(0);
+            let mut c = controller(&event);
+            let mut delay = Delay(&time);
+            c.initialize(&mut delay, || time.get()).unwrap();
+            c.bus.forbid_bias = true;
+            c.bus.forbid_oe = true;
+            c.scan.native_fail_step = Some(failed_step);
+            c.scan.fail_stop = fail_stop;
+            match c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get()) {
+                Err(diagnostic::Error::Row {
+                    index,
+                    primary: ErrorKind::Other,
+                    cleanup,
+                }) => {
+                    assert_eq!(index, failed_step - 1);
+                    assert_eq!(cleanup.verified(), !fail_stop);
+                    assert_eq!(
+                        cleanup.transport,
+                        if fail_stop {
+                            Err(ErrorKind::Other)
+                        } else {
+                            Ok(())
+                        }
+                    );
+                    assert!(cleanup.power.as_ref().unwrap().digital_shutdown_verified());
+                }
+                other => panic!("unexpected row failure: {other:?}"),
+            }
+            assert_eq!(c.scan.native_steps, failed_step);
+            assert!(!c.scan.native_active);
+            assert_eq!(c.scan.stops, 1);
+            assert_eq!(c.state(), State::Faulted);
+            assert_eq!(c.bus.out, 0xc0);
+            assert_eq!(c.bus.gate, 0xfe);
+            assert!(
+                c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+                    .is_err()
+            );
+            assert!(c.bias_check(&mut delay, || time.get()).is_err());
+        }
+    }
+}
+
+#[test]
+fn native_sequence_count_and_release_failures_stop_and_clean_up() {
+    use super::diagnostic::NativeRowsPlan;
+    for plan in [
+        NativeRowsPlan::TwoAsymmetric,
+        NativeRowsPlan::ThirtyTwo,
+        NativeRowsPlan::UniformFrame,
+    ] {
+        let row = if plan.rows() == 2 { 0 } else { plan.rows() - 1 };
+        for case in 0..5 {
+            let event = Cell::new(None);
+            let time = Cell::new(0);
+            let mut c = controller(&event);
+            let mut delay = Delay(&time);
+            c.initialize(&mut delay, || time.get()).unwrap();
+            c.bus.forbid_bias = true;
+            c.bus.forbid_oe = true;
+            c.scan.native_bad_row = Some((row, case));
+            let (expected_d0, expected_d1) = plan.step(row).unwrap().pattern.expected_high();
+            match c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get()) {
+                Err(diagnostic::Error::NativeSequenceCounts {
+                    plan: actual_plan,
+                    index,
+                    actual,
+                    cleanup,
+                }) => {
+                    assert_eq!(actual_plan, plan);
+                    assert_eq!(index, row);
+                    match case {
+                        0 => assert_eq!(actual.counts.cl, 337),
+                        1 => assert_eq!(actual.counts.sph_low, 319),
+                        2 => assert_eq!(actual.counts.le, 2),
+                        3 => assert_eq!(actual.d0_high, expected_d0 - 1),
+                        4 => assert_eq!(actual.d1_high, expected_d1 - 1),
+                        _ => unreachable!(),
+                    }
+                    assert!(cleanup.verified());
+                }
+                other => panic!("unexpected count failure: {other:?}"),
+            }
+            assert_eq!(c.scan.native_steps, row + 1);
+            assert!(!c.scan.native_active);
+            assert_eq!(c.scan.stops, 1);
+            assert_eq!(c.state(), State::Faulted);
+            assert_eq!(c.bus.out, 0xc0);
+            assert_eq!(c.bus.gate, 0xfe);
+            assert!(
+                c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+                    .is_err()
+            );
+        }
+        for case in 0..7 {
+            let event = Cell::new(None);
+            let time = Cell::new(0);
+            let mut c = controller(&event);
+            let mut delay = Delay(&time);
+            c.initialize(&mut delay, || time.get()).unwrap();
+            c.bus.forbid_bias = true;
+            c.bus.forbid_oe = true;
+            c.scan.native_bad_release = Some(case);
+            match c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get()) {
+                Err(diagnostic::Error::NativeSequenceRelease {
+                    plan: actual_plan,
+                    actual,
+                    cleanup,
+                }) => {
+                    assert_eq!(actual_plan, plan);
+                    match case {
+                        0 => assert!(actual.driven_high),
+                        1 => assert_eq!(actual.cl_before_disconnect, 337),
+                        2 => assert!(actual.handover_high),
+                        3 => assert_eq!(actual.cl_after_disconnect, 337),
+                        4 => assert_eq!(actual.cl_before_release, 337),
+                        5 => assert!(!actual.released_high),
+                        6 => assert_eq!(actual.cl_after_release, 337),
+                        _ => unreachable!(),
+                    }
+                    assert!(cleanup.verified());
+                }
+                other => panic!("unexpected release failure: {other:?}"),
+            }
+            assert_eq!(c.scan.native_steps, plan.rows());
+            assert!(!c.scan.native_active);
+            assert_eq!(c.scan.stops, 1);
+            assert_eq!(c.state(), State::Faulted);
+            assert!(
+                c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+                    .is_err()
+            );
+        }
+    }
+}
+
+#[test]
+fn native_sequence_finish_failure_retains_cleanup() {
+    let event = Cell::new(None);
+    let time = Cell::new(0);
+    let mut c = controller(&event);
+    let mut delay = Delay(&time);
+    c.initialize(&mut delay, || time.get()).unwrap();
+    c.bus.forbid_bias = true;
+    c.bus.forbid_oe = true;
+    c.scan.native_finish_fails = true;
+    let plan = diagnostic::NativeRowsPlan::TwoAsymmetric;
+    match c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get()) {
+        Err(diagnostic::Error::NativeFinish {
+            primary: ErrorKind::Other,
+            cleanup,
+        }) => assert!(cleanup.verified()),
+        other => panic!("unexpected finish failure: {other:?}"),
+    }
+    assert_eq!(c.scan.native_steps, 2);
+    assert!(!c.scan.native_active);
+    assert_eq!(c.scan.stops, 1);
+    assert_eq!(c.state(), State::Faulted);
+    assert!(
+        c.native_rows_check(&mut (), Ok(()), plan, &mut delay, || time.get())
+            .is_err()
+    );
 }
 
 impl diagnostic::NativeScan for Scan<'_> {

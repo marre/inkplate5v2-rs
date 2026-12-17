@@ -243,3 +243,24 @@ DMA and pin operations. This is a timing-sensitive refactor; repeat strict
 logic checks and optical validation after exact-head CI and Codex review.
 
 See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
+
+## Native 16-bit logic probes (opt-in)
+
+Build with `--features native16-probe` on classic ESP32. These commands do
+not authorize bias, OE, vertical start, SPV or refresh. After verified
+initialization, a passing `ARM LOGIC CHECK` (Idle) and explicit operator
+authorization:
+
+- `ARM NATIVE16 CHECK` preserves the original single-row hardware-SPH
+  probe and its routing/release checkpoints. It is terminal.
+- `ARM NATIVE16 TWO ROWS`, `ARM NATIVE16 32 ROWS` and
+  `ARM NATIVE16 720 ROWS` run bounded logic-only multi-row sequences. Each
+  row is a finite native 16-bit transfer with verified TX stop before the
+  CPU CKV/LE latch, so no source clocks occur during the latch guards.
+  Each consumes both benchmark buffers and leaves the controller Faulted
+  even on success; reset and reinitialize before another test.
+
+Expected per-row counts, patterns, the architecture reasoning and open
+hardware validation gates are recorded in
+[dma-panel-timing.md](dma-panel-timing.md#multi-row-native-bck-sequencing).
+No multi-row hardware result is claimed.

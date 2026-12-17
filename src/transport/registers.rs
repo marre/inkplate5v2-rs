@@ -3,7 +3,7 @@
 //! Local I2S1 register access. Never writes the shared clock tree.
 //! GPIO routing is handled separately by the owning scan transport.
 
-use super::{DetachedScan, Pins, TransferState};
+use super::{DetachedScan, Pins, Routing, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
 use crate::row_attempt::{self, RowIo};
 use crate::scan_profile::{
@@ -399,7 +399,11 @@ impl RowIo for DetachedScan<'_> {
 
     #[inline(always)]
     fn status(&self) -> (TransferState, bool, bool) {
-        (self.state, self.dma_pending, self.routed)
+        (
+            self.state,
+            self.dma_pending,
+            self.route == Routing::Standard,
+        )
     }
 
     #[inline(always)]

@@ -3,7 +3,7 @@
 //! Fixed board GPIO routing and direct row-control operations.
 //! No shared I2C or power operation is performed here.
 
-use super::{DetachedScan, Pins, TransferState, registers};
+use super::{DetachedScan, Pins, Routing, TransferState, registers};
 use crate::timing;
 use esp_hal::{
     delay::Delay,
@@ -97,7 +97,7 @@ impl DetachedScan<'_> {
     /// Called only after the power owner has verified panel logic and
     /// clock gate, while OE and bias request remain low.
     pub(crate) fn route_powered_idle(&mut self) -> Result<(), RouteError> {
-        if self.state != TransferState::Ready || self.routed {
+        if self.state != TransferState::Ready || self.route != Routing::Detached {
             return Err(RouteError::InvalidState);
         }
         self.state = TransferState::Faulted;
@@ -107,7 +107,7 @@ impl DetachedScan<'_> {
         {
             self.row_profile = crate::TransportBreakdown::default();
         }
-        self.routed = true;
+        self.route = Routing::Standard;
         self.state = TransferState::Ready;
         Ok(())
     }
@@ -119,8 +119,14 @@ impl DetachedScan<'_> {
         let prior = self.state;
         self.state = TransferState::Faulted;
         let stopped = self.stop();
-        self.pins.detach_all();
-        self.routed = false;
+        match self.route {
+            #[cfg(feature = "native16-probe")]
+            Routing::Native => self.pins.detach_native_all(),
+            #[cfg(not(feature = "native16-probe"))]
+            Routing::Native => self.pins.detach_all(),
+            Routing::Detached | Routing::Standard => self.pins.detach_all(),
+        }
+        self.route = Routing::Detached;
         stopped.map_err(RouteError::Stop)?;
         if matches!(
             prior,
@@ -134,7 +140,9 @@ impl DetachedScan<'_> {
     /// Direct portion of vertical timing. SPV belongs to the power/I2C
     /// owner, so its steps must be dispatched by the future frame engine.
     pub(crate) fn direct_step(&mut self, step: timing::Step) -> Result<(), RouteError> {
-        if !matches!(self.state, TransferState::Ready | TransferState::Completed) || !self.routed {
+        if !matches!(self.state, TransferState::Ready | TransferState::Completed)
+            || self.route != Routing::Standard
+        {
             return Err(RouteError::InvalidState);
         }
         match step {
@@ -186,6 +194,25 @@ impl Pins<'_> {
         self.cl.set_low();
         OutputSignal::I2S1O_BCK.connect_to(&self.cl);
         self.cl.set_output_enable(true);
+    }
+    /// Cleanup path for a native route without a probe. Keep GPIO0 driven
+    /// low across the selector handover, then release the pad, and detach
+    /// every native data, SPH, CKV and LE route. Counters are not involved.
+    pub(super) fn detach_native_all(&mut self) {
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        self.cl.set_output_enable(false);
+        self.cl.set_low();
+        self.cl.set_input_enable(false);
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            detach(pad, signal);
+        }
+        for pad in [&mut self.ckv, &mut self.le] {
+            pad.set_output_enable(false);
+            pad.set_low();
+            pad.set_input_enable(false);
+        }
     }
     pub(super) fn detach_native(
         &mut self,
