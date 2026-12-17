@@ -285,7 +285,7 @@ Initialization returned Idle. The 8-bit baseline passed 32 rows in
 693048 us with 336/320/1 and verified digital shutdown.
 
 The native row failed. UART reported cumulative CL counts of 0 before
-TX, 336 after latch, 336 immediately after disabling the GPIO0 driver,
+TX, 336 after latch, 336 immediately after requesting GPIO0 output disable,
 337 after BCK disconnect and low latch write with the input still
 enabled, and 337 after detachment. SPH-low 320, LE 1, D0-high 96 and
 D1-high 160 matched. Suppression and transport stop succeeded. Cleanup
@@ -303,4 +303,31 @@ The next diagnostic samples GPIO0 before release and again after a
 programmed 2 us with output disabled and BCK still routed. It checks
 PCNT again before disconnecting. Either high level or any extra count
 fails this conservative probe. No change to the production route.
-This follow-up is untested on hardware.
+See the next trial for the result.
+
+### GPIO0 levels on 69a640f
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial on
+the same ESP32 v3.1 board, release native16-probe demo, same flags and
+toolchain. The checkout at e755190 differed from 69a640f only in docs.
+ELF SHA-256 `12357623d0d03f4a5d4805408b9927fe49b004da52534cb61aa21aebad1daca4`.
+Initialization returned Idle. The 8-bit baseline passed all 32 rows
+in 692319 us with 336/320/1 and verified digital shutdown.
+
+The native check failed. PCNT read 0 before TX and 336 after latch.
+GPIO0 read low before clearing the GPIO output enable. PCNT still
+read 336 immediately afterward. After a programmed 2 us with BCK
+connected, GPIO0 still read low and PCNT read 336. Following BCK
+disconnect and the low latch write, PCNT read 337 before input disable
+and 337 after detachment. SPH-low 320, LE 1, D0-high 96 and D1-high
+160 matched. UART reported successful suppression, transport stop,
+ENABLE 0x20, PG 0, qualified PGOOD low, successful logic shutdown,
+pull disable, sleep, gate release and inactive final controls.
+State remained Faulted. No bias, OE, refresh or retry.
+
+The pinned HAL [requests peripheral output-enable control](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L275-L287)
+and [switches the output selector on disconnect](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L455-L476).
+Clearing GPIO enable alone therefore gives no timestamp for physical
+release. The low sample does not exclude a pull-up rise at disconnect.
+A future probe should read level and PCNT between disconnect and the
+latch write. No scope or panel-side measurements were available.
