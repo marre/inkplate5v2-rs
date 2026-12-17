@@ -227,3 +227,24 @@ sample rails. This is consistent with the passing host regression
 `sleeping_pmic_is_not_woken_by_recovery`. Neither the snapshots nor
 the regression establish discharge or recover the missing original
 cleanup evidence. No reset, reflash or second scan was attempted.
+
+### Authorized single-row retry after USB reconnect
+
+On 2026-12-17 the USB adapter re-enumerated from device 029 to 117.
+This establishes a reconnect only. After an invalid UART command, a
+line-synchronized STATUS returned Idle. Fresh initialization completed
+with checked standby and Idle on the unchanged 5fa12b1 firmware. The
+strict logic baseline passed all 32 rows in 692011 us with verified
+digital shutdown. The operator-authorized native row failed with CL
+337 (expected 336), SPH-low 320, LE 1, D0-high 96 and D1-high 160.
+The full UART report showed successful suppression and transport stop,
+ENABLE 0x20, PG 0 and qualified PGOOD low before successful logic
+shutdown, pull disable, sleep, gate release and inactive final controls.
+The board remained Faulted. No bias, OE, refresh or further retry.
+
+The aggregate count includes routing through release. It cannot locate
+the extra edge. The next diagnostic samples the running CL counter just
+before CKV/TX and after latch guards before detachment, without clearing
+or pausing it. Require cumulative counts 0, 336 and 336, respectively.
+These added checkpoints have not been tested on hardware. They cannot
+establish precise edge timing or what the panel received.

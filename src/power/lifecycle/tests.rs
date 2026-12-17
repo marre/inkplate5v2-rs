@@ -964,28 +964,44 @@ impl diagnostic::NativeScan for Scan<'_> {
         assert_eq!(self.starts, 0);
         storage
     }
-    fn native_row(&mut self, _: &mut ()) -> Result<diagnostic::TimingSample, ErrorKind> {
+    fn native_row(&mut self, _: &mut ()) -> Result<diagnostic::NativeCounts, ErrorKind> {
         self.rows += 1;
         if self.fail_row.is_some() {
             return Err(ErrorKind::Other);
         }
-        Ok(diagnostic::TimingSample {
-            pattern: 0,
-            guard_periods: 0,
-            counts: diagnostic::PadCounts {
-                cl: 336,
-                sph_low: 320,
-                le: 1,
+        Ok(diagnostic::NativeCounts {
+            cl_before_tx: if self.bad_count_row == Some(6) { 1 } else { 0 },
+            cl_after_latch: if self.bad_count_row == Some(7) {
+                335
+            } else {
+                336
             },
-            d0_high: if self.bad_count_row.is_some() { 95 } else { 96 },
-            d1_high: 160,
+            final_sample: diagnostic::TimingSample {
+                pattern: 0,
+                guard_periods: 0,
+                counts: diagnostic::PadCounts {
+                    cl: if self.bad_count_row == Some(5) {
+                        337
+                    } else {
+                        336
+                    },
+                    sph_low: 320,
+                    le: 1,
+                },
+                d0_high: if self.bad_count_row == Some(2) {
+                    95
+                } else {
+                    96
+                },
+                d1_high: 160,
+            },
         })
     }
 }
 
 #[test]
 fn native_single_row_is_terminal_even_after_verified_cleanup() {
-    for case in 0..5 {
+    for case in 0..8 {
         let event = Cell::new(None);
         let time = Cell::new(0);
         let mut c = controller(&event);
@@ -994,7 +1010,7 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
         c.bus.forbid_bias = true;
         c.bus.forbid_oe = true;
         c.scan.fail_row = (case == 1).then_some(1);
-        c.scan.bad_count_row = (case == 2).then_some(1);
+        c.scan.bad_count_row = (case == 2 || case >= 5).then_some(case);
         c.scan.fail_stop = case == 1 || case == 3;
         let storage = if case == 4 {
             Err(ErrorKind::Other)
@@ -1014,12 +1030,17 @@ fn native_single_row_is_terminal_even_after_verified_cleanup() {
                 }),
             ) => assert!(cleanup.transport.is_err()),
             (
-                2,
-                Err(diagnostic::Error::DataCounts {
+                2 | 5..=7,
+                Err(diagnostic::Error::NativeCounts {
                     actual, cleanup, ..
                 }),
             ) => {
-                assert_eq!(actual.d0_high, 95);
+                match case {
+                    2 => assert_eq!(actual.final_sample.d0_high, 95),
+                    5 => assert_eq!(actual.final_sample.counts.cl, 337),
+                    6 => assert_eq!(actual.cl_before_tx, 1),
+                    _ => assert_eq!(actual.cl_after_latch, 335),
+                }
                 assert!(cleanup.verified())
             }
             (3, Err(diagnostic::Error::Shutdown(cleanup))) => assert!(cleanup.transport.is_err()),

@@ -84,6 +84,11 @@ pub(crate) trait DiagnosticScan: FrameScan {
 pub(crate) enum Error<I, T> {
     Start(OperationError<I, T>),
     #[cfg(any(test, feature = "native16-probe"))]
+    NativeCounts {
+        actual: NativeCounts,
+        cleanup: Cleanup<I, T>,
+    },
+    #[cfg(any(test, feature = "native16-probe"))]
     NativeStage {
         primary: T,
         stop: Result<(), T>,
@@ -254,11 +259,19 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
 }
 
 #[cfg(any(test, feature = "native16-probe"))]
+#[derive(Debug)]
+pub(crate) struct NativeCounts {
+    pub(crate) cl_before_tx: i16,
+    pub(crate) cl_after_latch: i16,
+    pub(crate) final_sample: TimingSample,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
 pub(crate) trait NativeScan: DiagnosticScan {
     type Storage;
     fn stage_native(&mut self, storage: Self::Storage) -> Result<(), Self::Error>;
     /// One scoped route and transfer. Always disconnect before returning.
-    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<TimingSample, Self::Error>;
+    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<NativeCounts, Self::Error>;
 }
 
 #[cfg(any(test, feature = "native16-probe"))]
@@ -290,7 +303,7 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let sample = match self.scan.native_row(probe) {
+        let actual = match self.scan.native_row(probe) {
             Ok(s) => s,
             Err(primary) => {
                 return Err(Error::Row {
@@ -300,10 +313,15 @@ impl<I: I2c, T: NativeScan> Controller<I, T> {
                 });
             }
         };
-        if sample.counts != EXPECTED || sample.d0_high != 96 || sample.d1_high != 160 {
-            return Err(Error::DataCounts {
-                index: 0,
-                actual: sample,
+        let sample = actual.final_sample;
+        if actual.cl_before_tx != 0
+            || actual.cl_after_latch != EXPECTED.cl
+            || sample.counts != EXPECTED
+            || sample.d0_high != 96
+            || sample.d1_high != 160
+        {
+            return Err(Error::NativeCounts {
+                actual,
                 cleanup: self.cleanup(delay, now_ms),
             });
         }

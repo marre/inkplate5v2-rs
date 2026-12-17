@@ -6,6 +6,8 @@
 use super::{
     FailedTransfer, ROW_TIMEOUT_US, TransferError, now_us, request_link_stop, reset_stopped,
 };
+#[cfg(feature = "native16-probe")]
+use crate::power::lifecycle::diagnostic::NativeCounts;
 use crate::{
     DmaTimingReport, TIMING_BLOCK_BYTES,
     compact_phase::{BLOCK_ROWS, COMPACT_BYTES},
@@ -452,7 +454,7 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         Ok(())
     }
 
-    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<crate::TimingSample, ScanError> {
+    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<NativeCounts, ScanError> {
         use crate::power::lifecycle::diagnostic::DiagnosticScan;
         let scan = self.active()?;
         if scan.routed
@@ -476,8 +478,14 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
         scan.routed = true;
         scan.pins.route_native();
         // No early returns while routed. SPH is entirely hardware driven.
+        // Observe without pausing or clearing PCNT. Keep the CKV-to-TX
+        // and idle-to-latch paths free of additional reads.
+        let mut cl_before_tx = 0;
         let result = scan
-            .start_prepared_block(0, |pins| pins.ckv.set_high())
+            .start_prepared_block(0, |pins| {
+                cl_before_tx = probe.clock_count();
+                pins.ckv.set_high()
+            })
             .and_then(|start| scan.finish_timing_block(start))
             .map(|()| scan.pins.latch_row())
             .map_err(|primary| {
@@ -486,9 +494,14 @@ impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
                     stop: scan.stop(),
                 })
             });
+        let cl_after_latch = probe.clock_count();
         scan.pins.detach_native();
         scan.routed = false;
         let sample = probe.end_row(0, 0);
-        result.map(|()| sample)
+        result.map(|()| NativeCounts {
+            cl_before_tx,
+            cl_after_latch,
+            final_sample: sample,
+        })
     }
 }

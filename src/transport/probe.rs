@@ -99,6 +99,11 @@ impl<'d> PadCounters<'d> {
         }
     }
 
+    #[cfg(feature = "native16-probe")]
+    pub(super) fn clock_count(&self) -> i16 {
+        self.cl.value()
+    }
+
     pub(super) fn begin_row(&self) {
         for unit in self.units() {
             unit.clear();
