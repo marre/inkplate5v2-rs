@@ -331,3 +331,25 @@ Clearing GPIO enable alone therefore gives no timestamp for physical
 release. The low sample does not exclude a pull-up rise at disconnect.
 A future probe should read level and PCNT between disconnect and the
 latch write. No scope or panel-side measurements were available.
+
+### BCK disconnect checkpoint on 6c6b875
+
+On 2026-12-17 Codex ran one operator-authorized logic-only trial with
+the same ESP32 v3.1 board, toolchain and native16-probe release flags.
+ELF SHA-256 `49e8aa5207269ccc52766a658e5f1447ee3d8559d8413b55c27046963d8e383d`.
+Initialization returned Idle. The 8-bit baseline passed 32 rows in
+691944 us with 336/320/1 and verified digital shutdown.
+
+The native check failed. PCNT read 0 before TX, 336 after latch,
+336 after the GPIO disable request, 336 before BCK disconnect, and
+337 after disconnect before the GPIO latch write. It remained 337
+through detachment. GPIO0 read low before release, before disconnect,
+and immediately after disconnect. SPH-low 320, LE 1, D0-high 96 and
+D1-high 160 matched. The count was visible before the latch write.
+Software reads cannot resolve a brief pad transition or establish
+whether the panel received another clock.
+
+The UART report confirmed suppression, transport stop, qualified PG
+low, ENABLE 0x20, successful logic shutdown, pull disable, sleep, gate
+release and inactive final controls. The board stayed Faulted. No bias,
+OE, refresh or further trial.

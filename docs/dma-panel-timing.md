@@ -531,9 +531,10 @@ matched SPH-low, LE and both data counts. The [first attempt](testing.md#native-
 had incomplete UART evidence. The [release trial](testing.md#gpio0-release-checkpoints-on-3a1d736)
 verified digital shutdown and left the controller faulted as designed.
 
-The [GPIO0 level probe](testing.md#gpio0-levels-on-69a640f) still saw
-low and 336 counts after a programmed 2 us with BCK routed. The first
-337 reading followed BCK disconnect and the low GPIO latch write.
-Distinguish those two operations before attributing the edge. Keep all
-336 clocks and the final count check. Do not advance to multiple rows,
-bias or optical testing while the extra count remains unexplained.
+The [disconnect checkpoint](testing.md#bck-disconnect-checkpoint-on-6c6b875)
+showed 336 counts before BCK disconnect and 337 before the GPIO latch
+write. The sampled pad level was low on both sides of the disconnect.
+The extra count is visible before the latch write. Its electrical
+cause and panel-side effect remain unverified. Keep all 336 clocks and
+the final count check before advancing to multiple rows, bias or optical
+testing.
