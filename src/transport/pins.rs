@@ -97,6 +97,11 @@ impl DetachedScan<'_> {
     /// Called only after the power owner has verified panel logic and
     /// clock gate, while OE and bias request remain low.
     pub(crate) fn route_powered_idle(&mut self) -> Result<(), RouteError> {
+        if cfg!(feature = "explicit32-dma") {
+            // The explicit-rate detached benchmark build must never drive
+            // panel pads with the raised clock profile.
+            return Err(RouteError::InvalidState);
+        }
         if self.state != TransferState::Ready || self.route != Routing::Detached {
             return Err(RouteError::InvalidState);
         }

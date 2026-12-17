@@ -13,6 +13,8 @@ pub mod framebuffer;
 
 #[cfg(feature = "transport-profile")]
 mod row_profile;
+#[cfg(feature = "transport-profile")]
+pub use row_profile::NativeSequenceProfile;
 #[cfg(all(feature = "transport-profile", target_arch = "xtensa"))]
 pub use row_profile::{RowBreakdown, TransportBreakdown};
 
@@ -26,7 +28,7 @@ pub use board::PgoodCheckFailure;
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
 #[cfg(all(feature = "native16-probe", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use power::lifecycle::diagnostic::{NativeRowsPlan, NativeRowsReport};
+pub use power::lifecycle::diagnostic::{NativeRowsPlan, NativeRowsReport, NativeRowsStrategy};
 #[cfg(all(feature = "pgood-experiment", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use power::lifecycle::pgood_probe::{PgoodObservation, PgoodReport};

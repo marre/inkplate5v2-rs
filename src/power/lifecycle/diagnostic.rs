@@ -319,6 +319,22 @@ impl NativeRowsPlan {
 
 #[cfg(any(test, feature = "native16-probe"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NativeRowsStrategy {
+    Baseline,
+    ReuseDescriptor,
+    SkipReset,
+    ReuseAndSkipReset,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct NativeSequence {
+    pub(crate) plan: NativeRowsPlan,
+    pub(crate) strategy: NativeRowsStrategy,
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct NativeStep {
     pub(crate) index: usize,
     pub(crate) slot: usize,
@@ -329,9 +345,12 @@ pub(crate) struct NativeStep {
 #[derive(Debug, Eq, PartialEq)]
 pub struct NativeRowsReport {
     pub plan: NativeRowsPlan,
+    pub strategy: NativeRowsStrategy,
     pub rows: usize,
     pub first: TimingSample,
     pub last: TimingSample,
+    #[cfg(feature = "transport-profile")]
+    pub profile: crate::NativeSequenceProfile,
 }
 
 #[cfg(any(test, feature = "native16-probe"))]
@@ -358,8 +377,26 @@ pub(crate) trait NativeSequenceScan: DiagnosticScan {
         &mut self,
         probe: &mut Self::Probe,
         step: NativeStep,
+        strategy: NativeRowsStrategy,
     ) -> Result<TimingSample, Self::Error>;
     fn native_finish(&mut self, probe: &mut Self::Probe) -> Result<ClockRelease, Self::Error>;
+    #[cfg(feature = "transport-profile")]
+    fn native_profile(&self) -> crate::NativeSequenceProfile;
+}
+
+#[cfg(all(feature = "transport-profile", any(test, feature = "native16-probe")))]
+fn measure_i2c<T>(
+    profile: &mut crate::NativeSequenceProfile,
+    now_us: &mut impl FnMut() -> u64,
+    verify: impl FnOnce() -> T,
+) -> T {
+    let start = now_us();
+    let result = verify();
+    match now_us().checked_sub(start) {
+        Some(us) => profile.record_i2c(us),
+        None => profile.invalidate(),
+    }
+    result
 }
 
 #[cfg(any(test, feature = "native16-probe"))]
@@ -370,8 +407,32 @@ impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
         storage: T::Storage,
         plan: NativeRowsPlan,
         delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
+        now_ms: impl FnMut() -> u64,
+        now_us: impl FnMut() -> u64,
     ) -> Result<NativeRowsReport, Error<I::Error, T::Error>> {
+        self.native_rows_check_strategy(
+            probe,
+            storage,
+            NativeSequence {
+                plan,
+                strategy: NativeRowsStrategy::Baseline,
+            },
+            delay,
+            now_ms,
+            now_us,
+        )
+    }
+
+    pub(crate) fn native_rows_check_strategy<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        storage: T::Storage,
+        sequence: NativeSequence,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
+    ) -> Result<NativeRowsReport, Error<I::Error, T::Error>> {
+        let NativeSequence { plan, strategy } = sequence;
         if self.state != State::Idle {
             return Err(Error::Start(OperationError::InvalidState(self.state)));
         }
@@ -382,9 +443,19 @@ impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
                 stop: self.scan.quiesce(),
             });
         }
+        #[cfg(feature = "transport-profile")]
+        let mut i2c_profile = crate::NativeSequenceProfile::default();
+        #[cfg(not(feature = "transport-profile"))]
+        let _ = &mut now_us;
         logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
             .map_err(|error| Error::Start(OperationError::Logic(error)))?;
-        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+        #[cfg(feature = "transport-profile")]
+        let verify = measure_i2c(&mut i2c_profile, &mut now_us, || {
+            logic::verify_refresh_logic(&mut self.bus)
+        });
+        #[cfg(not(feature = "transport-profile"))]
+        let verify = logic::verify_refresh_logic(&mut self.bus);
+        if let Err(primary) = verify {
             return Err(Error::Logic {
                 primary,
                 cleanup: self.cleanup(delay, now_ms),
@@ -399,16 +470,22 @@ impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
         let mut first = None;
         let mut last = None;
         for index in 0..plan.rows() {
-            if index != 0
-                && let Err(primary) = logic::verify_refresh_logic(&mut self.bus)
-            {
-                return Err(Error::Logic {
-                    primary,
-                    cleanup: self.cleanup(delay, now_ms),
+            if index != 0 {
+                #[cfg(feature = "transport-profile")]
+                let verify = measure_i2c(&mut i2c_profile, &mut now_us, || {
+                    logic::verify_refresh_logic(&mut self.bus)
                 });
+                #[cfg(not(feature = "transport-profile"))]
+                let verify = logic::verify_refresh_logic(&mut self.bus);
+                if let Err(primary) = verify {
+                    return Err(Error::Logic {
+                        primary,
+                        cleanup: self.cleanup(delay, now_ms),
+                    });
+                }
             }
             let step = plan.step(index).expect("fixed native plan");
-            let sample = match self.scan.native_step(probe, step) {
+            let sample = match self.scan.native_step(probe, step, strategy) {
                 Ok(sample) => sample,
                 Err(primary) => {
                     return Err(Error::Row {
@@ -451,7 +528,13 @@ impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+        #[cfg(feature = "transport-profile")]
+        let verify = measure_i2c(&mut i2c_profile, &mut now_us, || {
+            logic::verify_refresh_logic(&mut self.bus)
+        });
+        #[cfg(not(feature = "transport-profile"))]
+        let verify = logic::verify_refresh_logic(&mut self.bus);
+        if let Err(primary) = verify {
             return Err(Error::Logic {
                 primary,
                 cleanup: self.cleanup(delay, now_ms),
@@ -461,12 +544,34 @@ impl<I: I2c, T: NativeSequenceScan> Controller<I, T> {
         if !cleanup.verified() {
             return Err(Error::Shutdown(cleanup));
         }
-        Ok(NativeRowsReport {
+        let first = first.expect("fixed native plan has rows");
+        let last = last.expect("fixed native plan has rows");
+        #[cfg(feature = "transport-profile")]
+        let profile = {
+            let mut profile = self.scan.native_profile();
+            profile.i2c_checks = i2c_profile.i2c_checks;
+            profile.i2c_us = i2c_profile.i2c_us;
+            profile.valid &= i2c_profile.valid;
+            profile
+        };
+        #[cfg(feature = "transport-profile")]
+        let report = NativeRowsReport {
             plan,
+            strategy,
             rows: plan.rows(),
-            first: first.expect("fixed native plan has rows"),
-            last: last.expect("fixed native plan has rows"),
-        })
+            first,
+            last,
+            profile,
+        };
+        #[cfg(not(feature = "transport-profile"))]
+        let report = NativeRowsReport {
+            plan,
+            strategy,
+            rows: plan.rows(),
+            first,
+            last,
+        };
+        Ok(report)
     }
 }
 

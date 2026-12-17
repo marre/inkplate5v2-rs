@@ -52,3 +52,9 @@ jobs:
 
       - name: Build native 16-bit logic probe demo
         run: cargo build --release --example demo --features native16-probe --target xtensa-esp32-none-elf -Zbuild-std=core
+
+      - name: Build native 16-bit instrumented experiment demo
+        run: cargo build --release --example demo --features native16-probe,transport-profile --target xtensa-esp32-none-elf -Zbuild-std=core
+
+      - name: Build explicit-rate detached DMA benchmark demo
+        run: cargo build --release --example demo --features explicit32-dma --target xtensa-esp32-none-elf -Zbuild-std=core

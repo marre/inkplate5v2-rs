@@ -26,9 +26,14 @@ pub(crate) const PROFILE: [(Register, u32); 7] = [
     (Register::Timing, 0),
 ];
 
-// Classic ESP32 CLKM_CONF: integer divisor 5, fractional B=0/A=1,
-// PLL source (CLKA_EN=0). Ignore the clock gate here: HAL owns it.
+// Classic ESP32 CLKM_CONF: PLL source (CLKA_EN=0). The default scan
+// profile uses divisor 5 (32 MHz MCLK); the explicit-rate detached
+// benchmark requests twice that (divisor 2 + 1/2 = 64 MHz MCLK).
+// Ignore the clock gate and enable here: HAL owns them.
 const CLOCK_FIELDS: u32 = 0x002f_ffff;
+#[cfg(feature = "explicit32-dma")]
+const CLOCK_EXPECTED: u32 = 0x0000_8102;
+#[cfg(not(feature = "explicit32-dma"))]
 const CLOCK_EXPECTED: u32 = 0x0000_4005;
 
 pub(crate) const fn clock_matches(value: u32) -> bool {
@@ -72,11 +77,16 @@ mod tests {
 
     #[test]
     fn exact_clock_divisors_and_source_are_required() {
-        assert!(clock_matches(0x0010_4005));
-        assert!(clock_matches(0x0000_4005));
+        let expected = if cfg!(feature = "explicit32-dma") {
+            0x0000_8102
+        } else {
+            0x0000_4005
+        };
+        assert!(clock_matches(expected));
+        assert!(clock_matches(expected | 0x0010_0000));
         for bit in 0..22 {
             if CLOCK_FIELDS & (1 << bit) != 0 {
-                assert!(!clock_matches(0x0010_4005 ^ (1 << bit)));
+                assert!(!clock_matches(expected ^ (1 << bit)));
             }
         }
     }

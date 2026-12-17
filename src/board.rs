@@ -283,11 +283,36 @@ impl<'d> Display<'_, 'd> {
         buffers: [esp_hal::dma::DmaTxBuf; 2],
         plan: crate::NativeRowsPlan,
     ) -> Result<crate::NativeRowsReport, LogicCheckFailure> {
+        self.native_rows_check_strategy(
+            counters,
+            buffers,
+            plan,
+            crate::NativeRowsStrategy::Baseline,
+        )
+    }
+
+    /// Experimental descriptor/reset strategy probe. Terminal logic-only;
+    /// no frame, bias or OE authorization.
+    #[cfg(feature = "native16-probe")]
+    #[doc(hidden)]
+    pub fn native_rows_check_strategy(
+        &mut self,
+        counters: &mut crate::PadCounters<'d>,
+        buffers: [esp_hal::dma::DmaTxBuf; 2],
+        plan: crate::NativeRowsPlan,
+        strategy: crate::NativeRowsStrategy,
+    ) -> Result<crate::NativeRowsReport, LogicCheckFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
-        let result =
-            controller.native_rows_check(counters, buffers, plan, &mut Delay::new(), now_ms);
+        let result = controller.native_rows_check_strategy(
+            counters,
+            buffers,
+            crate::power::lifecycle::diagnostic::NativeSequence { plan, strategy },
+            &mut Delay::new(),
+            now_ms,
+            || Instant::now().duration_since_epoch().as_micros(),
+        );
         counters.disconnect();
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }

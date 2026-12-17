@@ -102,6 +102,10 @@ pub(crate) struct DetachedScan<'d> {
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
     route: Routing,
+    #[cfg(feature = "native16-probe")]
+    native_descriptors: [Option<usize>; 2],
+    #[cfg(all(feature = "native16-probe", feature = "transport-profile"))]
+    native_profile: crate::NativeSequenceProfile,
     #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
     timing_buffers: Option<[DmaTxBuf; 2]>,
     #[cfg(feature = "transport-profile")]
@@ -127,10 +131,15 @@ impl<'d> PendingScan<'d> {
             ckv: park(self.ckv),
             sph: park(self.sph),
         };
+        let parallel_rate = if cfg!(feature = "explicit32-dma") {
+            32
+        } else {
+            16
+        };
         let parallel = I2sParallel::new(
             self.i2s,
             self.dma_channel,
-            Rate::from_mhz(16),
+            Rate::from_mhz(parallel_rate),
             TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
             NoPin,
         );
@@ -142,6 +151,10 @@ impl<'d> PendingScan<'d> {
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
             route: Routing::Detached,
+            #[cfg(feature = "native16-probe")]
+            native_descriptors: [None, None],
+            #[cfg(all(feature = "native16-probe", feature = "transport-profile"))]
+            native_profile: crate::NativeSequenceProfile::default(),
             #[cfg(all(feature = "dma-panel-timing", feature = "encoded-demo"))]
             timing_buffers: None,
             #[cfg(feature = "transport-profile")]
@@ -247,6 +260,12 @@ impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
                 return Err(ScanError::Capacity(error));
             }
         }
+        #[cfg(feature = "explicit32-dma")]
+        return self
+            .active()?
+            .configure_explicit_benchmark()
+            .map_err(ScanError::Configuration);
+        #[cfg(not(feature = "explicit32-dma"))]
         self.active()?
             .configure_scan_profile()
             .map_err(ScanError::Configuration)
