@@ -487,3 +487,26 @@ test of IRQ-to-OE abort latency. Do not remove any live polling based
 on it. Full fault/acknowledgment race validation requires a separate
 safe fixture and later experiment. Benchmark timings exclude the
 extra mask read and IRQ checks from the individual component times.
+
+## Single-row native BCK logic probe
+
+Build the release demo with `--features native16-probe` on classic ESP32.
+After operator authorization and verified initialization, run the ordinary
+`ARM LOGIC CHECK`. Only after all 32 rows pass and digital shutdown returns
+Idle, separately send `ARM NATIVE16 CHECK`. The latter consumes the two
+benchmark allocations, uses one 672-byte finite transfer, and leaves the
+controller Faulted even on success. Never follow it with a powered command.
+Stop on any anomaly. No bias, OE, vertical start or full refresh.
+
+The existing 8-bit HAL owner and clock guards stay live. The detached
+profile from the DMA benchmark selects 16-bit mode before logic power.
+The [pinned HAL I2S1 mapping](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs#L885-L918)
+offsets 16-bit data by eight. D0–D7 use signals 8–15, SPH uses 16 and
+CL uses native BCK. CKV and LE retain software control. After checked
+logic power, count from before routing until detachment. Require 336 CL,
+320 SPH-low clocks, one LE, 96 D0-high and 160 D1-high. Physical active
+clock indices 16–111 carry 0x55 and 128–287 carry 0xaa, all other
+active and padding data zero. The timing report's uniform pattern and
+software SPH guard fields are unused (zero). Any error retains the
+primary failure and cleanup status. Counts cannot verify word order,
+setup, hold, edge spacing, final idle level or optical behavior.

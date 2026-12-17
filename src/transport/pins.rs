@@ -155,3 +155,48 @@ fn set(pin: &mut Flex<'_>, high: bool) {
         pin.set_low();
     }
 }
+
+// Classic ESP32 I2S1 parallel 16-bit mode starts at signal 8
+// (pinned HAL parallel.rs, data_out_signal). Logical bit 8 is SPH.
+#[cfg(feature = "native16-probe")]
+const NATIVE_DATA: [OutputSignal; 8] = [
+    OutputSignal::I2S1O_DATA_8,
+    OutputSignal::I2S1O_DATA_9,
+    OutputSignal::I2S1O_DATA_10,
+    OutputSignal::I2S1O_DATA_11,
+    OutputSignal::I2S1O_DATA_12,
+    OutputSignal::I2S1O_DATA_13,
+    OutputSignal::I2S1O_DATA_14,
+    OutputSignal::I2S1O_DATA_15,
+];
+
+#[cfg(feature = "native16-probe")]
+impl Pins<'_> {
+    pub(super) fn route_native(&mut self) {
+        idle(&mut self.le);
+        idle(&mut self.ckv);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            pad.set_low();
+            signal.connect_to(pad);
+            pad.set_output_enable(true);
+        }
+        self.sph.set_low();
+        OutputSignal::I2S1O_DATA_16.connect_to(&self.sph);
+        self.sph.set_output_enable(true);
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.connect_to(&self.cl);
+        self.cl.set_output_enable(true);
+    }
+    pub(super) fn detach_native(&mut self) {
+        detach(&mut self.cl, OutputSignal::I2S1O_BCK);
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            detach(pad, signal);
+        }
+        for pad in [&mut self.ckv, &mut self.le] {
+            pad.set_output_enable(false);
+            pad.set_low();
+            pad.set_input_enable(false);
+        }
+    }
+}

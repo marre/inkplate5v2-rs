@@ -83,6 +83,11 @@ pub(crate) trait DiagnosticScan: FrameScan {
 #[derive(Debug)]
 pub(crate) enum Error<I, T> {
     Start(OperationError<I, T>),
+    #[cfg(any(test, feature = "native16-probe"))]
+    NativeStage {
+        primary: T,
+        stop: Result<(), T>,
+    },
     Logic {
         primary: logic::Error<I>,
         cleanup: Cleanup<I, T>,
@@ -245,5 +250,73 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         }
         self.state = State::Idle;
         Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+pub(crate) trait NativeScan: DiagnosticScan {
+    type Storage;
+    fn stage_native(&mut self, storage: Self::Storage) -> Result<(), Self::Error>;
+    /// One scoped route and transfer. Always disconnect before returning.
+    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<TimingSample, Self::Error>;
+}
+
+#[cfg(any(test, feature = "native16-probe"))]
+impl<I: I2c, T: NativeScan> Controller<I, T> {
+    pub(crate) fn native_check<D: DelayNs>(
+        &mut self,
+        probe: &mut T::Probe,
+        storage: T::Storage,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<TimingSample, Error<I::Error, T::Error>> {
+        if self.state != State::Idle {
+            return Err(Error::Start(OperationError::InvalidState(self.state)));
+        }
+        self.state = State::Faulted;
+        // Change the stopped profile and build the finite list while detached.
+        if let Err(primary) = self.scan.stage_native(storage) {
+            // No power write has occurred. Keep the sleeping PMIC untouched.
+            return Err(Error::NativeStage {
+                primary,
+                stop: self.scan.quiesce(),
+            });
+        }
+        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+            .map_err(|error| Error::Start(OperationError::Logic(error)))?;
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let sample = match self.scan.native_row(probe) {
+            Ok(s) => s,
+            Err(primary) => {
+                return Err(Error::Row {
+                    index: 0,
+                    primary,
+                    cleanup: self.cleanup(delay, now_ms),
+                });
+            }
+        };
+        if sample.counts != EXPECTED || sample.d0_high != 96 || sample.d1_high != 160 {
+            return Err(Error::DataCounts {
+                index: 0,
+                actual: sample,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            return Err(Error::Logic {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(Error::Shutdown(cleanup));
+        }
+        Ok(sample)
     }
 }

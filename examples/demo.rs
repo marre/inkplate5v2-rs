@@ -147,6 +147,8 @@ fn main() -> ! {
     let _ = writeln!(serial, "Extra commands: BENCH TIMING | BENCH TIMING DMA");
     #[cfg(feature = "pgood-experiment")]
     let _ = writeln!(serial, "Extra bias-only command: ARM PGOOD CHECK");
+    #[cfg(feature = "native16-probe")]
+    let _ = writeln!(serial, "Logic-only command: ARM NATIVE16 CHECK");
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -512,6 +514,33 @@ fn main() -> ! {
                                     serial,
                                     "Terminal bias-only test; no refresh authorized"
                                 );
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "native16-probe")]
+                        b"ARM NATIVE16 CHECK"
+                            if logic_passed
+                                && !bias_passed
+                                && board.state() == BoardState::Idle =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            if let Some(buffers) = timing_buffers.take() {
+                                let result = board.display().native_check(&mut counters, buffers);
+                                let _ = writeln!(
+                                    serial,
+                                    "Native16: {result:?}; state={:?}",
+                                    board.state()
+                                );
+                                if result.is_ok() {
+                                    let _ = writeln!(
+                                        serial,
+                                        "One row; digital shutdown verified; no refresh authorized"
+                                    );
+                                }
                             }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);

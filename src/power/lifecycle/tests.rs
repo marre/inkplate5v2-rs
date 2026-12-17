@@ -957,3 +957,92 @@ mod encoded_refresh {
         }
     }
 }
+
+impl diagnostic::NativeScan for Scan<'_> {
+    type Storage = Result<(), ErrorKind>;
+    fn stage_native(&mut self, storage: Self::Storage) -> Result<(), ErrorKind> {
+        assert_eq!(self.starts, 0);
+        storage
+    }
+    fn native_row(&mut self, _: &mut ()) -> Result<diagnostic::TimingSample, ErrorKind> {
+        self.rows += 1;
+        if self.fail_row.is_some() {
+            return Err(ErrorKind::Other);
+        }
+        Ok(diagnostic::TimingSample {
+            pattern: 0,
+            guard_periods: 0,
+            counts: diagnostic::PadCounts {
+                cl: 336,
+                sph_low: 320,
+                le: 1,
+            },
+            d0_high: if self.bad_count_row.is_some() { 95 } else { 96 },
+            d1_high: 160,
+        })
+    }
+}
+
+#[test]
+fn native_single_row_is_terminal_even_after_verified_cleanup() {
+    for case in 0..5 {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        c.scan.fail_row = (case == 1).then_some(1);
+        c.scan.bad_count_row = (case == 2).then_some(1);
+        c.scan.fail_stop = case == 1 || case == 3;
+        let storage = if case == 4 {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(())
+        };
+        let before_writes = c.bus.writes;
+        let result = c.native_check(&mut (), storage, &mut delay, || time.get());
+        match (case, result) {
+            (0, Ok(_)) => {}
+            (
+                1,
+                Err(diagnostic::Error::Row {
+                    primary: ErrorKind::Other,
+                    cleanup,
+                    ..
+                }),
+            ) => assert!(cleanup.transport.is_err()),
+            (
+                2,
+                Err(diagnostic::Error::DataCounts {
+                    actual, cleanup, ..
+                }),
+            ) => {
+                assert_eq!(actual.d0_high, 95);
+                assert!(cleanup.verified())
+            }
+            (3, Err(diagnostic::Error::Shutdown(cleanup))) => assert!(cleanup.transport.is_err()),
+            (
+                4,
+                Err(diagnostic::Error::NativeStage {
+                    primary: ErrorKind::Other,
+                    stop: Ok(()),
+                }),
+            ) => {
+                assert_eq!(c.bus.writes, before_writes)
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(c.scan.stops, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        assert!(
+            c.native_check(&mut (), Ok(()), &mut delay, || time.get())
+                .is_err()
+        );
+        assert!(c.bias_check(&mut delay, || time.get()).is_err());
+        assert_eq!(c.scan.rows, usize::from(case != 4));
+    }
+}

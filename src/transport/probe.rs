@@ -99,14 +99,14 @@ impl<'d> PadCounters<'d> {
         }
     }
 
-    fn begin_row(&self) {
+    pub(super) fn begin_row(&self) {
         for unit in self.units() {
             unit.clear();
             unit.resume();
         }
     }
 
-    fn end_row(&self, pattern: u8, guard_periods: u32) -> TimingSample {
+    pub(super) fn end_row(&self, pattern: u8, guard_periods: u32) -> TimingSample {
         for unit in self.units() {
             unit.pause();
         }

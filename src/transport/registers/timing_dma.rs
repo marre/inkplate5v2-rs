@@ -161,6 +161,14 @@ impl DetachedScan<'_> {
     fn start_timing_block(&mut self, slot: usize) -> Result<u64, TransferError> {
         self.verify_stopped().map_err(TransferError::Stop)?;
         reset_stopped();
+        self.start_prepared_block(slot, |_| {})
+    }
+
+    fn start_prepared_block(
+        &mut self,
+        slot: usize,
+        before_tx: impl FnOnce(&mut crate::transport::Pins<'_>),
+    ) -> Result<u64, TransferError> {
         let buffer = &mut self
             .timing_buffers
             .as_mut()
@@ -205,6 +213,7 @@ impl DetachedScan<'_> {
         )
         .map_err(TransferError::Poll)?;
         Delay::new().delay_micros(1);
+        before_tx(&mut self.pins);
         regs.conf().modify(|_, w| w.tx_start().set_bit());
         // Keep the existing guard against initially stale TX_IDLE.
         Delay::new().delay_micros(1);
@@ -401,5 +410,85 @@ impl ScanSlot<'_> {
         self.active()?
             .run_timing_dma(compact, buffers)
             .map_err(ScanError::Transfer)
+    }
+}
+
+#[cfg(feature = "native16-probe")]
+impl crate::power::lifecycle::diagnostic::NativeScan for ScanSlot<'_> {
+    type Storage = [DmaTxBuf; 2];
+
+    fn stage_native(&mut self, storage: Self::Storage) -> Result<(), ScanError> {
+        use crate::dma_timing::{NATIVE_ROW_BYTES, native_probe_row};
+        let scan = self.active()?;
+        if scan.state != TransferState::Ready
+            || scan.routed
+            || scan.dma_pending
+            || scan.timing_buffers.is_some()
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.state = TransferState::Faulted;
+        scan.stop()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        let buffer = &mut scan.timing_buffers.insert(storage)[0];
+        if buffer.capacity() != TIMING_BLOCK_BYTES || buffer.len() != TIMING_BLOCK_BYTES {
+            return Err(ScanError::Stage(TransferError::TimingInput));
+        }
+        buffer
+            .set_burst_config(BurstConfig::Enabled)
+            .map_err(|_| ScanError::Stage(TransferError::BurstConfiguration))?;
+        let mut row = [0; NATIVE_ROW_BYTES];
+        native_probe_row(&mut row);
+        // Capacity checked above. This aligned row fits a single descriptor.
+        buffer.fill(&row);
+        if buffer.len() != NATIVE_ROW_BYTES {
+            return Err(ScanError::Stage(TransferError::TimingInput));
+        }
+        configure_detached_16bit().map_err(ScanError::Stage)?;
+        reset_stopped();
+        scan.verify_stopped()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.state = TransferState::NativeStaged;
+        Ok(())
+    }
+
+    fn native_row(&mut self, probe: &mut Self::Probe) -> Result<crate::TimingSample, ScanError> {
+        use crate::power::lifecycle::diagnostic::DiagnosticScan;
+        let scan = self.active()?;
+        if scan.routed
+            || scan.dma_pending
+            || scan.state != TransferState::NativeStaged
+            || !scan
+                .timing_buffers
+                .as_ref()
+                .is_some_and(|b| b[0].len() == crate::dma_timing::NATIVE_ROW_BYTES)
+        {
+            return Err(ScanError::Stage(TransferError::InvalidState));
+        }
+        scan.verify_stopped()
+            .map_err(|e| ScanError::Stage(TransferError::Stop(e)))?;
+        scan.state = TransferState::Faulted;
+        self.attach_probe(probe)?;
+        let scan = self.active()?;
+        // Count from before routing through release, including unwanted
+        // BCK edges introduced by connection or idle transitions.
+        probe.begin_row();
+        scan.routed = true;
+        scan.pins.route_native();
+        // No early returns while routed. SPH is entirely hardware driven.
+        let result = scan
+            .start_prepared_block(0, |pins| pins.ckv.set_high())
+            .and_then(|start| scan.finish_timing_block(start))
+            .map(|()| scan.pins.latch_row())
+            .map_err(|primary| {
+                ScanError::Transfer(Failure {
+                    primary,
+                    stop: scan.stop(),
+                })
+            });
+        scan.pins.detach_native();
+        scan.routed = false;
+        let sample = probe.end_row(0, 0);
+        result.map(|()| sample)
     }
 }
