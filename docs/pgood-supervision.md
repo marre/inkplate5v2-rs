@@ -47,7 +47,34 @@ reads need at least 4*36/400000 = 360 us on-wire per checkpoint
 initially if its measured cost is small. Removing it should require
 evidence that the extra risk is acceptable, not only a speedup.
 
+### Measured bias checks
+
+[PR #65 device record](https://github.com/marre/inkplate5v2-rs/blob/f4a9347e82b0d4b42809ef6d52941a3caffcf100/docs/testing.md#functional-gpio34-check-and-pgood-shadow)
+covers eight samples on one board running c85fcb9 with OE low.
+
+| Operation | Observed time (us) |
+| --- | ---: |
+| Full verify_bias | 2446–2479 |
+| PMIC PG, ENABLE, INT1/2 | 513–536 |
+| Qualified expander snapshot | 1015–1028 |
+
+These measurements exclude the separate mask and IRQ checks. The full
+bias audit and #58's verify_output run in different states and builds.
+At the observed PMIC cost, 58 checks would take 29.754–31.088 ms
+before other monitoring overhead. Retain the current before/after
+checks for the first comparison. Evaluate one direct PMIC check per
+frame before considering any endpoint-only policy.
+
 ## Hardware evidence and limitations
+
+A temporary panel-off diagnostic used GPB_7 to exercise the shared
+INT line. All four changes pulled GPIO34 low and acknowledgment
+released it high. On the restored #65 firmware, the unlatched PGOOD
+shadow recorded cumulative falling edges of 0, 1, 1, 2 before ramp,
+at bias, before shutdown and after shutdown. Ramp took 71.780 ms and
+shutdown 702.159 ms. No OE or scan occurred. This establishes digital
+delivery on this unit. Latched operation, fault capture, abort latency,
+physical rail behavior and interrupt reliability during DMA remain open.
 
 Board map: PMIC PWR_GOOD -> PCAL P0.7 -> PCAL INT -> JP6 ->
 GPIO34. Verify actual PCB revision, jumper position, INT pull-up
@@ -166,14 +193,14 @@ read can already have acknowledged the interrupt, so fail closed.
 
 ## Acceptance and timing
 
-Nominal #65 block interval = 8*24 us = 192 us. A full frame
-at 720*24 us = 17.28 ms plus setup/settle. Measure IRQ-to-flag,
-flag-to-stop-new-work, fault-to-OE-low and fault-to-safe-off
-separately, with worst-case interrupts, cache/PSRAM access,
-bounded I2C timeout and DMA faults. Engineering target: flag
-observed by next bounded block checkpoint (nominal <~200 us
-if uninterrupted, not yet proven), actual abort latency includes
-waits and bus transactions. Set acceptable worst-case latency
+The ideal explicit CL target gives 192 us per eight rows and 17.28 ms
+per frame before setup and settle. The [#65 detached profile](https://github.com/marre/inkplate5v2-rs/blob/f4a9347e82b0d4b42809ef6d52941a3caffcf100/docs/dma-panel-timing.md#detached-device-results)
+instead models 384 us per block. Overlap refills reached 463 us.
+Checking only at block boundaries cannot support a 200 us response
+target on that schedule. Measure IRQ-to-flag, flag-to-stop-new-work,
+fault-to-OE-low and fault-to-safe-off separately under interrupt load,
+cache/PSRAM contention, I2C timeouts and DMA faults. Include refill
+and polling time when bounding the gap between checks. Set acceptable worst-case latency
 from electrical validation, not from nominal row duration.
 No hardware interlock; I2C failure can prevent OE suppression.
 Preserve independent watchdog and overall powered-session budget.
@@ -209,5 +236,4 @@ Test progression:
    before merge. Existing checked refresh is fallback. No
    shutdown timing changes in this work.
 
-No new hardware measurements, no established IRQ response bound,
-no evidence of gapless #65 scan yet. No source code imported.
+IRQ response bounds and gapless scanning remain unverified. No source code imported.

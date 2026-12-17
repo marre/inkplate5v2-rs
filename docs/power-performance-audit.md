@@ -3,7 +3,7 @@
 2026-12-17. Design/research proposal only. No timing guard, powered
 authorization, register write or existing safety contract is changed.
 Scope: stock Inkplate 5 Gen 2, ED052TC4, TPS65186, PCAL6416A,
-classic ESP32; board resource map V1.1.0. No new hardware measurements.
+classic ESP32; board resource map V1.1.0. Includes #65 device evidence.
 
 ## Comparison with Soldered
 
@@ -26,7 +26,7 @@ with optical equivalence. See performance.md for other historical runs.
 
 All times ms; vendor frame totals include frame boundaries, BSP row
 times do not. #58 profile total=3884.998 ms; outer call differs by
-77 us. #65 numbers are projections, not benchmarks. Assume 336 clocks
+77 us. The #65 table row is a projection. Assume 336 clocks
 at 16 MHz plus 3 us latch guards, 720 rows x 58 passes, no gaps,
 pre-encoded input and preservation of waveform exposure. #56's
 lean SPV saves ~152 ms separately; additive combination untested.
@@ -36,6 +36,22 @@ setup. Even retaining only 500 ms of analog dwell gives 1502.24 ms
 before other costs. Do not promise 1.566 s fully-off parity.
 Measure request-to-image, active scan, returned-to-caller, and
 verified-off separately; include encoding in end-to-end comparisons.
+
+### What the detached transport achieved
+
+[Two #65 runs on c85fcb9](https://github.com/marre/inkplate5v2-rs/blob/f4a9347e82b0d4b42809ef6d52941a3caffcf100/docs/dma-panel-timing.md#detached-device-results)
+completed 5760 finite transfers. Prefilled throughput was about 30 MB/s.
+The retained 32 MHz MCLK implies 16 Mword/s in the HAL model. Two words
+per explicit CL period would yield 8 MHz CL. The ideal table row assumes
+twice that rate. CPU-observed finish/wait times averaged 383.8–384.3 us
+per eight rows, consistent with the model. Physical cadence remains open.
+
+Cached overlap took 365.400 ms versus 634.669–635.059 ms sequential
+for eight image-dependent phases. Both overlap modes found DMA idle
+after every refill. The comparison excludes 819.804 ms preparation,
+uniform passes, power and physical panel operation. Do not extrapolate
+a gapless refresh from it. See [supervision costs](pgood-supervision.md#measured-bias-checks)
+for the separate bias-only measurements.
 
 ## Primary electrical constraints
 
@@ -247,8 +263,8 @@ infer this protection exists on the stock board.
    evidence; preserve the validated fallback and 16 MHz target.
 
 Limits: public issue reports are observations not root-cause analysis;
-other panels and PMIC variants differ. No exact board RC audit or
-new measurements done, no validated fast-off delay derived. No
+other panels and PMIC variants differ. No exact board RC audit,
+analog decay capture or validated fast-off delay. No
 external source code or specification diagram reproduced.
 
 ## Interrupt-supervision follow-up
