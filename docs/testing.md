@@ -120,3 +120,7 @@ Operator reported `CPU-only row benchmark (us): Some([[524008, 515968, 718218, 4
 | Reversal LUT pack | 321578.3 |
 
 Direct unrolling saves 95384 us (18.20%) in the setup-inclusive encoder workload; grouped unrolling instead costs 194210.7 us (37.06%). Reversal LUT saves 32968.7 us (9.30%) in the separate packing workload. The exact instruction-level reason for grouped regression is not established. Prefer direct unrolling, then separate LUT packing evaluation in production. CPU-only results do not establish live refresh savings or optical/physical equivalence. No automatic selection or production change in this benchmark.
+
+## Detached 16-bit DMA benchmark (#65)
+
+[Two runs on c85fcb9](dma-panel-timing.md#detached-device-results) completed 5760 finite transfers across four schedules per run. Both ended in the expected terminal Faulted state and returned to Idle after reset and initialization. Physical timing and powered operation remain unverified for this path.

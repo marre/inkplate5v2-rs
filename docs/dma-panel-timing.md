@@ -318,8 +318,9 @@ the pinned HAL's 16-bit mode: clear WRX2/SDX2, 16-bit TX/RX,
 BCK divisors 1, forced FIFO mode 1/thresholds 32, descriptor
 enable, PCM bypass, auto-stop, channel mode 1, mono/right-first.
 Verify fields and existing MCLK divisor (5, PLL160), do not
-write shared clock state. No output pad is connected. Nominal
-word cadence is 32 Mword/s, but physical timing is not established.
+write shared clock state. No output pad is connected. The retained
+32 MHz MCLK corresponds to 16 Mword/s in the HAL model. The explicit
+CL design target requires 32 Mword/s. See [device results](#detached-device-results).
 The controller remains Faulted on successful completion too;
 the old 8-bit profile is intentionally not restored. Quiesce
 and recheck inactive control snapshots before returning success.
@@ -328,7 +329,7 @@ The result includes pre-encoding time, total transfer pipeline
 time, initial fill, total/max overlapping refill, maximum
 transfer-and-refill time, count of blocks already EOF+idle when
 the next refill finished, and register readbacks. Compare the
-max refill with the nominal 192 us block interval and compare
+max refill with both the modeled 384 us interval and the 192 us design target. Compare
 mean refill against the CPU-only benchmark. The idle count
 has 719 opportunities (not a precise underrun measurement).
 The complete pipeline includes CPU/descriptor/stop/start gaps.
@@ -374,6 +375,69 @@ measured overlap benefit. Compare the direct and cached variants
 for PSRAM contention. Report the register snapshot and the CPU-only
 BENCH TIMING results as well. No new GPIO routing or powered behavior.
 
+
+## Detached device results
+
+On 2026-12-17 Codex ran two operator-authorized sessions on one Inkplate
+5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MiB flash and 4 MiB PSRAM.
+Exact PCB and panel revisions and jumper positions were not logged.
+Both used the same flashed build of PR #65 at
+`c85fcb989d100c5b4904a7c216610d14ba5612be`, espflash 4.7.0,
+rustc +esp 1.100.0-nightly (860c29730), pinned esp-hal 7d89defe.
+
+```sh
+cargo +esp build --release --example demo --features encoded-demo,dma-panel-timing,pgood-experiment --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+- ELF SHA-256 `58f05efa8af3113a14eda7f4c5f56560f62ff5f8fc453f277981fffff50cdca3`
+- Cargo.lock SHA-256 `7a3c8b0a7907c14356f75a0b3494c1ced4f2bda3eac1798a965565c7ca52f2b9`
+
+Each boot reported successful initialization and Idle over 115200 baud UART.
+The normal built-in chart passed BENCH TIMING and BENCH TIMING DMA.
+CPU-only expansion across six trials per mode took 194816–194874 us
+(native direct), 197328–197380 us (native cached), 327727–327817 us
+(explicit direct) and 326269–326484 us (explicit cached).
+DMA preparation took 819804 us each time, excluded from the table.
+Each row represents 720 finite transfers per run, 8847360 bytes.
+Rates include startup and stop costs, using decimal MB/s.
+
+| Schedule | Run 1 (us) | Run 2 (us) | Run 1 MB/s | Max refill (us), both runs |
+| --- | ---: | ---: | ---: | ---: |
+| Prefilled | 293210 | 293611 | 30.17 | — |
+| Sequential | 634669 | 635059 | 13.94 | 463 |
+| Overlap direct | 367046 | 367038 | 24.10 | 463 |
+| Overlap cached | 365400 | 365400 | 24.21 | 461 |
+
+Cached overlap reduced the sequential pipeline time by about 42.4%.
+Both overlap modes observed EOF and idle after 719/719 refills in each
+run. Mean refill times were 452.5 us direct and 449.8 us cached.
+Neither kept up with the modeled block interval. These observations
+cannot distinguish precise underrun timing or establish gapless output.
+
+### Interpreting the factor of two
+
+Both runs read CLKM_CONF=1064965, SAMPLE_RATE_CONF=4259905,
+FIFO_CONF=1652768, CONF2=32 and CONF1=393. The pinned HAL's
+[parallel clock calculation](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs#L620-L640)
+uses twice the sample rate for MCLK even with the 16-bit BCK divisor
+of one. PLL160 divided by five gives 32 MHz MCLK. At the implied
+16 Mword/s, 6144 words take 384 us. Prefilled finish/wait totals
+of 276335 and 276707 us average 383.8 and 384.3 us per block.
+These CPU intervals include polling and stop and exclude startup.
+They support the model without measuring a physical edge.
+
+At that cadence two words per CL period would give 8 MHz CL and
+32-word guards would last 2 us. The 16 MHz explicit CL target and
+1 us guards therefore remain unverified. Keep this profile detached.
+Before routing, review the HAL clock profile and guard counts. A
+separately authorized logic-only capture must check word cadence,
+first and last edges, data order and guards before any powered use.
+
+Both sessions completed with controls reported inactive and the intended
+terminal Faulted state. Reset and fresh initialization returned Idle.
+No logic, bias, PGOOD experiment or refresh was requested. No scope,
+rail or optical measurements were taken. These timings exclude cleaning,
+parking and power sequencing and cannot predict full refresh time.
 
 ## Combined diagnostic firmware: PGOOD shadow and I2C cost
 
