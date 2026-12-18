@@ -47,6 +47,7 @@ pub(crate) enum UniformPlan {
     Single,
     TwoAsymmetric,
     TwoUniform,
+    TwoRepeated,
     Uniform32,
     Uniform720,
 }
@@ -62,10 +63,11 @@ impl UniformCounts {
 }
 
 impl UniformPlan {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Single,
         Self::TwoAsymmetric,
         Self::TwoUniform,
+        Self::TwoRepeated,
         Self::Uniform32,
         Self::Uniform720,
     ];
@@ -83,7 +85,7 @@ impl UniformPlan {
     pub(crate) const fn rows(self) -> usize {
         match self {
             Self::Single => 1,
-            Self::TwoAsymmetric | Self::TwoUniform => 2,
+            Self::TwoAsymmetric | Self::TwoUniform | Self::TwoRepeated => 2,
             Self::Uniform32 => 32,
             Self::Uniform720 => 720,
         }
@@ -93,18 +95,19 @@ impl UniformPlan {
         match self {
             Self::Single => Plan::Single,
             Self::TwoAsymmetric | Self::TwoUniform => Plan::Asymmetric,
+            Self::TwoRepeated => Plan::RepeatPair,
             Self::Uniform32 => Plan::Uniform32,
             Self::Uniform720 => Plan::Uniform720,
         }
     }
 
-    /// Both pairs use distinct addresses. The control changes only
-    /// the first payload. Longer chains keep slot one as a pointer trap.
+    /// Distinct-address pairs vary the first payload. Repeated-address
+    /// plans keep slot one as an opposite-pattern pointer trap.
     pub(crate) const fn patterns(self) -> (u8, u8) {
         match self {
             Self::Single | Self::TwoAsymmetric => (0x55, 0xaa),
             Self::TwoUniform => (0xaa, 0xaa),
-            Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
+            Self::TwoRepeated | Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
         }
     }
 
@@ -113,7 +116,9 @@ impl UniformPlan {
         let (d0_high, d1_high) = match self {
             Self::Single => (320, 0),
             Self::TwoAsymmetric => (320, 320),
-            Self::TwoUniform | Self::Uniform32 | Self::Uniform720 => (0, (rows * 320) as u16),
+            Self::TwoUniform | Self::TwoRepeated | Self::Uniform32 | Self::Uniform720 => {
+                (0, (rows * 320) as u16)
+            }
         };
         UniformCounts {
             cl: (rows * 336) as u16,
@@ -192,6 +197,20 @@ mod tests {
                 d0_high: 0,
                 d1_high: 640
             }
+        );
+    }
+
+    #[test]
+    fn repeat_pair_keeps_both_descriptors_on_slot_zero() {
+        let control = UniformPlan::TwoRepeated;
+        assert_eq!(control.rows(), 2);
+        assert_eq!(control.patterns(), (0xaa, 0x55));
+        assert_eq!(control.plan().entry(0), Some((0, Some(1))));
+        assert_eq!(control.plan().entry(1), Some((0, None)));
+        assert_eq!(control.plan().entry(2), None);
+        assert_eq!(
+            control.expected_counts(),
+            UniformPlan::TwoUniform.expected_counts()
         );
     }
 
@@ -275,7 +294,7 @@ mod tests {
                     ra.3 + rb.3,
                     ra.4 + rb.4,
                 ),
-                UniformPlan::Uniform32 | UniformPlan::Uniform720 => (
+                UniformPlan::TwoRepeated | UniformPlan::Uniform32 | UniformPlan::Uniform720 => (
                     (ra.0 as usize * rows) as u16,
                     (ra.1 as usize * rows) as u16,
                     (ra.2 as usize * rows) as u16,

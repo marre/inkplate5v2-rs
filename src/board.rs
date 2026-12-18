@@ -278,22 +278,24 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| UniformLogicFailure(Some(error)))
     }
 
-    /// One-shot logic-only comparison using two separately staged 0xaa rows.
+    /// One-shot logic-only comparison using two 0xaa rows with distinct or shared storage.
     #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
     #[doc(hidden)]
     pub fn uniform_pair_control(
         &mut self,
+        repeat_address: bool,
         counters: &mut crate::PadCounters<'d>,
     ) -> Result<crate::UniformLogicReport, UniformLogicFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(UniformLogicFailure(None));
         };
-        let result = controller.run_uniform_plan(
-            Ok(crate::explicit_frame::uniform::UniformPlan::TwoUniform),
-            counters,
-            &mut Delay::new(),
-            now_ms,
-        );
+        use crate::explicit_frame::uniform::UniformPlan;
+        let plan = if repeat_address {
+            UniformPlan::TwoRepeated
+        } else {
+            UniformPlan::TwoUniform
+        };
+        let result = controller.run_uniform_plan(Ok(plan), counters, &mut Delay::new(), now_ms);
         counters.disconnect();
         result.map_err(|error| UniformLogicFailure(Some(error)))
     }

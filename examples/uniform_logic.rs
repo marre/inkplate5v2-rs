@@ -81,7 +81,7 @@ fn main() -> ! {
     );
     let _ = writeln!(
         serial,
-        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 32 | ARM UNIFORM 720"
+        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720"
     );
     let _ = writeln!(
         serial,
@@ -125,6 +125,7 @@ fn main() -> ! {
                                     b"ARM UNIFORM 1"
                                         | b"ARM UNIFORM 2"
                                         | b"ARM UNIFORM 2 AA"
+                                        | b"ARM UNIFORM 2 REPEAT"
                                         | b"ARM UNIFORM 32"
                                         | b"ARM UNIFORM 720"
                                 ) =>
@@ -132,18 +133,24 @@ fn main() -> ! {
                             watchdog.feed();
                             let rows = match command {
                                 b"ARM UNIFORM 1" => 1,
-                                b"ARM UNIFORM 2" | b"ARM UNIFORM 2 AA" => 2,
+                                b"ARM UNIFORM 2"
+                                | b"ARM UNIFORM 2 AA"
+                                | b"ARM UNIFORM 2 REPEAT" => 2,
                                 b"ARM UNIFORM 32" => 32,
                                 _ => 720,
                             };
                             let _ = writeln!(serial, "Uniform logic start: rows={rows}");
-                            let control = command == b"ARM UNIFORM 2 AA";
+                            let repeat = command == b"ARM UNIFORM 2 REPEAT";
+                            let control = repeat || command == b"ARM UNIFORM 2 AA";
                             if control {
-                                let _ = writeln!(serial, "Pair control: 0xaa / 0xaa");
+                                let _ = writeln!(
+                                    serial,
+                                    "Pair control: 0xaa / 0xaa, repeat_address={repeat}"
+                                );
                             }
                             let start = Instant::now();
                             let result = if control {
-                                board.display().uniform_pair_control(&mut counters)
+                                board.display().uniform_pair_control(repeat, &mut counters)
                             } else {
                                 board.display().uniform_logic(rows, &mut counters)
                             };

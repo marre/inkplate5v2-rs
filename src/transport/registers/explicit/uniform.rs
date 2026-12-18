@@ -42,7 +42,7 @@ fn run_chain(
     let descriptor = prepare(plan.plan(), rows, descriptors)?;
     // Check the materialized list independently of Plan::entry, while
     // stopped and before handing anything to DMA. Never follow a stored
-    // pointer. The second buffer is used only by the asymmetric pair.
+    // pointer. Only the distinct-address pairs use the second buffer.
     let count = plan.rows();
     let list = descriptors
         .get(..count)
@@ -55,11 +55,12 @@ fn run_chain(
         } else {
             base.wrapping_add(i + 1)
         };
-        let offset = if count == 2 && i == 1 {
-            ROW_STREAM_BYTES
-        } else {
-            0
-        };
+        let offset =
+            if matches!(plan, UniformPlan::TwoAsymmetric | UniformPlan::TwoUniform) && i == 1 {
+                ROW_STREAM_BYTES
+            } else {
+                0
+            };
         if desc.next.cast_const() != next
             || desc.buffer.cast_const() != rows.as_ptr().wrapping_add(offset)
             || desc.size() != ROW_STREAM_BYTES

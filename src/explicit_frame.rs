@@ -360,6 +360,7 @@ impl FusedPhase {
 pub(crate) enum Plan {
     Single,
     Asymmetric,
+    RepeatPair,
     Uniform32,
     Uniform720,
 }
@@ -370,7 +371,7 @@ impl Plan {
     pub(crate) const fn rows(self) -> usize {
         match self {
             Self::Single => 1,
-            Self::Asymmetric => 2,
+            Self::Asymmetric | Self::RepeatPair => 2,
             Self::Uniform32 => 32,
             Self::Uniform720 => HEIGHT,
         }

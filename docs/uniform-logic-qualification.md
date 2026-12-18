@@ -97,6 +97,7 @@ rearming. While Faulted, only STATUS and RECOVER remain available.
 | `ARM UNIFORM 1` | 1 | slot 0 = 0x55; slot 1 = 0xaa unused slot trap; one descriptor, EOF only | CL=336, SPH-low=320, LE=1, D0=320, D1=0 |
 | `ARM UNIFORM 2` | 2 | two distinct staged rows: slot 0 = 0x55, slot 1 = 0xaa; descriptor 0→slot 0, 1→slot 1, EOF last only | CL=672, SPH-low=640, LE=2, D0=320, D1=320 |
 | `ARM UNIFORM 2 AA` | 2 | diagnostic pair only, both slots 0xaa, same 0→1 order and EOF as asymmetric pair | CL=672, SPH-low=640, LE=2, D0=0, D1=640 |
+| `ARM UNIFORM 2 REPEAT` | 2 | both descriptors → slot 0 = 0xaa, slot 1 = 0x55 unused trap, EOF last only | CL=672, SPH-low=640, LE=2, D0=0, D1=640 |
 | `ARM UNIFORM 32` | 32 | 32 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
 | `ARM UNIFORM 720` | 720 | 720 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
 
@@ -475,3 +476,14 @@ chain, bias, OE, SPV or refresh was attempted in this session. The
 0 then 1. Earlier failing lists started 0 then 0 or 0 then 2. Compare
 two identical rows from slot 0 twice before attributing the difference
 to chain length.
+
+## Two-row address control
+
+For the address comparison, run the one-row, asymmetric and identical
+distinct-buffer controls above on the same firmware, checking digital
+shutdown and restarting from verified Idle for each command. After all
+three pass, on a fresh boot send `ARM UNIFORM 2 REPEAT` once. Require
+`repeat_address=true`, both descriptors pointing at slot zero and the
+same five totals as `ARM UNIFORM 2 AA`. The unused second slot now
+carries 0x55 to detect unintended linear access. The data intended for
+transmission are unchanged. End this session after the comparison.
