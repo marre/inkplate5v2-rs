@@ -49,6 +49,7 @@ pub enum StreamInput {
     SramWindow,
     SramRepeated,
     Words(WordKernel),
+    WordsImage(WordKernel),
     WordsPsramWindow(WordKernel),
     WordsSramWindow(WordKernel),
     WordsSramRepeated(WordKernel),
@@ -63,6 +64,7 @@ impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
             Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
+            Self::WordsImage(_) => 0..HEIGHT,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
@@ -90,6 +92,7 @@ impl StreamInput {
     pub(crate) const fn kernel(self) -> Option<WordKernel> {
         match self {
             Self::Words(kernel)
+            | Self::WordsImage(kernel)
             | Self::WordsPsramWindow(kernel)
             | Self::WordsSramWindow(kernel)
             | Self::WordsSramRepeated(kernel) => Some(kernel),
@@ -223,6 +226,35 @@ impl StreamKind {
 
 /// One finite-block streaming trial. Times exclude the separate validation
 /// pass; EOF observed after a refill is not a physical underrun counter.
+#[cfg(feature = "explicit-input-controls")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImagePhaseTrial {
+    pub phase: usize,
+    pub rows_total: usize,
+    pub rows_per_block: usize,
+    pub blocks: usize,
+    pub elapsed_us: u64,
+    pub initial_fill_us: u64,
+    pub refill_count: usize,
+    pub refill_us: u64,
+    pub max_refill_us: u64,
+    pub start_us: u64,
+    pub max_start_us: u64,
+    pub max_handoff_us: u64,
+    pub wait_us: u64,
+    pub max_wait_us: u64,
+    pub dma_observed_us: u64,
+    pub max_dma_observed_us: u64,
+    pub already_idle_after_refill: usize,
+    pub validation_us: u64,
+}
+
+#[cfg(feature = "explicit-input-controls")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImageStreamReport {
+    pub phases: [ImagePhaseTrial; crate::waveform::PHASES - 1],
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct StreamTrial {
     pub kind: StreamKind,
@@ -435,6 +467,8 @@ pub struct ExplicitFrameReport {
     pub clkm_conf: u32,
     pub sample_rate_conf: u32,
     pub fifo_conf: u32,
+    #[cfg(feature = "explicit-input-controls")]
+    pub image_stream: Option<ImageStreamReport>,
     pub stream: Option<StreamReport>,
 }
 
@@ -464,6 +498,7 @@ mod tests {
             (StreamInput::CompactPsramWindow, 320, 32),
             (StreamInput::CompactSramWindow, 320, 32),
             (StreamInput::CompactLut4, 0, 640),
+            (StreamInput::WordsImage(WordKernel::Positioned4), 0, 720),
             (
                 StreamInput::WordsPsramWindow(WordKernel::Positioned4),
                 320,

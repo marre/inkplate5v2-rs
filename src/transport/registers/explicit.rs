@@ -371,6 +371,8 @@ impl DetachedScan<'_> {
             clkm_conf: regs.clkm_conf().read().bits(),
             sample_rate_conf: regs.sample_rate_conf().read().bits(),
             fifo_conf: regs.fifo_conf().read().bits(),
+            #[cfg(feature = "explicit-input-controls")]
+            image_stream: None,
             stream: None,
         };
         for (index, plan) in Plan::ALL.into_iter().enumerate() {
@@ -402,7 +404,19 @@ impl DetachedScan<'_> {
             };
         }
         if let Some(request) = stream {
-            report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
+            #[cfg(feature = "explicit-input-controls")]
+            {
+                if let crate::StreamInput::WordsImage(kernel) = request.input {
+                    report.image_stream =
+                        Some(self.stream_image_matrix(frame, kernel, arena, descriptors)?);
+                } else {
+                    report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
+                }
+            }
+            #[cfg(not(feature = "explicit-input-controls"))]
+            {
+                report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
+            }
         }
         Ok(report)
     }

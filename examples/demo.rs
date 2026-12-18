@@ -56,8 +56,7 @@ fn required_psram() -> usize {
 fn detached_command(command: &[u8]) -> bool {
     match command {
         b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" => true,
-        _ if cfg!(feature = "explicit-normal-control") => false,
-        b"BENCH STREAM ALL" => true,
+        b"BENCH STREAM ALL" => !cfg!(feature = "explicit-normal-control"),
         #[cfg(feature = "explicit-input-controls")]
         b"BENCH PSRAM WINDOW"
         | b"BENCH SRAM WINDOW"
@@ -70,6 +69,7 @@ fn detached_command(command: &[u8]) -> bool {
         | b"BENCH WORD LUT"
         | b"BENCH WORD DIRECT4"
         | b"BENCH WORD LUT4"
+        | b"BENCH WORD LUT4 IMAGE"
         | b"BENCH WORD LUT4 PSRAM WINDOW"
         | b"BENCH WORD LUT4 SRAM WINDOW"
         | b"BENCH WORD LUT4 SRAM REPEAT" => true,
@@ -162,9 +162,24 @@ fn main() -> ! {
         }
         guard
     };
+    #[cfg(all(
+        feature = "explicit-frame-demo",
+        feature = "explicit-normal-control",
+        feature = "explicit-psram-80"
+    ))]
+    let psram = Psram::new(
+        p.PSRAM,
+        esp_hal::psram::PsramConfig {
+            cache_speed: esp_hal::psram::PsramCacheSpeed::PsramCacheF80mS80m,
+            ..Default::default()
+        },
+    );
     #[cfg(any(
         not(feature = "explicit-frame-demo"),
-        feature = "explicit-normal-control"
+        all(
+            feature = "explicit-normal-control",
+            not(feature = "explicit-psram-80")
+        )
     ))]
     let psram = Psram::new(p.PSRAM, Default::default());
     // The pinned HAL defaults to private, noncoherent PSRAM caches.
@@ -194,10 +209,7 @@ fn main() -> ! {
         } else {
             "Evenodd"
         },
-        if cfg!(all(
-            feature = "explicit-psram-80",
-            not(feature = "explicit-normal-control")
-        )) {
+        if cfg!(feature = "explicit-psram-80") {
             "F80mS80m"
         } else {
             "F80mS40m"
@@ -292,13 +304,10 @@ fn main() -> ! {
             " | BENCH STREAM ALL"
         }
     );
-    #[cfg(all(
-        feature = "explicit-input-controls",
-        not(feature = "explicit-normal-control")
-    ))]
+    #[cfg(feature = "explicit-input-controls")]
     let _ = writeln!(
         serial,
-        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -334,7 +343,9 @@ fn main() -> ! {
                             pattern::draw(&mut fb, false);
                             let all = !matches!(
                                 command,
-                                b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE"
+                                b"BENCH EXPLICIT FRAME"
+                                    | b"BENCH STREAM SINGLE"
+                                    | b"BENCH WORD LUT4 IMAGE"
                             );
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
                             let offset =
@@ -365,7 +376,7 @@ fn main() -> ! {
                                     inkplate5v2::COPY_STORAGE_BYTES,
                                 )
                             };
-                            if all {
+                            if all && !cfg!(feature = "explicit-normal-control") {
                                 let _ = writeln!(
                                     serial,
                                     "Dual-core detached stress: WDT-3.15 mitigation unverified"
@@ -388,6 +399,11 @@ fn main() -> ! {
                                     b"BENCH WORD LUT4" => inkplate5v2::StreamInput::Words(
                                         inkplate5v2::WordKernel::Positioned4,
                                     ),
+                                    b"BENCH WORD LUT4 IMAGE" => {
+                                        inkplate5v2::StreamInput::WordsImage(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
                                     b"BENCH WORD LUT4 PSRAM WINDOW" => {
                                         inkplate5v2::StreamInput::WordsPsramWindow(
                                             inkplate5v2::WordKernel::Positioned4,

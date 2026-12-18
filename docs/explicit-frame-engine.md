@@ -579,9 +579,12 @@ The older 32 Mbit workaround above does not describe the specified
 WROVER-E variants. Do not extrapolate to other modules.
 
 Build `explicit-input-controls` alone for the default and add
-`explicit-psram-80` for the separate detached comparison. Normal takes
-precedence and stays single-core F80mS40m. The bootloader prints its
-own 40 MHz flash setting before the HAL runs. The [pinned HAL clock
+`explicit-psram-80` for the separate detached comparison. Adding
+`explicit-normal-control` keeps APP off and uses Normal; without it the
+shared build uses Evenodd (the Normal control is necessarily
+single-core). `explicit-psram-80` selects F80mS80m for both mappings,
+with Normal otherwise using the HAL default F80mS40m. The bootloader
+prints its own 40 MHz flash setting before the HAL runs. The [pinned HAL clock
 configuration](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/psram/esp32.rs#L957-L999)
 keeps the cache port at 80 MHz but changes the SPI flash port divider,
 dummy cycles and PSRAM drive strength with the speed profile. Compare
@@ -601,7 +604,10 @@ failure. The 40 MHz ELF still has 138,000 bytes of BSS and uses the
 first 10,240 bytes of the existing 20 KiB SRAM window for compact rows.
 
 Run one terminal command per fresh boot after both probe generations
-pass. Normal mode rejects all three commands.
+pass. Normal alone has no input-control commands; when
+`explicit-normal-control` and `explicit-input-controls` are combined,
+these commands run single-core with no worker and dual trials absent.
+`BENCH STREAM ALL` remains refused under Normal.
 
 | Command | Source for timed phase-zero expansion |
 | --- | --- |
@@ -627,7 +633,10 @@ preparation nor reference generation runs concurrently with DMA.
 ## Aligned fused word controls
 
 Use the detached `explicit-input-controls` build and optionally
-`explicit-psram-80`. Normal rejects these dual-capable commands.
+`explicit-psram-80`. With `explicit-normal-control` also enabled these
+commands run single-core, APP off, Normal mapping with the dual cases
+absent; without it they use the Evenodd dual-capable matrix. Normal
+still refuses `BENCH STREAM ALL`.
 Run only one command per boot after Idle and both PSRAM generations.
 Keep `BENCH STREAM ALL` as the unchanged full-chart workload using
 the original byte encoder. The following commands each add one
@@ -702,6 +711,52 @@ PsramCopy and SramWrite controls were unchanged. Keep fused as the
 baseline and LUT4 as the leading measured candidate; longer stress,
 jitter bounds, WDT-3.15 mitigation and any routed or powered
 qualification remain open.
+
+## APP-off Normal LUT4 baseline
+
+Commit `ecc0afc` enables the detached input/word controls under
+`explicit-normal-control` and applies optional `explicit-psram-80` to
+the Normal mapping. The [baseline record](evidence/normal-lut4-baseline/README.md)
+has both ELF hashes, all seven serial logs, the eight-phase CPU table
+and the stream matrix. All commands ran once per fresh boot with 4 MiB
+Normal, both 2,109,440-byte probe generations on `APP=false`, no
+worker, and terminal Faulted.
+
+At 40 MHz full changing PSRAM input, LUT4 needed 2157 µs per 32-row
+refill (single-overlap elapsed 48,806 µs for 640 rows); at 80 MHz it
+needed 1525 µs (36,172 µs). Uniform frames use the prefilled 720-row
+chain (17,345 µs, near the 18–20 ms target) and do not run LUT4; the
+image target is initially near 60–65 ms per frame (~83–90 µs/row,
+about 2,667–2,889 µs per 32 rows). Against that budget the 40 MHz
+full-PSRAM refill is ~76% (about 24% headroom), 80 MHz ~54%, warm
+80 MHz PSRAM window ~34%, and staged/repeated SRAM ~27%. All block
+sizes stay near 76–79% at 40 MHz. The measured finite blocks leave
+DMA idle after 19/19 refills; an explicit image schedule must pace
+rows deterministically rather than relying on those accidental gaps.
+
+Scaling the measured phase-zero 640-row overlap to 720 rows projects
+~54.9 ms/frame at 40 MHz and ~40.7 ms at 80 MHz, inside 60–65 ms with
+only ~5–10 ms whole-frame margin at 40 MHz before setup/settle and
+supervision. The new full 720-row eight-phase run (`BENCH WORD LUT4
+IMAGE`, 45 blocks of 16 changing rows, each phase block independently
+validated) measured 56.156–56.195 ms/phase at 40 MHz and
+41.950–41.958 ms at 80 MHz, with worst 16-row refill 1107–1108 µs
+(69.3 µs/row) and 791–792 µs (49.5 µs/row), respectively. Against a
+60–65 ms image frame that is ~77–83% of the per-block budget at 40 MHz
+and ~55–59% at 80 MHz. Start/wait/handoff maxima were 185/381/115 µs
+at 40 MHz; all 44 refills observed DMA already idle. Elapsed excludes
+frame setup/settle, vertical start and supervision, which remain to
+measure. Eight-phase CPU totals for 5,760 changing rows are LUT4
+381,831/268,072 µs (~47.7/~33.5 ms per 720-row phase) versus fused
+direct 498,282/384,520 µs (40/80). The one-time 32-row PSRAM-to-SRAM
+stage copy costs 1,936 µs (40) and 1,041 µs (80); staging every block
+would consume ~95% of the 40 MHz budget and is unnecessary with direct
+PSRAM encoding. Deterministic explicit timing-word cadence, vertical
+start/frame setup, supervision cost and exact SRAM/stack budget remain
+to be implemented and measured in integration before any powered
+explicit refresh. No routed, powered, scope, analog or optical test
+was performed. Logs: [40 image](evidence/normal-lut4-baseline/bdb7c94-normal40-lut4-image.log),
+[80 image](evidence/normal-lut4-baseline/143f2ae-normal80-lut4-image.log).
 
 ## Encoder close-out controls
 
