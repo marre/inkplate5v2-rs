@@ -198,6 +198,18 @@ pub(crate) enum TransferError {
     #[cfg(feature = "explicit-input-controls")]
     CycleControl(usize),
     #[cfg(feature = "explicit-input-controls")]
+    CycleRefill {
+        frame: usize,
+        block: usize,
+        reason: crate::explicit_frame::cadence::TimingFault,
+        link_us: u64,
+        refill_us: u64,
+        tx_started_us: u32,
+        launched: explicit::CycleStatus,
+        sampled: explicit::CycleStatus,
+        expected_eof: u32,
+    },
+    #[cfg(feature = "explicit-input-controls")]
     CycleTiming {
         frame: usize,
         block: usize,
