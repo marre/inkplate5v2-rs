@@ -87,3 +87,15 @@ mod row_attempt;
 // Fixed complete-frame scanner, shared with host tests.
 #[allow(dead_code)]
 mod frame_scan;
+
+// Experimental pure compiler, intentionally separate from the production path.
+#[cfg(any(test, feature = "explicit-frame-demo"))]
+#[allow(dead_code)]
+mod explicit_frame;
+
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::{ExplicitFrameReport, FrameTrial};
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::ExplicitFrameFailure;

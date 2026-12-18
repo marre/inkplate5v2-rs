@@ -123,3 +123,30 @@ order/dwell without physical evidence.
 Target: uniform frame near 18–20 ms including setup, image initially
 near 60–65 ms if qualified. ~1.6 s request-to-image is an engineering
 goal, not measured; fully-off includes independent shutdown dwell.
+
+## Initial implementation
+
+The opt-in build is detached-only. It requests the faster HAL clock
+at checked initialization but refuses the ordinary refresh, logic and
+bias commands and refuses scan routing. The terminal command builds
+two staged row slots and a 720-entry descriptor allocation in internal
+SRAM using HAL static allocation macros, then executes three finite
+chains (2 asymmetric, 32 uniform, 720 uniform). It rechecks digital
+standby before and after the benchmark, never requests panel logic,
+bias, OE or SPV, and stays Faulted. The two-row/32-row/720-row tests
+here are detached, not pad-count tests. Each chain reports programmed
+bytes and CPU-observed start-to-stop time (excludes row/list building).
+On uncertain completion the singleton storage is never accessed again.
+
+Build after checking the exact source revision and local prerequisites:
+
+    cargo +esp build --release --example demo --features explicit-frame-demo --target xtensa-esp32-none-elf -Zbuild-std=core
+
+After an operator-authorized flash, confirm checked initialization and
+Idle. Send BENCH EXPLICIT FRAME. Record full report, register readbacks,
+ELF SHA-256, toolchain and final Faulted status. Do not send ARM LOGIC
+CHECK in this build; the standard regression uses the ordinary build.
+No device test has been performed by this change. Fused encoder is
+host-tested by independent vectors but not yet performance-measured;
+CI and independent review are pending. Routed/powered integration,
+physical timing and PGOOD response remain intentionally blocked.

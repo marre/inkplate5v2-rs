@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Terminal detached finite-chain experiment. No panel GPIO operations.
+
+use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped};
+use crate::{
+    ExplicitFrameReport, FrameTrial,
+    dma_poll::{PollError, completed, wait, wait_edge},
+    explicit_frame::{Plan, ROW_STREAM_BYTES, STAGED_BYTES, clock_matches, encode_drive},
+    row_attempt::{Failure, TransferState},
+    transport::DetachedScan,
+    waveform::DRIVE_ROW_BYTES,
+};
+use core::sync::atomic::{AtomicBool, Ordering, fence};
+use esp_hal::{
+    delay::Delay,
+    dma::DmaDescriptor,
+    dma_buffers_chunk_size, dma_descriptors_chunk_size,
+    peripherals::I2S1,
+};
+
+const CHAIN_TIMEOUT_US: u64 = 50_000;
+// HAL macro allocations are singleton static internal memory. A terminal
+// attempt never returns a reference, even if stop cannot be established.
+static CLAIMED: AtomicBool = AtomicBool::new(false);
+
+fn configure() -> Result<(), TransferError> {
+    let regs = I2S1::regs();
+    if !clock_matches(regs.clkm_conf().read().bits())
+        || regs.conf().read().tx_start().bit_is_set()
+        || regs.conf().read().rx_start().bit_is_set()
+    {
+        return Err(TransferError::ExplicitProfile);
+    }
+    // Same local 16-bit fields as PR #69's measured detached profile.
+    // SAFETY: the caller owns stopped I2S1 and its DMA/clock guards;
+    // all output routes are disconnected. No shared clock access.
+    unsafe {
+        regs.conf2().write(|w| w.bits(0x20));
+        regs.sample_rate_conf().write(|w| w.bits(0x0041_0041));
+        regs.fifo_conf().write(|w| w.bits(0x0019_3820));
+        regs.conf1().write(|w| w.bits(0x189));
+        regs.conf_chan().write(|w| w.bits(9));
+        regs.timing().write(|w| w.bits(0));
+    }
+    regs.conf().modify(|_, w| {
+        w.rx_mono().set_bit();
+        w.tx_mono().set_bit();
+        w.rx_right_first().set_bit();
+        w.tx_right_first().set_bit()
+    });
+    let conf = regs.conf().read();
+    if !clock_matches(regs.clkm_conf().read().bits())
+        || regs.conf2().read().bits() != 0x20
+        || regs.sample_rate_conf().read().bits() != 0x0041_0041
+        || regs.fifo_conf().read().bits() != 0x0019_3820
+        || regs.conf1().read().bits() != 0x189
+        || regs.conf_chan().read().bits() != 9
+        || regs.timing().read().bits() != 0
+        || !conf.tx_mono().bit_is_set()
+        || !conf.rx_mono().bit_is_set()
+        || !conf.tx_right_first().bit_is_set()
+        || !conf.rx_right_first().bit_is_set()
+        || conf.tx_start().bit_is_set()
+        || conf.rx_start().bit_is_set()
+    {
+        return Err(TransferError::ExplicitProfile);
+    }
+    Ok(())
+}
+
+fn in_dram(address: usize, bytes: usize) -> bool {
+    // HAL's internal-memory allocation establishes the region. Also
+    // verify alignment and the full range encodable by OUT_LINK.ADDR.
+    address & 3 == 0
+        && (0x3ff0_0000..0x4000_0000).contains(&address)
+        && address
+            .checked_add(bytes)
+            .is_some_and(|end| end <= 0x4000_0000)
+}
+
+fn prepare(
+    plan: Plan,
+    rows: &mut [u8],
+    descriptors: &mut [DmaDescriptor],
+) -> Result<usize, TransferError> {
+    if rows.len() != STAGED_BYTES
+        || descriptors.len() < plan.rows()
+        || core::mem::size_of::<DmaDescriptor>() != 12
+    {
+        return Err(TransferError::ExplicitStorage);
+    }
+    let row_base = rows.as_mut_ptr();
+    let base = descriptors.as_mut_ptr();
+    if !in_dram(row_base as usize, rows.len())
+        || !in_dram(base as usize, core::mem::size_of_val(descriptors))
+    {
+        return Err(TransferError::ExplicitStorage);
+    }
+    for (i, desc) in descriptors.iter_mut().take(plan.rows()).enumerate() {
+        let (slot, next) = plan.entry(i).ok_or(TransferError::ExplicitStorage)?;
+        *desc = DmaDescriptor::EMPTY;
+        desc.set_size(ROW_STREAM_BYTES);
+        desc.set_length(ROW_STREAM_BYTES);
+        desc.buffer = row_base.wrapping_add(slot * ROW_STREAM_BYTES);
+        desc.next = next.map_or(core::ptr::null_mut(), |n| base.wrapping_add(n));
+        desc.reset_for_tx(next.is_none());
+    }
+    Ok(base as usize)
+}
+
+impl DetachedScan<'_> {
+    pub(in crate::transport) fn detached_explicit_frames(
+        &mut self,
+    ) -> Result<ExplicitFrameReport, FailedTransfer> {
+        let result = self.explicit_inner();
+        result.map_err(|primary| Failure {
+            primary,
+            stop: self.stop(),
+        })
+    }
+
+    fn explicit_inner(&mut self) -> Result<ExplicitFrameReport, TransferError> {
+        if self.state != TransferState::Ready || self.routed || self.dma_pending {
+            return Err(TransferError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        self.verify_stopped().map_err(TransferError::Stop)?;
+        if CLAIMED.swap(true, Ordering::AcqRel) {
+            return Err(TransferError::ExplicitStorage);
+        }
+        let (_, _, rows, _) = dma_buffers_chunk_size!(0, STAGED_BYTES, ROW_STREAM_BYTES);
+        let (_, descriptors) =
+            dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+        configure()?;
+        let regs = I2S1::regs();
+        let mut report = ExplicitFrameReport {
+            trials: [FrameTrial::default(); 3],
+            clkm_conf: regs.clkm_conf().read().bits(),
+            sample_rate_conf: regs.sample_rate_conf().read().bits(),
+            fifo_conf: regs.fifo_conf().read().bits(),
+        };
+        for (index, plan) in Plan::ALL.into_iter().enumerate() {
+            // Previous transfer has independently drained; on any error
+            // this method exits permanently without touching static storage.
+            self.verify_stopped().map_err(TransferError::Stop)?;
+            reset_stopped();
+            let row_slots = rows.as_chunks_mut::<ROW_STREAM_BYTES>().0;
+            let mut logical = [0xaa; DRIVE_ROW_BYTES];
+            if plan == Plan::Asymmetric {
+                logical.fill(0);
+                logical[16..112].fill(0x55);
+            }
+            encode_drive(&logical, &mut row_slots[0]);
+            logical.fill(0);
+            logical[128..288].fill(0xaa);
+            encode_drive(&logical, &mut row_slots[1]);
+            let descriptor = prepare(plan, rows, descriptors)?;
+            let elapsed_us = self.execute_chain(descriptor)?;
+            report.trials[index] = FrameTrial {
+                rows: plan.rows(),
+                bytes: plan.rows() * ROW_STREAM_BYTES,
+                elapsed_us,
+            };
+        }
+        Ok(report)
+    }
+
+    fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
+        let regs = I2S1::regs();
+        let pending = regs.int_raw().read().bits();
+        // SAFETY: only called after prepare on the HAL singleton internal
+        // memory. All descriptors are aligned, finite, DMA-owned, and
+        // point into immutable staged rows. No auto write-back. No CPU
+        // access to rows/list until fresh total EOF and TX idle plus stop.
+        unsafe {
+            regs.int_clr().write(|w| w.bits(pending));
+            regs.lc_conf().write(|w| w.bits(0x0a00));
+            regs.out_link()
+                .modify(|_, w| w.outlink_addr().bits((descriptor & 0x000f_ffff) as u32));
+        }
+        let raw = regs.int_raw().read();
+        if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
+            return Err(TransferError::StaleDmaStatus(raw.bits()));
+        }
+        let start = now_us();
+        self.dma_pending = true;
+        fence(Ordering::SeqCst);
+        regs.out_link().modify(|_, w| w.outlink_start().set_bit());
+        wait_edge(
+            start,
+            CHAIN_TIMEOUT_US,
+            now_us,
+            || {
+                let raw = regs.int_raw().read();
+                if raw.out_dscr_err().bit_is_set() {
+                    Err(PollError::Descriptor)
+                } else {
+                    Ok(raw.tx_rempty().bit_is_set())
+                }
+            },
+            || {},
+        )
+        .map_err(TransferError::Poll)?;
+        Delay::new().delay_micros(1);
+        regs.conf().modify(|_, w| w.tx_start().set_bit());
+        Delay::new().delay_micros(1);
+        wait_edge(
+            start,
+            CHAIN_TIMEOUT_US,
+            now_us,
+            || {
+                let raw = regs.int_raw().read();
+                completed(
+                    raw.out_total_eof().bit_is_set(),
+                    regs.state().read().tx_idle().bit_is_set(),
+                    raw.out_dscr_err().bit_is_set(),
+                )
+            },
+            || {},
+        )
+        .map_err(TransferError::Poll)?;
+        request_link_stop();
+        regs.conf().modify(|_, w| w.tx_start().clear_bit());
+        wait(CHAIN_TIMEOUT_US, now_us, || {
+            if regs.int_raw().read().out_dscr_err().bit_is_set() {
+                return Err(PollError::Descriptor);
+            }
+            Ok(!regs.conf().read().tx_start().bit_is_set()
+                && regs.state().read().tx_idle().bit_is_set())
+        })
+        .map_err(TransferError::Poll)?;
+        fence(Ordering::SeqCst);
+        self.dma_pending = false;
+        now_us()
+            .checked_sub(start)
+            .ok_or(TransferError::Poll(PollError::ClockRegressed))
+    }
+}

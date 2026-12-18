@@ -375,3 +375,42 @@ pub(crate) mod diagnostic;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub(crate) enum ExplicitError<I, T> {
+    InvalidState,
+    Preflight(Result<bool, I>),
+    Transfer {
+        primary: T,
+        standby_after: Result<bool, I>,
+    },
+    Postflight(Result<bool, I>),
+}
+
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
+    pub(crate) fn detached_explicit_frames(
+        &mut self,
+    ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>> {
+        if self.state != State::Idle {
+            return Err(ExplicitError::InvalidState);
+        }
+        self.state = State::Faulted;
+        let before = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
+        if !matches!(before, Ok(true)) {
+            return Err(ExplicitError::Preflight(before));
+        }
+        let result = self.scan.detached_explicit_frames();
+        let after = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
+        match result {
+            Err(primary) => Err(ExplicitError::Transfer {
+                primary,
+                standby_after: after,
+            }),
+            Ok(report) if matches!(after, Ok(true)) => Ok(report),
+            Ok(_) => Err(ExplicitError::Postflight(after)),
+        }
+    }
+}

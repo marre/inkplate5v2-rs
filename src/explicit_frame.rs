@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Portable timing compiler and finite descriptor plan. No peripheral access.
+
+use crate::{
+    HEIGHT, ROW_BYTES,
+    scanline::{PAD_BYTES, reverse_pixels},
+    waveform::{DRIVE_ROW_BYTES, pair_codes},
+};
+
+const SPH: u16 = 1 << 8;
+const LE: u16 = 1 << 9;
+const CKV: u16 = 1 << 10;
+const CL: u16 = 1 << 11;
+const GUARD_WORDS: usize = 32;
+const ACTIVE_BYTES: usize = DRIVE_ROW_BYTES * 4;
+pub(crate) const ROW_STREAM_BYTES: usize =
+    (DRIVE_ROW_BYTES + PAD_BYTES) * 4 + 3 * GUARD_WORDS * 2;
+pub(crate) const STAGED_BYTES: usize = 2 * ROW_STREAM_BYTES;
+
+pub(crate) const fn clock_matches(value: u32) -> bool {
+    value & 0x002f_ffff == 0x0000_8102
+}
+
+/// Little-endian FIFO pair: hardware emits upper half before lower half.
+/// Both halves carry the same data and control except for CL.
+const fn clock_pair(word: u16) -> [u8; 4] {
+    ((word as u32) << 16 | (word | CL) as u32).to_le_bytes()
+}
+
+/// Initialize constant padding and latch intervals once per destination.
+/// Subsequent encoders need update only the active prefix.
+pub(crate) fn initialize_tail(row: &mut [u8; ROW_STREAM_BYTES]) {
+    let (_, tail) = row.split_at_mut(ACTIVE_BYTES);
+    let (padding, guards) = tail.split_at_mut(PAD_BYTES * 4);
+    for pair in padding.as_chunks_mut::<4>().0 {
+        *pair = clock_pair(CKV | SPH);
+    }
+    for (index, word) in guards.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let le = (GUARD_WORDS..2 * GUARD_WORDS).contains(&index);
+        *word = (SPH | if le { LE } else { 0 }).to_le_bytes();
+    }
+}
+
+pub(crate) fn encode_drive(logical: &[u8; DRIVE_ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
+    initialize_tail(row);
+    for (byte, dest) in logical
+        .iter()
+        .rev()
+        .zip(row[..ACTIVE_BYTES].as_chunks_mut::<4>().0)
+    {
+        *dest = clock_pair(CKV | u16::from(reverse_pixels(*byte)));
+    }
+}
+
+/// Candidate fused encoder. The two tables already position reversed
+/// two-pixel codes; no intermediate drive row or PSRAM phase is required.
+/// The caller initializes the constant tail before the first active fill.
+pub(crate) struct FusedPhase {
+    low: [u8; 256],
+    high: [u8; 256],
+}
+
+impl FusedPhase {
+    pub(crate) fn new(phase: usize) -> Option<Self> {
+        let low = pair_codes(phase)?.map(|pair| ((pair & 3) << 2) | (pair >> 2));
+        Some(Self {
+            high: low.map(|pair| pair << 4),
+            low,
+        })
+    }
+
+    pub(crate) fn fill_active(&self, source: &[u8; ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
+        for (pair, dest) in source
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .rev()
+            .zip(row[..ACTIVE_BYTES].as_chunks_mut::<4>().0)
+        {
+            let code = self.low[usize::from(pair[0])] | self.high[usize::from(pair[1])];
+            *dest = clock_pair(CKV | u16::from(code));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Plan {
+    Asymmetric,
+    Uniform32,
+    Uniform720,
+}
+
+impl Plan {
+    pub(crate) const ALL: [Self; 3] = [Self::Asymmetric, Self::Uniform32, Self::Uniform720];
+
+    pub(crate) const fn rows(self) -> usize {
+        match self {
+            Self::Asymmetric => 2,
+            Self::Uniform32 => 32,
+            Self::Uniform720 => HEIGHT,
+        }
+    }
+
+    /// The asymmetric chain uses two distinct staged rows; all uniform
+    /// descriptors point to slot zero. Last descriptor has no successor.
+    pub(crate) fn entry(self, index: usize) -> Option<(usize, Option<usize>)> {
+        if index >= self.rows() {
+            return None;
+        }
+        let slot = if self == Self::Asymmetric { index } else { 0 };
+        let next = (index + 1 < self.rows()).then_some(index + 1);
+        Some((slot, next))
+    }
+}
+
+/// CPU-observed elapsed time; bytes are the programmed list length,
+/// not a physical output measurement.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameTrial {
+    pub rows: usize,
+    pub bytes: usize,
+    pub elapsed_us: u64,
+}
+
+#[derive(Debug)]
+pub struct ExplicitFrameReport {
+    pub trials: [FrameTrial; 3],
+    pub clkm_conf: u32,
+    pub sample_rate_conf: u32,
+    pub fifo_conf: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        scanline::pack_gray_row,
+        waveform::{GrayPhase, PHASES},
+    };
+
+    #[test]
+    fn exact_clock_and_plan() {
+        assert!(clock_matches(0x0010_8102));
+        assert!(!clock_matches(0x0010_4005));
+        assert_eq!(ROW_STREAM_BYTES, 1536);
+        for plan in Plan::ALL {
+            for i in 0..plan.rows() {
+                let (slot, next) = plan.entry(i).unwrap();
+                assert_eq!(slot, if plan == Plan::Asymmetric { i } else { 0 });
+                assert_eq!(
+                    next,
+                    if i + 1 == plan.rows() { None } else { Some(i + 1) }
+                );
+            }
+            assert_eq!(plan.entry(plan.rows()), None);
+            assert_eq!(plan.entry(usize::MAX), None);
+        }
+    }
+
+    #[test]
+    fn every_phase_and_quad_matches_existing_packer() {
+        let mut source = [0; ROW_BYTES];
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut old = [0; crate::scanline::DMA_ROW_BYTES];
+        let mut fused = [0xff; ROW_STREAM_BYTES];
+        let mut scalar = [0; ROW_STREAM_BYTES];
+        for phase in 0..PHASES {
+            let encoder = FusedPhase::new(phase).unwrap();
+            let reference = GrayPhase::new(phase).unwrap();
+            initialize_tail(&mut fused);
+            for start in (0..65536_usize).step_by(DRIVE_ROW_BYTES) {
+                for (i, pair) in source.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    pair.copy_from_slice(&((start + i) as u16).to_be_bytes());
+                }
+                reference.encode(&source, &mut logical);
+                pack_gray_row(&logical, &mut old);
+                encode_drive(&logical, &mut scalar);
+                encoder.fill_active(&source, &mut fused);
+                assert_eq!(fused, scalar);
+                for (i, pair) in fused[..ACTIVE_BYTES].as_chunks::<4>().0.iter().enumerate() {
+                    assert_eq!(pair[0], old[i ^ 2]);
+                    assert_eq!(pair[2], old[i ^ 2]);
+                }
+            }
+        }
+        assert!(FusedPhase::new(PHASES).is_none());
+    }
+
+    #[test]
+    fn adjacent_asymmetric_rows_have_exact_edges_and_data() {
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut row = [0; ROW_STREAM_BYTES];
+        let mut old = [0; crate::scanline::DMA_ROW_BYTES];
+        let mut previous = 0x0100;
+        for offset in [13_u8, 193] {
+            for (i, byte) in logical.iter_mut().enumerate() {
+                *byte = (i as u8).wrapping_mul(71).wrapping_add(offset);
+            }
+            encode_drive(&logical, &mut row);
+            pack_gray_row(&logical, &mut old);
+            let mut clocks = 0;
+            let mut active = 0;
+            let mut latch = 0;
+            let mut gate = 0;
+            let mut guard_words = 0;
+            for word in row.as_chunks::<4>().0.iter().flat_map(|pair| {
+                [
+                    u16::from_le_bytes([pair[2], pair[3]]),
+                    u16::from_le_bytes([pair[0], pair[1]]),
+                ]
+            }) {
+                assert_eq!(word & 0xf000, 0);
+                if word & 0x0800 != 0 && previous & 0x0800 == 0 {
+                    assert_eq!(word & 0x0600, 0x0400);
+                    assert_eq!(word & !0x0800, previous);
+                    assert_eq!(word as u8, old[clocks ^ 2]);
+                    clocks += 1;
+                    if word & 0x0100 == 0 {
+                        active += 1;
+                    }
+                }
+                if word & 0x0200 != 0 && previous & 0x0200 == 0 {
+                    latch += 1;
+                }
+                if word & 0x0400 != 0 && previous & 0x0400 == 0 {
+                    gate += 1;
+                }
+                if word & 0x0400 == 0 {
+                    assert_eq!(word & !0x0200, 0x0100);
+                    assert_eq!(word & 0x0200 != 0, (32..64).contains(&guard_words));
+                    guard_words += 1;
+                }
+                previous = word;
+            }
+            assert_eq!(
+                (clocks, active, latch, gate, guard_words),
+                (336, 320, 1, 1, 96)
+            );
+            assert_eq!(previous, 0x0100);
+        }
+    }
+}

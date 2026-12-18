@@ -39,6 +39,23 @@ impl DetachedScan<'_> {
         self.state = TransferState::Faulted;
         let regs = I2S1::regs();
         let clock = regs.clkm_conf().read().bits();
+        #[cfg(feature = "explicit-frame-demo")]
+        {
+            if !crate::explicit_frame::clock_matches(clock) {
+                return Err(ConfigError::UnexpectedClock(clock));
+            }
+            if regs.conf().read().tx_start().bit_is_set()
+                || regs.conf().read().rx_start().bit_is_set()
+            {
+                return Err(ConfigError::Busy);
+            }
+        }
+        // In the detached experiment the 16-bit local profile is applied
+        // only after the terminal benchmark has rechecked standby.
+        if cfg!(feature = "explicit-frame-demo") {
+            self.state = TransferState::Ready;
+            return Ok(());
+        }
         if !clock_matches(clock) {
             return Err(ConfigError::UnexpectedClock(clock));
         }
@@ -98,6 +115,10 @@ pub(crate) enum TransferError {
     BurstConfiguration,
     DescriptorAddress,
     StaleDmaStatus(u32),
+    #[cfg(feature = "explicit-frame-demo")]
+    ExplicitProfile,
+    #[cfg(feature = "explicit-frame-demo")]
+    ExplicitStorage,
     Poll(PollError),
     Stop(StopFailure),
 }
@@ -457,3 +478,6 @@ impl RowIo for DetachedScan<'_> {
         }
     }
 }
+
+#[cfg(feature = "explicit-frame-demo")]
+mod explicit;

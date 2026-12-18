@@ -136,6 +136,11 @@ fn main() -> ! {
         serial,
         "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
     );
+    #[cfg(feature = "explicit-frame-demo")]
+    let _ = writeln!(
+        serial,
+        "DETACHED EXPERIMENT: BENCH EXPLICIT FRAME only; panel commands refused"
+    );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -160,6 +165,21 @@ fn main() -> ! {
                     let _ = writeln!(serial, "Invalid command");
                 } else if len != 0 {
                     match &line[..len] {
+                        #[cfg(feature = "explicit-frame-demo")]
+                        b"BENCH EXPLICIT FRAME" if board.state() == BoardState::Idle => {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            let result = board.display().detached_explicit_frames();
+                            let _ = writeln!(
+                                serial,
+                                "Explicit frame: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
                         b"STATUS" => {
                             let _ = writeln!(serial, "State: {:?}", board.state());
                         }

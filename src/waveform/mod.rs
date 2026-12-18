@@ -24,7 +24,7 @@ pub(crate) fn pixel_code(phase: usize, shade: usize) -> u8 {
     GRAYSCALE_WAVEFORM[phase][shade / 2]
 }
 
-fn pair_codes(phase: usize) -> Option<[u8; 256]> {
+pub(crate) fn pair_codes(phase: usize) -> Option<[u8; 256]> {
     let codes = GRAYSCALE_WAVEFORM.get(phase)?;
     Some(core::array::from_fn(|byte| {
         let left = codes[byte >> 5];

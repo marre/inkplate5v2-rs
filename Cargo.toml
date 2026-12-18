@@ -18,6 +18,7 @@ embedded-graphics-core = { version = "0.4.1", default-features = false }
 [features]
 default = []
 encoded-demo = ["demo"]
+explicit-frame-demo = ["demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
 lean-transport = ["iram-transport"]

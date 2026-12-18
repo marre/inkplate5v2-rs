@@ -118,7 +118,11 @@ impl<'d> PendingScan<'d> {
         let parallel = I2sParallel::new(
             self.i2s,
             self.dma_channel,
-            Rate::from_mhz(16),
+            Rate::from_mhz(if cfg!(feature = "explicit-frame-demo") {
+                32
+            } else {
+                16
+            }),
             TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
             NoPin,
         );
@@ -266,3 +270,14 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
 
 #[cfg(feature = "demo")]
 pub(crate) mod probe;
+
+#[cfg(feature = "explicit-frame-demo")]
+impl ScanSlot<'_> {
+    pub(crate) fn detached_explicit_frames(
+        &mut self,
+    ) -> Result<crate::ExplicitFrameReport, ScanError> {
+        self.active()?
+            .detached_explicit_frames()
+            .map_err(ScanError::Transfer)
+    }
+}
