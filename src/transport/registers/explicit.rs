@@ -534,6 +534,15 @@ impl DetachedScan<'_> {
         descriptor: usize,
         check: impl FnOnce(u64) -> Result<(), TransferError>,
     ) -> Result<ChainStart, TransferError> {
+        self.start_checked_with(descriptor, || Ok(now_us()), check)
+    }
+
+    fn start_checked_with(
+        &mut self,
+        descriptor: usize,
+        before_start: impl FnOnce() -> Result<u64, TransferError>,
+        check: impl FnOnce(u64) -> Result<(), TransferError>,
+    ) -> Result<ChainStart, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: only called after prepare on the HAL singleton internal
@@ -550,7 +559,7 @@ impl DetachedScan<'_> {
         if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
             return Err(TransferError::StaleDmaStatus(raw.bits()));
         }
-        let start = now_us();
+        let start = before_start()?;
         // Catch a late handoff during register setup before granting DMA
         // access. An interrupt after this sample can still delay TX.
         check(start)?;

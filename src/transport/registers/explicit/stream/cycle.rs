@@ -154,32 +154,42 @@ impl DetachedScan<'_> {
                 // Schedule link submissions from the first block, never from
                 // the previous completion. No catch-up after a missed slot.
                 let target = block as u64 * SLOT_US;
-                if let Some(first) = origin {
-                    let ready = elapsed(first)?;
-                    if ready > target {
-                        return Err(fault(TimingFault::Handoff, ready - target));
-                    }
-                    // Short finite spin, even if the clock freezes.
-                    for _ in 0..100_000 {
-                        if elapsed(first)? >= target {
-                            break;
+                let launch = self.start_checked_with(
+                    descriptor,
+                    || {
+                        let Some(first) = origin else {
+                            return Ok(now_us());
+                        };
+                        let ready = elapsed(first)?;
+                        if ready > target {
+                            return Err(fault(TimingFault::Handoff, ready - target));
                         }
-                        core::hint::spin_loop();
-                    }
-                    let actual = elapsed(first)?;
-                    if actual < target || actual > target + 10 {
-                        return Err(fault(TimingFault::Handoff, actual));
-                    }
-                }
-                let launch = self.start_checked(descriptor, |start| {
-                    if let (Some(first), Some(stop)) = (origin, last_stop) {
-                        let (late, gap) = launch_offsets(first, stop, target, start)
-                            .map_err(|why| fault(why, start.saturating_sub(first)))?;
-                        report.max_late_us = report.max_late_us.max(late);
-                        report.max_handoff_us = report.max_handoff_us.max(gap);
-                    }
-                    Ok(())
-                })?;
+                        // Short finite spin, even if the clock freezes.
+                        for _ in 0..100_000 {
+                            let now = now_us();
+                            let since =
+                                now.checked_sub(first).ok_or(fault(TimingFault::Clock, 0))?;
+                            if since >= target {
+                                if since > target + 10 {
+                                    return Err(fault(TimingFault::Handoff, since));
+                                }
+                                return Ok(now);
+                            }
+                            core::hint::spin_loop();
+                        }
+                        let actual = elapsed(first)?;
+                        Err(fault(TimingFault::Handoff, actual))
+                    },
+                    |start| {
+                        if let (Some(first), Some(stop)) = (origin, last_stop) {
+                            let (late, gap) = launch_offsets(first, stop, target, start)
+                                .map_err(|why| fault(why, start.saturating_sub(first)))?;
+                            report.max_late_us = report.max_late_us.max(late);
+                            report.max_handoff_us = report.max_handoff_us.max(gap);
+                        }
+                        Ok(())
+                    },
+                )?;
                 let start = launch.start;
                 origin.get_or_insert(start);
                 if observe_launch(prefill, index, block, blocks) {
