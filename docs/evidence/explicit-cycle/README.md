@@ -209,3 +209,48 @@ build identity. Do not retry or apply power. If the same idle failure
 occurs, overlapping PSRAM work is not necessary to reproduce it. If it
 passes, investigate concurrent traffic and sampling sensitivity without
 changing the success predicate.
+
+## Prefilled first-block control, failed
+
+2026-12-18 20:54 UTC. After the preceding failure the operator confirmed
+all supplies disconnected and USB reconnected for one detached control.
+Same Inkplate 5 Gen 2 setup and toolchains as above. Source
+`9005fadcc426ec20f0ae7a676c74af0309bc7b9b`, archived lockfile, release
+command above with --locked, 40 MHz ELF SHA-256
+`6d096a5c4bf16cb7b311e58550195354e3dd7dfb003e2a0027eb18a2bc4416be`.
+[Serial record](9005fad-normal40.log) normalized as above.
+
+```sh
+espflash flash --port /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 --baud 115200 --monitor --log-format serial target/xtensa-esp32-none-elf/release/examples/demo
+```
+
+Initialization and both APP-off Normal PSRAM probes passed. One
+DETACHED PREFILL reached frame 48 block 0 after the 48 uniform cleaning
+chains. TX start was observed 15 µs from link start. No refill ran.
+UnexpectedEnd at 59 µs from link start, about 44 µs after the TX stamp.
+This timestamps detection, not a physical edge or the first idle instant.
+
+| Observation | At launch | At rejection before stop |
+| --- | --- | --- |
+| INT_RAW | 0x2a | 0x82a |
+| TX_IDLE | 0 | 1 |
+| CONF | 0xc310 | 0xc310 |
+| Current descriptor | 0x3ffb8a00 (2) | 0x3ffb8a0c (3) |
+| EOF address | 0x3ffbab9c (719) | 0x3ffbab9c (719) |
+
+ELF descriptor base 0x3ffb89e8, stride 12. Expected EOF address
+0x3ffb8c1c (47). OUT_DONE was set, total EOF and descriptor error
+were clear. TX_START stayed set. Descriptor fetch can lead output.
+The stale EOF address still matched the last cleaning descriptor.
+No evidence of completion or exact FIFO position. Both stops returned
+DmaUnconfirmed with storage retained. Standby postflight and suppression
+passed. Discharge returned UntrustedControl. Left Faulted. No second
+command, pad routing, bias or OE. Isolate all supplies before another
+attempt.
+
+Concurrent encoding is unnecessary to reproduce the symptom. These
+samples do not distinguish a transient idle from a persistent stall.
+The preceding uniform chains only checked final completion. They did
+not sample for early idle under this same guard. Test that assumption
+before blaming shared filler or changing clock rate, encoding or FIFO
+settings. The prefill check must continue rejecting early idle.
