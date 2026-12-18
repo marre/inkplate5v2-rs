@@ -112,6 +112,7 @@ pub(crate) const UNIFORM_US: u64 = 17280;
 
 #[derive(Debug, Default)]
 pub struct CycleReport {
+    pub prefill_complete_us: Option<u64>,
     pub frames: usize,
     pub blocks: usize,
     pub max_refill_us: u64,
@@ -149,6 +150,26 @@ pub(crate) fn launch_offsets(
         return Err(TimingFault::Handoff);
     }
     Ok((late, gap))
+}
+
+/// Diagnostic only. Sample through the later of the two failed checks.
+/// Never wait indefinitely for clock progress or accept an early end.
+pub(crate) fn observe_prefill<E>(
+    mut sample: impl FnMut() -> Result<u64, E>,
+    clock_error: E,
+) -> Result<(), E> {
+    let mut previous = 0;
+    for _ in 0..100_000 {
+        let now = sample()?;
+        if now < previous {
+            return Err(clock_error);
+        }
+        if now >= 1826 {
+            return Ok(());
+        }
+        previous = now;
+    }
+    Err(clock_error)
 }
 
 /// Conservative producer budget starts at link start, before TX starts.
@@ -206,6 +227,25 @@ mod tests {
             }
         }
         assert_eq!(launch_offsets(u64::MAX, 0, 2120, 1), Err(Clock));
+    }
+
+    #[test]
+    fn prefill_stops_at_first_fault_and_rejects_bad_clocks() {
+        let mut samples = [Ok(10), Ok(1796), Err(UnexpectedEnd), Ok(1826)].into_iter();
+        assert_eq!(
+            observe_prefill(|| samples.next().unwrap(), Clock),
+            Err(UnexpectedEnd)
+        );
+        assert_eq!(samples.next(), Some(Ok(1826)));
+        assert_eq!(observe_prefill(|| Ok(5), Clock), Err(Clock));
+        let mut times = [1796, 1795].into_iter();
+        assert_eq!(
+            observe_prefill(|| Ok(times.next().unwrap()), Clock),
+            Err(Clock)
+        );
+        let mut times = [1796, 1825, 1826].into_iter();
+        assert_eq!(observe_prefill(|| Ok(times.next().unwrap()), Clock), Ok(()));
+        assert_eq!(times.next(), None);
     }
 
     #[test]

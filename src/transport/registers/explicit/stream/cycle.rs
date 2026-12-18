@@ -59,6 +59,7 @@ impl DetachedScan<'_> {
         arena: Half,
         descriptors: &mut [DmaDescriptor],
         mut boundary: impl FnMut() -> bool,
+        prefill: bool,
     ) -> Result<CycleReport, TransferError> {
         let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS).ok_or(Storage)?;
         let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
@@ -189,23 +190,16 @@ impl DetachedScan<'_> {
                         regs.int_raw().read().bits(),
                         regs.state().read().bits(),
                     );
-                    let begin = now_us();
-                    fill(
-                        inactive,
-                        &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
-                        phase,
-                        tables,
-                    )?;
-                    let refill_us = elapsed(begin)?;
-                    report.max_refill_us = report.max_refill_us.max(refill_us);
-                    let raw = regs.int_raw().read();
-                    if raw.out_dscr_err().bit_is_set() {
-                        return Err(TransferError::Poll(crate::dma_poll::PollError::Descriptor));
-                    }
-                    let state = regs.state().read();
-                    let used = elapsed(start)?;
-                    report.min_margin_us = report.min_margin_us.min(
-                        margin(
+                    let sample = |refill_us| {
+                        let raw = regs.int_raw().read();
+                        if raw.out_dscr_err().bit_is_set() {
+                            return Err(TransferError::Poll(
+                                crate::dma_poll::PollError::Descriptor,
+                            ));
+                        }
+                        let state = regs.state().read();
+                        let used = elapsed(start)?;
+                        let remaining = margin(
                             used,
                             raw.out_total_eof().bit_is_set(),
                             state.tx_idle().bit_is_set(),
@@ -220,8 +214,27 @@ impl DetachedScan<'_> {
                             launched,
                             sampled: CycleStatus::capture(raw.bits(), state.bits()),
                             expected_eof: expected,
-                        })?,
-                    );
+                        })?;
+                        Ok((used, remaining))
+                    };
+                    if prefill {
+                        observe_prefill(
+                            || sample(0).map(|(used, _)| used),
+                            fault(TimingFault::Clock, 0),
+                        )?;
+                    } else {
+                        let begin = now_us();
+                        fill(
+                            inactive,
+                            &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
+                            phase,
+                            tables,
+                        )?;
+                        let refill_us = elapsed(begin)?;
+                        report.max_refill_us = report.max_refill_us.max(refill_us);
+                        let (_, remaining) = sample(refill_us)?;
+                        report.min_margin_us = report.min_margin_us.min(remaining);
+                    }
                 }
                 let (complete, _) = self.finish_chain_observed(start, |_| {})?;
                 last_stop = Some(now_us());
@@ -231,6 +244,22 @@ impl DetachedScan<'_> {
                 }
                 completion(complete, image).map_err(|why| fault(why, complete))?;
                 report.blocks += 1;
+                if prefill && image {
+                    // Terminal control only. Never submit the unfilled slot
+                    // or count this one block as a completed image frame.
+                    guards(timing::FRAME_SETTLE);
+                    if !boundary() {
+                        return Err(TransferError::CycleControl(index));
+                    }
+                    report.elapsed_us = elapsed(session)?;
+                    if report.elapsed_us >= 15_000_000 {
+                        return Err(fault(TimingFault::Session, report.elapsed_us));
+                    }
+                    report.prefill_complete_us = Some(complete);
+                    report.min_margin_us = 0;
+                    report.image_range_us = [0, 0];
+                    return Ok(report);
+                }
             }
             guards(timing::FRAME_SETTLE);
             let duration = elapsed(frame_start)?;

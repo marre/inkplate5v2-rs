@@ -54,6 +54,7 @@ pub enum StreamInput {
     WordsImage(WordKernel),
     WordsImagePaced(WordKernel),
     DetachedCycle,
+    DetachedPrefill,
     WordsPsramWindow(WordKernel),
     WordsSramWindow(WordKernel),
     WordsSramRepeated(WordKernel),
@@ -68,7 +69,10 @@ impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
             Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
-            Self::WordsImage(_) | Self::WordsImagePaced(_) | Self::DetachedCycle => 0..HEIGHT,
+            Self::WordsImage(_)
+            | Self::WordsImagePaced(_)
+            | Self::DetachedCycle
+            | Self::DetachedPrefill => 0..HEIGHT,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow

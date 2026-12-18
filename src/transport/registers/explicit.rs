@@ -377,9 +377,9 @@ impl DetachedScan<'_> {
         let _ = boundary;
         let (arena, descriptors) = claim_storage();
         #[cfg(feature = "explicit-input-controls")]
-        if stream
-            .as_ref()
-            .is_some_and(|s| s.input == crate::StreamInput::DetachedCycle)
+        if let Some(
+            mode @ (crate::StreamInput::DetachedCycle | crate::StreamInput::DetachedPrefill),
+        ) = stream.as_ref().map(|s| s.input)
         {
             if !cfg!(feature = "explicit-normal-control") {
                 return Err(TransferError::InvalidState);
@@ -397,7 +397,13 @@ impl DetachedScan<'_> {
                 fifo_conf: regs.fifo_conf().read().bits(),
                 image_stream: None,
                 stream: None,
-                cycle: Some(self.detached_cycle(frame, arena, descriptors, boundary)?),
+                cycle: Some(self.detached_cycle(
+                    frame,
+                    arena,
+                    descriptors,
+                    boundary,
+                    mode == crate::StreamInput::DetachedPrefill,
+                )?),
             });
         }
         let rows = &mut arena[..STAGED_BYTES];

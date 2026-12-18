@@ -187,3 +187,25 @@ whether idle also occurs with identical descriptor traffic and the
 producer inactive. Observe current descriptor and status through a
 detached prefilled block. Require separate authorization and stop at
 the first unexpected state.
+
+## Detached first-block control protocol
+
+This control is a separate stage after supply isolation, explicit operator
+authorization, local build review and the same fresh boot checks. Use only
+`DETACHED PREFILL` once. Never send an ARM command. Expect the same 48
+cleaning frames and the same 48 descriptors for the first 24 image rows
+as DETACHED CYCLE. Omit only the overlapping next-slot producer and
+replace it with bounded status sampling through at least 1826 µs from
+link start. Polling alters bus traffic and observation frequency, so a
+difference is evidence for further investigation, not proof of causality.
+Keep all early-idle, EOF, deadline, descriptor, stop and standby checks.
+
+An accepted control must report Ok, frames=48, blocks=49,
+prefill_complete_us=Some(1910..=2161), no refills, Faulted lockout.
+The zero image range and margin denote no complete image and no producer
+measurement. Never interpret this result as a completed refresh. A fault
+terminates the attempt immediately. Save the complete transcript and
+build identity. Do not retry or apply power. If the same idle failure
+occurs, overlapping PSRAM work is not necessary to reproduce it. If it
+passes, investigate concurrent traffic and sampling sensitivity without
+changing the success predicate.

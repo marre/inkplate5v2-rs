@@ -58,7 +58,7 @@ fn detached_command(command: &[u8]) -> bool {
         b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" => true,
         b"BENCH STREAM ALL" => !cfg!(feature = "explicit-normal-control"),
         #[cfg(feature = "explicit-input-controls")]
-        b"DETACHED CYCLE" => cfg!(feature = "explicit-normal-control"),
+        b"DETACHED CYCLE" | b"DETACHED PREFILL" => cfg!(feature = "explicit-normal-control"),
         #[cfg(feature = "explicit-input-controls")]
         b"BENCH PSRAM WINDOW"
         | b"BENCH SRAM WINDOW"
@@ -312,6 +312,14 @@ fn main() -> ! {
         serial,
         "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE | BENCH WORD LUT4 IMAGE PACED\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
     );
+    #[cfg(all(
+        feature = "explicit-input-controls",
+        feature = "explicit-normal-control"
+    ))]
+    let _ = writeln!(
+        serial,
+        "Detached qualification: DETACHED CYCLE | DETACHED PREFILL"
+    );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -350,6 +358,7 @@ fn main() -> ! {
                                     | b"BENCH STREAM SINGLE"
                                     | b"BENCH WORD LUT4 IMAGE"
                                     | b"DETACHED CYCLE"
+                                    | b"DETACHED PREFILL"
                                     | b"BENCH WORD LUT4 IMAGE PACED"
                             );
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
@@ -393,6 +402,9 @@ fn main() -> ! {
                                 #[cfg(feature = "explicit-input-controls")]
                                 input: match command {
                                     b"DETACHED CYCLE" => inkplate5v2::StreamInput::DetachedCycle,
+                                    b"DETACHED PREFILL" => {
+                                        inkplate5v2::StreamInput::DetachedPrefill
+                                    }
                                     b"BENCH WORD DIRECT" => inkplate5v2::StreamInput::Words(
                                         inkplate5v2::WordKernel::Direct,
                                     ),
