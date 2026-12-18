@@ -7,8 +7,8 @@ use crate::{
     ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
     explicit_frame::{
-        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, clock_matches, encode_drive,
-        initialize_tail,
+        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, clock_matches,
+        encode_drive, initialize_tail,
     },
     row_attempt::{Failure, TransferState},
     transport::{DetachedScan, StreamRequest},

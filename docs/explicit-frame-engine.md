@@ -219,6 +219,17 @@ EOF+idle+stop. On uncertain completion or worker timeout all singleton
 storage is permanently abandoned, board remains Faulted, original
 containment path runs. No worker job holds borrowed application data.
 
+All cases in this build explicitly select the HAL's Evenodd shared
+PSRAM cache mapping. The pinned revision's default Normal mapping
+has private caches and must not be used for cross-core PSRAM sharing.
+The newer HAL documentation makes this distinction explicit:
+https://docs.espressif.com/projects/rust/esp-hal/main/esp32/esp_hal/psram/enum.PsramVaddrMode.html .
+Normal-mode results from earlier builds are not a controlled direct
+comparison to this new matrix. PSRAM speed stays at the pinned
+default 40 MHz. Record the cache mode with the results. The new
+observed DMA duration fields include concurrent refill and are an
+upper bound on completion latency if EOF occurred before observation.
+
 The pinned HAL supports CpuControl but lacks an independently verified
 WDT-3.15 workaround. Espressif documents v3.0/v3.1 live lock when
 three external-memory cache accesses collide. See

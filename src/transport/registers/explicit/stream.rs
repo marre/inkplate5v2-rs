@@ -128,7 +128,10 @@ fn worker() {
 
 #[inline(always)]
 fn encode_half(phase: &FusedPhase, input: &[[u8; ROW_BYTES]], output: &mut [u8]) {
-    for (row, dest) in input.iter().zip(output.as_chunks_mut::<ROW_STREAM_BYTES>().0) {
+    for (row, dest) in input
+        .iter()
+        .zip(output.as_chunks_mut::<ROW_STREAM_BYTES>().0)
+    {
         phase.fill_active(black_box(row), dest);
         black_box(&*dest);
     }
@@ -211,10 +214,7 @@ impl Slot {
 
     fn verify(&self, expanded: &[u8], kind: StreamKind) -> Result<(), TransferError> {
         let bytes = expanded.len() / 2;
-        let right = self
-            .right
-            .as_deref()
-            .ok_or(TransferError::ExplicitWorker)?;
+        let right = self.right.as_deref().ok_or(TransferError::ExplicitWorker)?;
         let valid = if kind == StreamKind::SramWrite {
             self.left[..bytes].iter().all(|&b| b == 0x55)
                 && right[..bytes].iter().all(|&b| b == 0xaa)
@@ -360,8 +360,13 @@ impl DetachedScan<'_> {
             let result = (|| {
                 for kind in StreamKind::ALL.into_iter().filter(|kind| kind.dual()) {
                     for rows in STREAM_SIZES {
-                        report.trials[index] =
-                            Some(self.stream_trial(kind, rows, &inputs, &mut slots, descriptors)?);
+                        report.trials[index] = Some(self.stream_trial(
+                            kind,
+                            rows,
+                            &inputs,
+                            &mut slots,
+                            descriptors,
+                        )?);
                         index += 1;
                     }
                 }
@@ -434,8 +439,7 @@ impl DetachedScan<'_> {
             if kind != StreamKind::Prefilled && index + 1 < blocks {
                 // Only the inactive slot is mutated, with a unique
                 // reference transferred to the worker in dual modes.
-                let (refill, wait) =
-                    inputs.fill(&mut slots[1 - slot], index + 1, rows, kind)?;
+                let (refill, wait) = inputs.fill(&mut slots[1 - slot], index + 1, rows, kind)?;
                 report.refill_count += 1;
                 report.refill_us += refill;
                 report.max_refill_us = report.max_refill_us.max(refill);
@@ -452,7 +456,9 @@ impl DetachedScan<'_> {
             }
             if let Some(dma_start) = dma_start {
                 let start = now_us();
-                self.finish_chain(dma_start)?;
+                let observed = self.finish_chain(dma_start)?;
+                report.dma_observed_us += observed;
+                report.max_dma_observed_us = report.max_dma_observed_us.max(observed);
                 let wait = elapsed(start)?;
                 report.wait_us += wait;
                 report.max_wait_us = report.max_wait_us.max(wait);

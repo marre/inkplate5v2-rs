@@ -100,9 +100,23 @@ fn main() -> ! {
     );
     #[cfg(feature = "encoded-demo")]
     let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
+    #[cfg(not(feature = "explicit-frame-demo"))]
     let psram = Psram::new(p.PSRAM, Default::default());
+    // The pinned HAL defaults to private, noncoherent PSRAM caches.
+    // Use a shared mapping for the complete benchmark matrix, even
+    // single-core cases, so the comparisons have the same cache mode.
+    #[cfg(feature = "explicit-frame-demo")]
+    let psram = Psram::new(
+        p.PSRAM,
+        esp_hal::psram::PsramConfig {
+            psram_vaddr_mode: esp_hal::psram::PsramVaddrMode::Evenodd,
+            ..Default::default()
+        },
+    );
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
+    #[cfg(feature = "explicit-frame-demo")]
+    let _ = writeln!(serial, "PSRAM shared cache mode: Evenodd; 40 MHz default");
     if ptr.is_null() || capacity < required_psram() {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
@@ -176,9 +190,8 @@ fn main() -> ! {
                             pattern::draw(&mut fb, false);
                             let all = &line[..len] == b"BENCH STREAM ALL";
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
-                            let offset = required_psram()
-                                - FRAME_BYTES
-                                - inkplate5v2::COPY_STORAGE_BYTES;
+                            let offset =
+                                required_psram() - FRAME_BYTES - inkplate5v2::COPY_STORAGE_BYTES;
                             // SAFETY: verified capacity, disjoint from fb and encoded storage.
                             // This terminal command may run only once per boot. Freeze the
                             // copied image for the rest of the boot; APP never borrows fb.

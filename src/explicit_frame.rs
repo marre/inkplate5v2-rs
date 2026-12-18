@@ -68,6 +68,9 @@ pub struct StreamTrial {
     pub core_wait_us: u64,
     pub max_core_wait_us: u64,
     pub dma_blocks: usize,
+    /// OUT_LINK_START to observed verified stop, including concurrent refill.
+    pub dma_observed_us: u64,
+    pub max_dma_observed_us: u64,
     pub start_us: u64,
     pub max_start_us: u64,
     pub wait_us: u64,
@@ -91,6 +94,8 @@ impl StreamTrial {
             core_wait_us: 0,
             max_core_wait_us: 0,
             dma_blocks: 0,
+            dma_observed_us: 0,
+            max_dma_observed_us: 0,
             start_us: 0,
             max_start_us: 0,
             wait_us: 0,
@@ -108,7 +113,6 @@ pub struct StreamReport {
     pub dual_requested: bool,
     pub trials: [Option<StreamTrial>; 21],
 }
-
 
 pub(crate) const fn clock_matches(value: u32) -> bool {
     value & 0x002f_ffff == 0x0000_8102
