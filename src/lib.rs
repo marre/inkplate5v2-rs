@@ -87,3 +87,25 @@ mod row_attempt;
 // Fixed complete-frame scanner, shared with host tests.
 #[allow(dead_code)]
 mod frame_scan;
+
+// Experimental pure compiler, intentionally separate from the production path.
+#[cfg(any(test, feature = "explicit-frame-demo"))]
+#[allow(dead_code)]
+mod explicit_frame;
+
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::ExplicitFrameFailure;
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::{
+    COPY_STORAGE_BYTES, EncoderTrial, ExplicitFrameReport, FrameTrial, StreamKind, StreamReport,
+    StreamTrial,
+};
+#[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use transport::StreamRequest;
+
+#[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::{COMPACT_STORAGE_BYTES, StreamInput, word::WordKernel};

@@ -97,7 +97,10 @@ impl DetachedScan<'_> {
     /// Called only after the power owner has verified panel logic and
     /// clock gate, while OE and bias request remain low.
     pub(crate) fn route_powered_idle(&mut self) -> Result<(), RouteError> {
-        if self.state != TransferState::Ready || self.routed {
+        if cfg!(feature = "explicit-frame-demo")
+            || self.state != TransferState::Ready
+            || self.routed
+        {
             return Err(RouteError::InvalidState);
         }
         self.state = TransferState::Faulted;

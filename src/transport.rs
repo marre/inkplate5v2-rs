@@ -118,7 +118,11 @@ impl<'d> PendingScan<'d> {
         let parallel = I2sParallel::new(
             self.i2s,
             self.dma_channel,
-            Rate::from_mhz(16),
+            Rate::from_mhz(if cfg!(feature = "explicit-frame-demo") {
+                32
+            } else {
+                16
+            }),
             TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
             NoPin,
         );
@@ -266,3 +270,29 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
 
 #[cfg(feature = "demo")]
 pub(crate) mod probe;
+
+/// Demo-owned scratch and optional running APP guard. Never retained by
+/// the production board. The static input to the benchmark is immutable.
+#[cfg(feature = "explicit-frame-demo")]
+pub struct StreamRequest<'a, 'd> {
+    #[cfg(feature = "explicit-input-controls")]
+    pub input: crate::StreamInput,
+    /// Dedicated storage for one compact phase, frozen until reset.
+    #[cfg(feature = "explicit-input-controls")]
+    pub compact_storage: &'static mut [u8],
+    pub copy_storage: &'a mut [u8],
+    pub worker: Option<&'a mut esp_hal::system::AppCoreGuard<'d>>,
+}
+
+#[cfg(feature = "explicit-frame-demo")]
+impl ScanSlot<'_> {
+    pub(crate) fn detached_explicit_frames(
+        &mut self,
+        frame: crate::Frame<'static>,
+        stream: Option<StreamRequest<'_, '_>>,
+    ) -> Result<crate::ExplicitFrameReport, ScanError> {
+        self.active()?
+            .detached_explicit_frames(frame, stream)
+            .map_err(ScanError::Transfer)
+    }
+}

@@ -5,6 +5,16 @@
 #[path = "demo/pattern.rs"]
 mod pattern;
 
+#[cfg(feature = "explicit-frame-demo")]
+#[path = "demo/memory.rs"]
+mod memory;
+#[cfg(all(
+    feature = "explicit-frame-demo",
+    not(feature = "explicit-normal-control")
+))]
+#[path = "demo/shared.rs"]
+mod shared;
+
 use core::{fmt::Write, panic::PanicInfo};
 use esp_hal::{
     clock::CpuClock,
@@ -32,13 +42,38 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
 }
 
 fn required_psram() -> usize {
+    let base = FRAME_BYTES;
     #[cfg(feature = "encoded-demo")]
-    {
-        FRAME_BYTES + inkplate5v2::encoded::ENCODED_BYTES
-    }
-    #[cfg(not(feature = "encoded-demo"))]
-    {
-        FRAME_BYTES
+    let base = base + inkplate5v2::encoded::ENCODED_BYTES;
+    #[cfg(feature = "explicit-frame-demo")]
+    let base = base + FRAME_BYTES + inkplate5v2::COPY_STORAGE_BYTES;
+    #[cfg(feature = "explicit-input-controls")]
+    let base = base + inkplate5v2::COMPACT_STORAGE_BYTES;
+    base
+}
+
+#[cfg(feature = "explicit-frame-demo")]
+fn detached_command(command: &[u8]) -> bool {
+    match command {
+        b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" => true,
+        _ if cfg!(feature = "explicit-normal-control") => false,
+        b"BENCH STREAM ALL" => true,
+        #[cfg(feature = "explicit-input-controls")]
+        b"BENCH PSRAM WINDOW"
+        | b"BENCH SRAM WINDOW"
+        | b"BENCH SRAM REPEAT"
+        | b"BENCH COMPACT FULL"
+        | b"BENCH COMPACT PSRAM"
+        | b"BENCH COMPACT SRAM"
+        | b"BENCH COMPACT LUT4"
+        | b"BENCH WORD DIRECT"
+        | b"BENCH WORD LUT"
+        | b"BENCH WORD DIRECT4"
+        | b"BENCH WORD LUT4"
+        | b"BENCH WORD LUT4 PSRAM WINDOW"
+        | b"BENCH WORD LUT4 SRAM WINDOW"
+        | b"BENCH WORD LUT4 SRAM REPEAT" => true,
+        _ => false,
     }
 }
 
@@ -78,6 +113,7 @@ fn main() -> ! {
     };
     // Dedicated diagnostic storage: never handed to a peripheral.
     let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
+
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -100,14 +136,123 @@ fn main() -> ! {
     );
     #[cfg(feature = "encoded-demo")]
     let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
+    #[cfg(feature = "explicit-normal-control")]
+    let mut worker: Option<esp_hal::system::AppCoreGuard<'static>> = None;
+    #[cfg(all(
+        feature = "explicit-frame-demo",
+        not(feature = "explicit-normal-control")
+    ))]
+    let mut worker = {
+        let mut cpu = esp_hal::system::CpuControl::new(p.CPU_CTRL);
+        let _ = writeln!(
+            serial,
+            "Evenodd APP startup; WDT-3.15 mitigation unverified"
+        );
+        let guard = if result.is_ok() {
+            inkplate5v2::StreamRequest::start_worker(&mut cpu, shared::startup)
+        } else {
+            None
+        };
+        if guard.is_none() || !shared::ready() {
+            let _ = writeln!(serial, "APP preflight failed");
+            loop {
+                watchdog.feed();
+                delay.delay_millis(100);
+            }
+        }
+        guard
+    };
+    #[cfg(any(
+        not(feature = "explicit-frame-demo"),
+        feature = "explicit-normal-control"
+    ))]
     let psram = Psram::new(p.PSRAM, Default::default());
+    // The pinned HAL defaults to private, noncoherent PSRAM caches.
+    // Use a shared mapping for the complete benchmark matrix, even
+    // single-core cases, so the comparisons have the same cache mode.
+    #[cfg(all(
+        feature = "explicit-frame-demo",
+        not(feature = "explicit-normal-control")
+    ))]
+    let psram = Psram::new(
+        p.PSRAM,
+        esp_hal::psram::PsramConfig {
+            #[cfg(feature = "explicit-psram-80")]
+            cache_speed: esp_hal::psram::PsramCacheSpeed::PsramCacheF80mS80m,
+            psram_vaddr_mode: esp_hal::psram::PsramVaddrMode::Evenodd,
+            ..Default::default()
+        },
+    );
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
+    #[cfg(feature = "explicit-frame-demo")]
+    let _ = writeln!(
+        serial,
+        "PSRAM mode: {}; HAL request {}",
+        if cfg!(feature = "explicit-normal-control") {
+            "Normal (single core only)"
+        } else {
+            "Evenodd"
+        },
+        if cfg!(all(
+            feature = "explicit-psram-80",
+            not(feature = "explicit-normal-control")
+        )) {
+            "F80mS80m"
+        } else {
+            "F80mS40m"
+        }
+    );
     if ptr.is_null() || capacity < required_psram() {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
             watchdog.feed();
             delay.delay_millis(100);
+        }
+    }
+    #[cfg(feature = "explicit-frame-demo")]
+    {
+        // SAFETY: capacity checked above. PRO exclusively owns this region
+        // before any frame or scratch references exist. No allocator or DMA.
+        let region: &'static mut [u8] =
+            unsafe { core::slice::from_raw_parts_mut(ptr, required_psram()) };
+        let mut storage = Some(region);
+        for mask in [0x55, 0xaa] {
+            let Some(bytes) = storage.take() else { break };
+            memory::fill(bytes, mask);
+            if let Err((offset, expected, actual)) =
+                memory::verify(core::hint::black_box(&*bytes), mask)
+            {
+                let _ = writeln!(
+                    serial,
+                    "PSRAM PRO mismatch at {offset}: expected {expected}, read {actual}"
+                );
+                break;
+            }
+            #[cfg(feature = "explicit-normal-control")]
+            {
+                storage = Some(bytes);
+            }
+            #[cfg(not(feature = "explicit-normal-control"))]
+            {
+                storage = shared::publish(bytes, mask);
+            }
+            if storage.is_none() {
+                let _ = writeln!(serial, "PSRAM APP mismatch or timeout, mask {mask}");
+                break;
+            }
+            let _ = writeln!(
+                serial,
+                "PSRAM probe passed: {} bytes, mask {mask}, APP={}",
+                required_psram(),
+                worker.is_some()
+            );
+        }
+        if storage.is_none() {
+            loop {
+                watchdog.feed();
+                delay.delay_millis(100);
+            }
         }
     }
     // SAFETY: this program exclusively owns PSRAM, installs no allocator
@@ -127,14 +272,33 @@ fn main() -> ! {
         let mut byte = [0];
         let _ = serial.read(&mut byte);
     }
+    #[cfg(not(feature = "explicit-frame-demo"))]
     let _ = writeln!(
         serial,
         "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
     );
-    #[cfg(feature = "encoded-demo")]
+    #[cfg(all(feature = "encoded-demo", not(feature = "explicit-frame-demo")))]
     let _ = writeln!(
         serial,
         "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
+    );
+    #[cfg(feature = "explicit-frame-demo")]
+    let _ = writeln!(
+        serial,
+        "DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE{} | STATUS | RECOVER",
+        if cfg!(feature = "explicit-normal-control") {
+            ""
+        } else {
+            " | BENCH STREAM ALL"
+        }
+    );
+    #[cfg(all(
+        feature = "explicit-input-controls",
+        not(feature = "explicit-normal-control")
+    ))]
+    let _ = writeln!(
+        serial,
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -160,6 +324,111 @@ fn main() -> ! {
                     let _ = writeln!(serial, "Invalid command");
                 } else if len != 0 {
                     match &line[..len] {
+                        #[cfg(feature = "explicit-frame-demo")]
+                        command
+                            if board.state() == BoardState::Idle && detached_command(command) =>
+                        {
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            pattern::draw(&mut fb, false);
+                            let all = !matches!(
+                                command,
+                                b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE"
+                            );
+                            let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
+                            let offset =
+                                required_psram() - FRAME_BYTES - inkplate5v2::COPY_STORAGE_BYTES;
+                            #[cfg(feature = "explicit-input-controls")]
+                            // SAFETY: the compact phase immediately precedes the
+                            // frozen chart in the probed region, after any encoded
+                            // storage. No future writes or reuse after publication.
+                            let compact_storage = unsafe {
+                                core::slice::from_raw_parts_mut(
+                                    ptr.add(offset - inkplate5v2::COMPACT_STORAGE_BYTES),
+                                    inkplate5v2::COMPACT_STORAGE_BYTES,
+                                )
+                            };
+                            // SAFETY: verified capacity, disjoint from fb and encoded storage.
+                            // This terminal command may run only once per boot. Freeze the
+                            // copied image for the rest of the boot; APP never borrows fb.
+                            let frozen: &'static mut [u8] = unsafe {
+                                core::slice::from_raw_parts_mut(ptr.add(offset), FRAME_BYTES)
+                            };
+                            frozen.copy_from_slice(fb.as_bytes());
+                            let frame = inkplate5v2::Frame::from_bytes(frozen).unwrap();
+                            // SAFETY: separate checked PSRAM region, PRO only; worker never
+                            // accesses this scratch. It is not a DMA source.
+                            let copy_storage = unsafe {
+                                core::slice::from_raw_parts_mut(
+                                    ptr.add(offset + FRAME_BYTES),
+                                    inkplate5v2::COPY_STORAGE_BYTES,
+                                )
+                            };
+                            if all {
+                                let _ = writeln!(
+                                    serial,
+                                    "Dual-core detached stress: WDT-3.15 mitigation unverified"
+                                );
+                            }
+                            let request = streaming.then_some(inkplate5v2::StreamRequest {
+                                #[cfg(feature = "explicit-input-controls")]
+                                compact_storage,
+                                #[cfg(feature = "explicit-input-controls")]
+                                input: match command {
+                                    b"BENCH WORD DIRECT" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Direct,
+                                    ),
+                                    b"BENCH WORD LUT" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Positioned,
+                                    ),
+                                    b"BENCH WORD DIRECT4" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Direct4,
+                                    ),
+                                    b"BENCH WORD LUT4" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Positioned4,
+                                    ),
+                                    b"BENCH WORD LUT4 PSRAM WINDOW" => {
+                                        inkplate5v2::StreamInput::WordsPsramWindow(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH WORD LUT4 SRAM WINDOW" => {
+                                        inkplate5v2::StreamInput::WordsSramWindow(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH WORD LUT4 SRAM REPEAT" => {
+                                        inkplate5v2::StreamInput::WordsSramRepeated(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH COMPACT LUT4" => inkplate5v2::StreamInput::CompactLut4,
+                                    b"BENCH COMPACT FULL" => inkplate5v2::StreamInput::CompactFull,
+                                    b"BENCH COMPACT PSRAM" => {
+                                        inkplate5v2::StreamInput::CompactPsramWindow
+                                    }
+                                    b"BENCH COMPACT SRAM" => {
+                                        inkplate5v2::StreamInput::CompactSramWindow
+                                    }
+                                    b"BENCH PSRAM WINDOW" => inkplate5v2::StreamInput::PsramWindow,
+                                    b"BENCH SRAM WINDOW" => inkplate5v2::StreamInput::SramWindow,
+                                    b"BENCH SRAM REPEAT" => inkplate5v2::StreamInput::SramRepeated,
+                                    _ => inkplate5v2::StreamInput::Full,
+                                },
+                                copy_storage,
+                                worker: if all { worker.as_mut() } else { None },
+                            });
+                            let result = board.display().detached_explicit_frames(frame, request);
+                            let _ = writeln!(
+                                serial,
+                                "Explicit frame: {result:?}; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
                         b"STATUS" => {
                             let _ = writeln!(serial, "State: {:?}", board.state());
                         }
@@ -170,6 +439,9 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        _ if cfg!(feature = "explicit-frame-demo") => {
+                            let _ = writeln!(serial, "Detached experiment: command refused");
                         }
                         #[cfg(feature = "encoded-demo")]
                         b"BENCH LOCALITY" if board.state() == BoardState::Idle => {

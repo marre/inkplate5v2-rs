@@ -45,6 +45,8 @@ pub struct BoardInitError(InitCause);
 #[allow(dead_code)]
 enum RefreshCause {
     NotInitialized,
+    #[cfg(feature = "explicit-frame-demo")]
+    DetachedExperiment,
     Refresh(RefreshError<Error, ScanError>),
 }
 
@@ -165,6 +167,10 @@ impl<'d> Display<'_, 'd> {
     /// Calling this method explicitly authorizes panel power-up. Applications
     /// must first validate the board and supply an appropriate watchdog policy.
     pub fn refresh(&mut self, frame: Frame<'_>) -> Result<(), RefreshFailure> {
+        #[cfg(feature = "explicit-frame-demo")]
+        if self.board.state() != BoardState::Uninitialized {
+            return Err(RefreshFailure(RefreshCause::DetachedExperiment));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(RefreshFailure(RefreshCause::NotInitialized));
         };
@@ -181,6 +187,10 @@ impl<'d> Display<'_, 'd> {
         &mut self,
         frame: Frame<'_>,
     ) -> Result<crate::RefreshProfile, RefreshFailure> {
+        #[cfg(feature = "explicit-frame-demo")]
+        if self.board.state() != BoardState::Uninitialized {
+            return Err(RefreshFailure(RefreshCause::DetachedExperiment));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(RefreshFailure(RefreshCause::NotInitialized));
         };
@@ -199,6 +209,10 @@ impl<'d> Display<'_, 'd> {
         &mut self,
         frame: crate::encoded::EncodedFrame<'_>,
     ) -> Result<crate::RefreshProfile, RefreshFailure> {
+        #[cfg(feature = "explicit-frame-demo")]
+        if self.board.state() != BoardState::Uninitialized {
+            return Err(RefreshFailure(RefreshCause::DetachedExperiment));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(RefreshFailure(RefreshCause::NotInitialized));
         };
@@ -218,6 +232,9 @@ impl<'d> Display<'_, 'd> {
         &mut self,
         counters: &mut crate::PadCounters<'d>,
     ) -> Result<crate::LogicCheckReport, LogicCheckFailure> {
+        if cfg!(feature = "explicit-frame-demo") {
+            return Err(LogicCheckFailure(None));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
@@ -233,6 +250,9 @@ impl<'d> Display<'_, 'd> {
         &mut self,
         counters: &mut crate::PadCounters<'d>,
     ) -> Result<crate::TimingReport, LogicCheckFailure> {
+        if cfg!(feature = "explicit-frame-demo") {
+            return Err(LogicCheckFailure(None));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(LogicCheckFailure(None));
         };
@@ -246,6 +266,9 @@ impl<'d> Display<'_, 'd> {
     /// digital evidence only. Never call before staged logic validation.
     #[cfg(feature = "demo")]
     pub fn bias_check(&mut self) -> Result<(), BiasCheckFailure> {
+        if cfg!(feature = "explicit-frame-demo") {
+            return Err(BiasCheckFailure(None));
+        }
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(BiasCheckFailure(None));
         };
@@ -272,5 +295,28 @@ impl<'d> Display<'_, 'd> {
         Some(RecoveryOutcome {
             result: controller.recover(&mut Delay::new(), now_ms),
         })
+    }
+}
+
+#[cfg(feature = "explicit-frame-demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitFrameFailure(Option<crate::power::lifecycle::ExplicitError<Error, ScanError>>);
+
+#[cfg(feature = "explicit-frame-demo")]
+impl Display<'_, '_> {
+    /// Detached-only one-shot chain benchmark; no panel power or GPIO
+    /// routing. Success and failure both require reset before another run.
+    pub fn detached_explicit_frames(
+        &mut self,
+        frame: Frame<'static>,
+        stream: Option<crate::StreamRequest<'_, '_>>,
+    ) -> Result<crate::ExplicitFrameReport, ExplicitFrameFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitFrameFailure(None));
+        };
+        controller
+            .detached_explicit_frames(frame, stream, &mut Delay::new(), now_ms)
+            .map_err(|error| ExplicitFrameFailure(Some(error)))
     }
 }

@@ -43,3 +43,11 @@ jobs:
         run: cargo build --release --example demo --features encoded-demo,iram-transport --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build lean transport experiment
         run: cargo build --release --example demo --features encoded-demo,lean-transport --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build detached explicit frame experiment
+        run: cargo build --release --example demo --features explicit-frame-demo --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build detached single-core Normal control
+        run: cargo build --release --example demo --features explicit-normal-control --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build detached input locality controls
+        run: cargo build --release --example demo --features explicit-input-controls --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build opt-in detached 80 MHz PSRAM comparison
+        run: cargo build --release --example demo --features explicit-input-controls,explicit-psram-80 --target xtensa-esp32-none-elf -Zbuild-std=core
