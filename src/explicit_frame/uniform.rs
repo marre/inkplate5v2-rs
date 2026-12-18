@@ -11,6 +11,26 @@ pub(crate) fn route_matches(lane: u16, readback: u32) -> bool {
     readback & 0xfff == (1 << 10) | u32::from(lane)
 }
 
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ClockRelease {
+    pub driven_high: bool,
+    pub handover_high: bool,
+    pub released_high: bool,
+    pub before_pause: u16,
+    pub after_release: u16,
+}
+
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+impl ClockRelease {
+    pub(crate) fn valid(self) -> bool {
+        !self.driven_high
+            && !self.handover_high
+            && self.released_high
+            && self.before_pause == self.after_release
+    }
+}
+
 /// Sixteen-bit PCNT-visible edge totals. The classic ESP32 counter wraps
 /// modulo 65536; the 720-row values are compared modulo that width.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,6 +125,38 @@ impl UniformPlan {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn release_requires_low_through_handover_then_high_and_stable_counts() {
+        let good = super::ClockRelease {
+            driven_high: false,
+            handover_high: false,
+            released_high: true,
+            before_pause: 336,
+            after_release: 336,
+        };
+        assert!(good.valid());
+        for bad in [
+            super::ClockRelease {
+                driven_high: true,
+                ..good
+            },
+            super::ClockRelease {
+                handover_high: true,
+                ..good
+            },
+            super::ClockRelease {
+                released_high: false,
+                ..good
+            },
+            super::ClockRelease {
+                after_release: 337,
+                ..good
+            },
+        ] {
+            assert!(!bad.valid());
+        }
+    }
+
     #[test]
     fn explicit_matrix_requires_software_enable_and_noninverted_lane() {
         assert!(super::route_matches(174, 0x4ae));

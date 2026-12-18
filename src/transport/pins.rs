@@ -53,6 +53,8 @@ pub(crate) enum RouteError {
     Stop(registers::StopFailure),
     #[cfg(feature = "explicit-uniform-logic")]
     MatrixReadback,
+    #[cfg(feature = "explicit-uniform-logic")]
+    ClockRelease(crate::explicit_frame::uniform::ClockRelease),
 }
 
 impl Pins<'_> {
@@ -118,6 +120,11 @@ impl Pins<'_> {
     #[cfg(feature = "explicit-uniform-logic")]
     fn detach_explicit(&mut self) {
         detach(&mut self.cl, OutputSignal::I2S1O_DATA_19);
+        self.detach_explicit_signals();
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn detach_explicit_signals(&mut self) {
         detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
         detach(&mut self.le, OutputSignal::I2S1O_DATA_17);
         detach(&mut self.ckv, OutputSignal::I2S1O_DATA_18);
@@ -194,6 +201,59 @@ impl DetachedScan<'_> {
             )
         {
             self.state = TransferState::Ready;
+        }
+        Ok(())
+    }
+
+    /// Successful uniform chain only. The logic controller has already
+    /// attempted suppression. Never hold the clock driven on a stop error.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn quiesce_uniform(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+    ) -> Result<(), RouteError> {
+        use crate::explicit_frame::uniform::ClockRelease;
+
+        if !self.explicit_routed || self.routed {
+            self.quiesce()?;
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        if let Err(error) = self.stop() {
+            self.pins.detach_explicit();
+            self.explicit_routed = false;
+            return Err(RouteError::Stop(error));
+        }
+
+        // Software OE remains asserted across DATA19 -> GPIO. Preload
+        // the low latch before changing OUT_SEL. Keep counting until
+        // all other signals are detached and the driven pad has settled.
+        let cl = &mut self.pins.cl;
+        let driven_high = cl.is_high();
+        cl.set_low();
+        OutputSignal::I2S1O_DATA_19.disconnect_from(cl);
+        self.pins.detach_explicit_signals();
+        let cl = &mut self.pins.cl;
+        let delay = Delay::new();
+        delay.delay_micros(2);
+        let handover_high = cl.is_high();
+        let before_pause = probe.uniform_counts().cl;
+        probe.pause_uniform_capture();
+        cl.set_output_enable(false);
+        delay.delay_micros(2);
+        let released_high = cl.is_high();
+        let after_release = probe.uniform_counts().cl;
+        cl.set_input_enable(false);
+        self.explicit_routed = false;
+        let release = ClockRelease {
+            driven_high,
+            handover_high,
+            released_high,
+            before_pause,
+            after_release,
+        };
+        if !release.valid() {
+            return Err(RouteError::ClockRelease(release));
         }
         Ok(())
     }

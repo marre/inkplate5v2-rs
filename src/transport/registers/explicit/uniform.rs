@@ -86,6 +86,12 @@ impl<'d> UniformLogicScan for ScanSlot<'d> {
         probe.uniform_counts()
     }
 
+    fn quiesce_uniform(&mut self, probe: &Self::Probe) -> Result<(), ScanError> {
+        self.active()?
+            .quiesce_uniform(probe)
+            .map_err(ScanError::Route)
+    }
+
     fn measure_uniform_chain(
         &mut self,
         plan: UniformPlan,

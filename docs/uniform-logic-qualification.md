@@ -125,13 +125,13 @@ It uses one 32-bit read-modify-write to GPIO_FUNCn_OUT_SEL_CFG
 OEN_SEL (bit 10), clears inversion bits 9 and 11 and preserves reserved
 bits. It checks all twelve defined bits before enabling any driver.
 A `MatrixReadback` failure stops setup and cleanup detaches all lanes,
-including partially installed routes. GPIO0 is disabled first on release.
+including partially installed routes. Error containment releases GPIO0 first.
 The native transport is unchanged. Readback cannot establish physical
 handover behavior.
 
 The [controller](../src/power/lifecycle/uniform.rs) and
 [chain adapter](../src/transport/registers/explicit/uniform.rs) sample
-without clearing or pausing between checks:
+without clearing between checks:
 
 | Checkpoint | Required totals | Failure |
 | --- | --- | --- |
@@ -140,12 +140,27 @@ without clearing or pausing between checks:
 | After successful finite stop | Command table | `Counts` |
 | After cleanup, before probe disconnect | Unchanged since stop | `Handover { before_chain: false, … }` with cleanup result |
 
-Reads are sequential. Each pad is observable only until its input buffer
-is disabled during detachment. A released GPIO0 can rise from external
-pull-up or noise. A count cannot distinguish that from a driven edge.
-Stop on either, retain the log and investigate before another run. Do
-not subtract an assumed release edge. A match cannot exclude glitches,
-compensating errors or activity outside the observed interval.
+### Driven clock and released GPIO0
+
+The [native probe in PR 67](https://github.com/marre/inkplate5v2-rs/blob/77652ecf78d7b5816f270e7db11586c9dc445da7/docs/testing.md#gpio0-release-cause-and-hardware-validation-2026-12-17)
+identified a rising edge from the GPIO0 pull-up on release. This is the
+working explanation for the 337th count on `2761882`. The explicit route
+uses DATA19 with software output enable instead of native BCK.
+
+After a checked chain, successful suppression and confirmed stop, require
+GPIO0 low. Preload the GPIO latch low and switch the selector to GPIO
+while still driven. Detach the other lanes, wait 2 µs and require GPIO0
+still low. Keep counting through this interval, then pause PCNT with
+the unconditional CL counter last. Disable GPIO0 drive, wait 2 µs and
+require a high input before disabling the input buffer. Any unexpected
+level or change in CL across the pause fails transport cleanup with
+`ClockRelease`. Check all five frozen totals against the chain snapshot.
+Never subtract a count. Earlier failures still take the immediate
+detachment path. Recovery runs even if the release check fails.
+
+Reads are sequential. The released level is a digital sample. PCNT
+cannot distinguish additional transitions after pause, establish the
+cause of the earlier count or prove the absence of panel-side glitches.
 
 A successful finish checks total EOF and TX idle, requests stop, clears
 TX_START and checks idle and TX_START again before clearing DMA pending.
@@ -229,7 +244,7 @@ flash with `espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-for
 Obtain separate approval and arm the scope **before** each command.
 Follow the same boot, order and serial checks, adding every capture above.
 Require exact physical totals including the unwrapped 720-row counts,
-correct order and no extra clocks on assertion or release. Archive traces
+correct order and no unintended panel clocks on assertion or release. Archive traces
 with each serial log. Review timing against the specification separately.
 
 ### Stop conditions for both procedures

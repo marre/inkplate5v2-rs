@@ -52,6 +52,7 @@ pub(crate) trait UniformLogicScan: ScanControl {
     fn route_explicit_idle(&mut self) -> Result<(), Self::Error>;
     fn attach_uniform_probe(&mut self, probe: &mut Self::Probe) -> Result<(), Self::Error>;
     fn uniform_counts(&self, probe: &Self::Probe) -> UniformCounts;
+    fn quiesce_uniform(&mut self, probe: &Self::Probe) -> Result<(), Self::Error>;
     fn measure_uniform_chain(
         &mut self,
         plan: UniformPlan,
@@ -142,9 +143,11 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let cleanup = self.cleanup(delay, now_ms);
-        // Each pad's input buffer was disabled during detachment. Read
-        // the accumulated totals before the board disconnects PCNT.
+        // Only a completed and checked chain may use the driven-low
+        // handover. All earlier failures use immediate containment.
+        let cleanup = self.cleanup_with(delay, now_ms, |scan| scan.quiesce_uniform(probe));
+        // PCNT was paused while GPIO0 was still driven. Reject any edge
+        // during the selector change or the driven settle interval.
         let final_counts = self.scan.uniform_counts(probe);
         if final_counts != counts {
             return Err(Error::Handover {
@@ -178,6 +181,7 @@ mod tests {
         fail_configure: bool,
         fail_attach: bool,
         fail_stop: bool,
+        checked_release: bool,
         initial: UniformCounts,
         released: Option<UniformCounts>,
         fail_route: bool,
@@ -198,6 +202,7 @@ mod tests {
                 fail_configure: false,
                 fail_attach: false,
                 fail_stop: false,
+                checked_release: false,
                 initial: UniformCounts::ZERO,
                 released: None,
                 fail_route: false,
@@ -269,6 +274,13 @@ mod tests {
             }
         }
 
+        fn quiesce_uniform(&mut self, _: &()) -> Result<(), Self::Error> {
+            assert_eq!(self.measure_calls, 1);
+            assert!(!self.fail_measure);
+            self.checked_release = true;
+            self.quiesce()
+        }
+
         fn measure_uniform_chain(
             &mut self,
             plan: UniformPlan,
@@ -303,6 +315,7 @@ mod tests {
         let report = c
             .uniform_logic(32, &mut (), &mut delay, || time.get())
             .unwrap();
+        assert!(c.scan.checked_release);
         assert_eq!(report.rows, 32);
         assert_eq!(report.counts, expected);
         assert_eq!(c.scan.configure_calls, 1);
@@ -394,6 +407,25 @@ mod tests {
     }
 
     #[test]
+    fn release_failure_retains_shutdown_report_even_with_correct_counts() {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.scan.fail_stop = true;
+        let Err(Error::Shutdown(cleanup)) = c.uniform_logic(1, &mut (), &mut delay, || time.get())
+        else {
+            panic!("expected shutdown failure")
+        };
+        assert!(c.scan.checked_release);
+        assert_eq!(cleanup.transport, Err(ErrorKind::Other));
+        assert!(cleanup.power.unwrap().digital_shutdown_verified());
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.scan.quiesce_calls, 1);
+    }
+
+    #[test]
     fn probe_failure_prevents_routing() {
         let event = Cell::new(None);
         let time = Cell::new(0);
@@ -443,6 +475,7 @@ mod tests {
             else {
                 panic!("expected handover failure")
             };
+            assert_eq!(c.scan.checked_release, !before);
             assert_eq!(before_chain, before);
             assert_eq!(expected.cl, if before { 0 } else { 336 });
             assert_eq!(actual.cl, expected.cl + 1);
