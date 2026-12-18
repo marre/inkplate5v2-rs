@@ -21,7 +21,7 @@ no worker, `Initialize: Ok(()); state=Idle`, and ended
 - The explicit 16-bit profile sends a 384-pair (1,536 byte) data row in
   24 µs at the 32 Mword/s profile. A shared immutable filler buffer is
   emitted after each data row: `extra_pairs = 890` 32-bit pairs
-  (3,800 bytes, 1,780 samples) of `SPH`-high, all-clocks-low words.
+  (3,560 bytes, 1,780 samples) of `SPH`-high, all-clocks-low words.
   Total row period = 1,274 pairs = 2,548 samples = 79.625 µs.
 - Each 24-row block has 48 descriptors alternating data-row and shared
   filler descriptors; only the last filler has EOF. No data or filler

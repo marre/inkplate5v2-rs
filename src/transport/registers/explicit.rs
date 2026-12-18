@@ -322,8 +322,9 @@ impl DetachedScan<'_> {
         &mut self,
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
+        boundary: impl FnMut() -> bool,
     ) -> Result<ExplicitFrameReport, FailedTransfer> {
-        let result = self.explicit_inner(frame, stream);
+        let result = self.explicit_inner(frame, stream, boundary);
         result.map_err(|primary| Failure {
             primary,
             stop: self.stop(),
@@ -334,6 +335,7 @@ impl DetachedScan<'_> {
         &mut self,
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
+        boundary: impl FnMut() -> bool,
     ) -> Result<ExplicitFrameReport, TransferError> {
         if self.state != TransferState::Ready
             || self.routed
@@ -347,7 +349,33 @@ impl DetachedScan<'_> {
         if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(TransferError::ExplicitStorage);
         }
+        #[cfg(not(feature = "explicit-input-controls"))]
+        let _ = boundary;
         let (arena, descriptors) = claim_storage();
+        #[cfg(feature = "explicit-input-controls")]
+        if stream
+            .as_ref()
+            .is_some_and(|s| s.input == crate::StreamInput::DetachedCycle)
+        {
+            if !cfg!(feature = "explicit-normal-control") {
+                return Err(TransferError::InvalidState);
+            }
+            configure()?;
+            let regs = I2S1::regs();
+            return Ok(ExplicitFrameReport {
+                trials: Default::default(),
+                fused_rows: 0,
+                fused_encode_us: 0,
+                encoder_trials: Default::default(),
+                reference_validation_us: 0,
+                clkm_conf: regs.clkm_conf().read().bits(),
+                sample_rate_conf: regs.sample_rate_conf().read().bits(),
+                fifo_conf: regs.fifo_conf().read().bits(),
+                image_stream: None,
+                stream: None,
+                cycle: Some(self.detached_cycle(frame, arena, descriptors, boundary)?),
+            });
+        }
         let rows = &mut arena[..STAGED_BYTES];
         #[cfg(feature = "explicit-input-controls")]
         let kernel = stream.as_ref().and_then(|request| match request.input {
@@ -373,6 +401,8 @@ impl DetachedScan<'_> {
             fifo_conf: regs.fifo_conf().read().bits(),
             #[cfg(feature = "explicit-input-controls")]
             image_stream: None,
+            #[cfg(feature = "explicit-input-controls")]
+            cycle: None,
             stream: None,
         };
         for (index, plan) in Plan::ALL.into_iter().enumerate() {

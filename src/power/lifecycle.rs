@@ -403,6 +403,7 @@ pub(crate) enum ExplicitError<I, T> {
     },
     Transfer {
         primary: T,
+        boundary_failure: Option<Result<bool, I>>,
         standby_after: Result<bool, I>,
         cleanup: Cleanup<I, T>,
     },
@@ -433,11 +434,20 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let result = self.scan.detached_explicit_frames(frame, stream);
+        let mut boundary_failure = None;
+        let result = self.scan.detached_explicit_frames(frame, stream, || {
+            let observed = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
+            if matches!(observed, Ok(true)) {
+                return true;
+            }
+            boundary_failure = Some(observed);
+            false
+        });
         let after = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
         match result {
             Err(primary) => Err(ExplicitError::Transfer {
                 primary,
+                boundary_failure,
                 standby_after: after,
                 cleanup: self.cleanup(delay, now_ms),
             }),
