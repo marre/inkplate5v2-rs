@@ -241,3 +241,38 @@ primary and cleanup reports. Do not reset to retry or advance.
 before any further work. Keep the native transport as fallback.
 Neither procedure authorizes vertical start, bias, OE, powered refresh
 or optical testing.
+
+## 2026-12-18 instrument-free result — stopped after one row
+
+[Serial log](evidence/pr71/2761882-1.log) for
+`2761882318ca44dbc1ae6a8f9d0553438ab61eb1`. Timestamps mark host
+collection, not edge times. Flash verified with espflash 4.7.0 at
+115200 baud on /dev/ttyUSB0, ESP32 v3.1, 40 MHz crystal, 4 MB flash.
+Operator confirmed unchanged board/jumpers and recovery. Local release
+build as above with the archived lockfile, offline and locked, rustc
+1.100.0-nightly (860c29730), esp-hal 7d89def. SHA-256 values:
+
+- ELF `921a31625ed0bd933c8eb068222733ad5e7e44234fe06819a275ef8c20ce1ecd`
+- Cargo.lock `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`
+
+Initialization and STATUS reported Idle. The one-row command passed the
+pre-start checks and the post-chain totals. The whole operation failed
+after 604606 µs with `Handover { before_chain: false }`.
+
+| Snapshot | CL | SPH-low | LE | D0 high | D1 high |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After chain stop | 336 | 320 | 1 | 320 | 0 |
+| After cleanup | 337 | 320 | 1 | 320 | 0 |
+
+Suppression, transport shutdown and digital recovery returned Ok. Final
+expander output latches were 0xc0 and 0xfe. STATUS confirmed Faulted.
+No reset, retry, longer chain, bias, OE, GMODE, SPV or refresh followed.
+
+The final programmed guard has CL low, SPH high and data zero. A rise
+on release of GPIO0 is consistent with the counts. They cannot locate
+the edge relative to driver disable or establish whether it reached the
+panel. Keep the zero-extra-edge criterion. Before further qualification,
+distinguish activity while still driven from the release interval, for
+example by sampling PCNT immediately before GPIO0 output disable after
+the stop check. Preserve unconditional detachment and the final check.
+Physical timing, panel-side clocks and analog shutdown remain unverified.
