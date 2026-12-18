@@ -32,14 +32,12 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
 }
 
 fn required_psram() -> usize {
+    let base = FRAME_BYTES;
     #[cfg(feature = "encoded-demo")]
-    {
-        FRAME_BYTES + inkplate5v2::encoded::ENCODED_BYTES
-    }
-    #[cfg(not(feature = "encoded-demo"))]
-    {
-        FRAME_BYTES
-    }
+    let base = base + inkplate5v2::encoded::ENCODED_BYTES;
+    #[cfg(feature = "explicit-frame-demo")]
+    let base = base + FRAME_BYTES + inkplate5v2::COPY_STORAGE_BYTES;
+    base
 }
 
 #[main]
@@ -78,6 +76,8 @@ fn main() -> ! {
     };
     // Dedicated diagnostic storage: never handed to a peripheral.
     let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
+    #[cfg(feature = "explicit-frame-demo")]
+    let mut cpu = esp_hal::system::CpuControl::new(p.CPU_CTRL);
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -140,7 +140,7 @@ fn main() -> ! {
     #[cfg(feature = "explicit-frame-demo")]
     let _ = writeln!(
         serial,
-        "DETACHED EXPERIMENT: BENCH EXPLICIT FRAME | STATUS | RECOVER"
+        "DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE | BENCH STREAM ALL | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -167,12 +167,45 @@ fn main() -> ! {
                 } else if len != 0 {
                     match &line[..len] {
                         #[cfg(feature = "explicit-frame-demo")]
-                        b"BENCH EXPLICIT FRAME" if board.state() == BoardState::Idle => {
+                        b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" | b"BENCH STREAM ALL"
+                            if board.state() == BoardState::Idle =>
+                        {
                             logic_passed = false;
                             bias_passed = false;
                             watchdog.feed();
                             pattern::draw(&mut fb, false);
-                            let result = board.display().detached_explicit_frames(fb.as_frame());
+                            let all = &line[..len] == b"BENCH STREAM ALL";
+                            let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
+                            let offset = required_psram()
+                                - FRAME_BYTES
+                                - inkplate5v2::COPY_STORAGE_BYTES;
+                            // SAFETY: verified capacity, disjoint from fb and encoded storage.
+                            // This terminal command may run only once per boot. Freeze the
+                            // copied image for the rest of the boot; APP never borrows fb.
+                            let frozen: &'static mut [u8] = unsafe {
+                                core::slice::from_raw_parts_mut(ptr.add(offset), FRAME_BYTES)
+                            };
+                            frozen.copy_from_slice(fb.as_bytes());
+                            let frame = inkplate5v2::Frame::from_bytes(frozen).unwrap();
+                            // SAFETY: separate checked PSRAM region, PRO only; worker never
+                            // accesses this scratch. It is not a DMA source.
+                            let copy_storage = unsafe {
+                                core::slice::from_raw_parts_mut(
+                                    ptr.add(offset + FRAME_BYTES),
+                                    inkplate5v2::COPY_STORAGE_BYTES,
+                                )
+                            };
+                            if all {
+                                let _ = writeln!(
+                                    serial,
+                                    "Dual-core detached stress: WDT-3.15 mitigation unverified"
+                                );
+                            }
+                            let request = streaming.then_some(inkplate5v2::StreamRequest {
+                                copy_storage,
+                                cpu: if all { Some(&mut cpu) } else { None },
+                            });
+                            let result = board.display().detached_explicit_frames(frame, request);
                             let _ = writeln!(
                                 serial,
                                 "Explicit frame: {result:?}; state={:?}",

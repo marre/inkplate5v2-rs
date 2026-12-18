@@ -7,11 +7,11 @@ use crate::{
     ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
     explicit_frame::{
-        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, clock_matches, encode_drive,
+        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, clock_matches, encode_drive,
         initialize_tail,
     },
     row_attempt::{Failure, TransferState},
-    transport::DetachedScan,
+    transport::{DetachedScan, StreamRequest},
     waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES},
 };
 use core::{
@@ -22,6 +22,8 @@ use esp_hal::{
     delay::Delay, dma::DmaDescriptor, dma_buffers_chunk_size, dma_descriptors_chunk_size,
     peripherals::I2S1,
 };
+
+mod stream;
 
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
@@ -160,16 +162,21 @@ fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), Tr
 impl DetachedScan<'_> {
     pub(in crate::transport) fn detached_explicit_frames(
         &mut self,
-        frame: Frame<'_>,
+        frame: Frame<'static>,
+        stream: Option<StreamRequest<'_, '_>>,
     ) -> Result<ExplicitFrameReport, FailedTransfer> {
-        let result = self.explicit_inner(frame);
+        let result = self.explicit_inner(frame, stream);
         result.map_err(|primary| Failure {
             primary,
             stop: self.stop(),
         })
     }
 
-    fn explicit_inner(&mut self, frame: Frame<'_>) -> Result<ExplicitFrameReport, TransferError> {
+    fn explicit_inner(
+        &mut self,
+        frame: Frame<'static>,
+        stream: Option<StreamRequest<'_, '_>>,
+    ) -> Result<ExplicitFrameReport, TransferError> {
         if self.state != TransferState::Ready || self.routed || self.dma_pending {
             return Err(TransferError::InvalidState);
         }
@@ -178,9 +185,10 @@ impl DetachedScan<'_> {
         if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(TransferError::ExplicitStorage);
         }
-        let (_, _, rows, _) = dma_buffers_chunk_size!(0, STAGED_BYTES, ROW_STREAM_BYTES);
+        let (_, _, arena, _) = dma_buffers_chunk_size!(0, STREAM_BYTES, ROW_STREAM_BYTES);
         let (_, descriptors) =
             dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+        let rows = &mut arena[..STAGED_BYTES];
         let (fused_encode_us, reference_validation_us) = benchmark_encoder(frame, rows)?;
         configure()?;
         let regs = I2S1::regs();
@@ -192,6 +200,7 @@ impl DetachedScan<'_> {
             clkm_conf: regs.clkm_conf().read().bits(),
             sample_rate_conf: regs.sample_rate_conf().read().bits(),
             fifo_conf: regs.fifo_conf().read().bits(),
+            stream: None,
         };
         for (index, plan) in Plan::ALL.into_iter().enumerate() {
             // Previous transfer has independently drained; on any error
@@ -221,10 +230,18 @@ impl DetachedScan<'_> {
                 elapsed_us,
             };
         }
+        if let Some(request) = stream {
+            report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
+        }
         Ok(report)
     }
 
     fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
+        let start = self.start_chain(descriptor)?;
+        self.finish_chain(start)
+    }
+
+    fn start_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: only called after prepare on the HAL singleton internal
@@ -263,6 +280,11 @@ impl DetachedScan<'_> {
         Delay::new().delay_micros(1);
         regs.conf().modify(|_, w| w.tx_start().set_bit());
         Delay::new().delay_micros(1);
+        Ok(start)
+    }
+
+    fn finish_chain(&mut self, start: u64) -> Result<u64, TransferError> {
+        let regs = I2S1::regs();
         wait_edge(
             start,
             CHAIN_TIMEOUT_US,

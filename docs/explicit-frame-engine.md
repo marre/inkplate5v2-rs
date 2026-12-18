@@ -172,3 +172,66 @@ result alone cannot prove that each physical edge was emitted. If any
 error or unexpected standby state is reported, preserve the complete
 primary/cleanup report and stop. No retry or routed/powered test.
 Routed integration, physical timing and PGOOD response remain blocked.
+
+## Same-build streaming experiment
+
+The existing command remains the minimal baseline. A shared 96 KiB
+internal DMA arena replaces the two-row allocation; the first two
+rows are reused for the original asymmetric and repeated-descriptor
+trials. The descriptor list is reused only after verified finite
+completion. The stream engine partitions the same arena into two
+48 KiB logical slots, each with two 24 KiB static halves. At 8, 16 or
+32 rows only the required prefix of each half is used. Two-core mode
+moves the inactive slot's right half to a persistent APP worker using
+a release/acquire mailbox, while PRO fills the left half and retains
+exclusive DMA/board ownership. The descriptor list joins the halves
+in row order, not by copying. The worker stack is 8 KiB. No generic
+application-core ownership is added to the production API.
+
+Commands (one terminal command per fresh boot, same firmware):
+- BENCH EXPLICIT FRAME: original 2/32/720-row uniform and eight-phase
+  fused CPU benchmark only.
+- BENCH STREAM SINGLE: original benchmark plus 15 stream cases.
+- BENCH STREAM ALL: original benchmark plus all 21 cases, including
+  six explicitly opted-in dual-core trials.
+
+Each streaming case processes 640 rows from phase zero, divisible by
+8/16/32, with one finite DMA start/stop per block (not a gapless ring).
+Cases: prefilled DMA; fused single CPU; fused single CPU overlap;
+pre-expanded PSRAM copy overlap; SRAM constant-write overlap;
+fused dual CPU; fused dual CPU overlap. Prefilled repeats the first
+block. The other cases use consecutive source rows. The write-only
+control sends arbitrary bytes while pads are detached. Timing excludes
+a separate complete validation pass and post-run checks of the
+last timed blocks. Copy scratch contains 983040 bytes of reference
+expanded data in PSRAM; it is never accessed by DMA. A frozen copy
+of the chart (460800 bytes, separate PSRAM region) ensures true static
+immutable worker input even on a timeout. No allocation per block.
+
+Record total time, initial fill, refill count/sum/max, core barrier
+wait sum/max, finite DMA start (including reset/link preparation)
+and finish-wait sum/max, EOF+idle observed after refill count,
+maximum stopped-to-next-start handoff, and validation time.
+EOF+idle after refill is a proxy for producer lateness, not a physical
+underrun counter. The reported handoff is not an oscilloscope gap.
+DMA only reads the active slot; PRO does not recycle it until verified
+EOF+idle+stop. On uncertain completion or worker timeout all singleton
+storage is permanently abandoned, board remains Faulted, original
+containment path runs. No worker job holds borrowed application data.
+
+The pinned HAL supports CpuControl but lacks an independently verified
+WDT-3.15 workaround. Espressif documents v3.0/v3.1 live lock when
+three external-memory cache accesses collide. See
+https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32/03-errata-description/esp32/watchdog-issue-caused-by-live-lock.html .
+The APP hot loop is placed in IRAM, not a proven workaround; no global
+interrupt masking or flash operations are added. Dual-core tests are
+explicitly selected only on a detached board with the existing demo
+watchdog enabled. HAL core startup itself can wait indefinitely;
+watchdog reset is the fallback, not proof of safe DMA or rail state.
+Do not start APP on an already running core or use this as a powered
+supervision implementation. If the dual run stalls or resets, record
+it as a failure and reboot into the single-core command; do not retry
+automatically. No new HAL dependency or clock change.
+
+Initial host/target CI at fc47215 passed (run 50192017529).
+The added matrix has not yet been compiled or run on device.

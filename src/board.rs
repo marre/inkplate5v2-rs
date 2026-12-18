@@ -309,13 +309,14 @@ impl Display<'_, '_> {
     /// routing. Success and failure both require reset before another run.
     pub fn detached_explicit_frames(
         &mut self,
-        frame: Frame<'_>,
+        frame: Frame<'static>,
+        stream: Option<crate::StreamRequest<'_, '_>>,
     ) -> Result<crate::ExplicitFrameReport, ExplicitFrameFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(ExplicitFrameFailure(None));
         };
         controller
-            .detached_explicit_frames(frame, &mut Delay::new(), now_ms)
+            .detached_explicit_frames(frame, stream, &mut Delay::new(), now_ms)
             .map_err(|error| ExplicitFrameFailure(Some(error)))
     }
 }

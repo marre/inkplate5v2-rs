@@ -400,7 +400,8 @@ pub(crate) enum ExplicitError<I, T> {
 impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
     pub(crate) fn detached_explicit_frames<D: DelayNs>(
         &mut self,
-        frame: crate::Frame<'_>,
+        frame: crate::Frame<'static>,
+        stream: Option<crate::StreamRequest<'_, '_>>,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
     ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>>
@@ -416,7 +417,7 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let result = self.scan.detached_explicit_frames(frame);
+        let result = self.scan.detached_explicit_frames(frame, stream);
         let after = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
         match result {
             Err(primary) => Err(ExplicitError::Transfer {

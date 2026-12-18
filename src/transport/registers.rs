@@ -121,6 +121,8 @@ pub(crate) enum TransferError {
     ExplicitStorage,
     #[cfg(feature = "explicit-frame-demo")]
     ExplicitEncoding,
+    #[cfg(feature = "explicit-frame-demo")]
+    ExplicitWorker,
     Poll(PollError),
     Stop(StopFailure),
 }

@@ -16,6 +16,99 @@ const GUARD_WORDS: usize = 32;
 const ACTIVE_BYTES: usize = DRIVE_ROW_BYTES * 4;
 pub(crate) const ROW_STREAM_BYTES: usize = (DRIVE_ROW_BYTES + PAD_BYTES) * 4 + 3 * GUARD_WORDS * 2;
 pub(crate) const STAGED_BYTES: usize = 2 * ROW_STREAM_BYTES;
+pub(crate) const STREAM_SIZES: [usize; 3] = [8, 16, 32];
+pub(crate) const STREAM_ROWS: usize = 640;
+pub(crate) const HALF_BYTES: usize = 16 * ROW_STREAM_BYTES;
+pub(crate) const STREAM_BYTES: usize = 4 * HALF_BYTES;
+pub const COPY_STORAGE_BYTES: usize = STREAM_ROWS * ROW_STREAM_BYTES;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreamKind {
+    Prefilled,
+    SingleCpu,
+    DualCpu,
+    SingleOverlap,
+    DualOverlap,
+    PsramCopy,
+    SramWrite,
+}
+
+impl StreamKind {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Prefilled,
+        Self::SingleCpu,
+        Self::SingleOverlap,
+        Self::PsramCopy,
+        Self::SramWrite,
+        Self::DualCpu,
+        Self::DualOverlap,
+    ];
+
+    pub(crate) const fn dual(self) -> bool {
+        matches!(self, Self::DualCpu | Self::DualOverlap)
+    }
+
+    pub(crate) const fn dma(self) -> bool {
+        !matches!(self, Self::SingleCpu | Self::DualCpu)
+    }
+}
+
+/// One finite-block streaming trial. Times exclude the separate validation
+/// pass; EOF observed after a refill is not a physical underrun counter.
+#[derive(Clone, Copy, Debug)]
+pub struct StreamTrial {
+    pub kind: StreamKind,
+    pub rows_per_block: usize,
+    pub rows: usize,
+    pub elapsed_us: u64,
+    pub initial_fill_us: u64,
+    pub refill_count: usize,
+    pub refill_us: u64,
+    pub max_refill_us: u64,
+    pub core_wait_us: u64,
+    pub max_core_wait_us: u64,
+    pub dma_blocks: usize,
+    pub start_us: u64,
+    pub max_start_us: u64,
+    pub wait_us: u64,
+    pub max_wait_us: u64,
+    pub already_idle_after_refill: usize,
+    pub max_handoff_us: u64,
+    pub validation_us: u64,
+}
+
+impl StreamTrial {
+    pub(crate) const fn new(kind: StreamKind, rows_per_block: usize) -> Self {
+        Self {
+            kind,
+            rows_per_block,
+            rows: STREAM_ROWS,
+            elapsed_us: 0,
+            initial_fill_us: 0,
+            refill_count: 0,
+            refill_us: 0,
+            max_refill_us: 0,
+            core_wait_us: 0,
+            max_core_wait_us: 0,
+            dma_blocks: 0,
+            start_us: 0,
+            max_start_us: 0,
+            wait_us: 0,
+            max_wait_us: 0,
+            already_idle_after_refill: 0,
+            max_handoff_us: 0,
+            validation_us: 0,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct StreamReport {
+    pub copy_prepare_us: u64,
+    pub dual_requested: bool,
+    pub trials: [Option<StreamTrial>; 21],
+}
+
 
 pub(crate) const fn clock_matches(value: u32) -> bool {
     value & 0x002f_ffff == 0x0000_8102
@@ -23,6 +116,7 @@ pub(crate) const fn clock_matches(value: u32) -> bool {
 
 /// Little-endian FIFO pair: hardware emits upper half before lower half.
 /// Both halves carry the same data and control except for CL.
+#[inline(always)]
 const fn clock_pair(word: u16) -> [u8; 4] {
     ((word as u32) << 16 | (word | CL) as u32).to_le_bytes()
 }
@@ -69,6 +163,7 @@ impl FusedPhase {
         })
     }
 
+    #[inline(always)]
     pub(crate) fn fill_active(&self, source: &[u8; ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
         for (pair, dest) in source
             .as_chunks::<2>()
@@ -134,6 +229,7 @@ pub struct ExplicitFrameReport {
     pub clkm_conf: u32,
     pub sample_rate_conf: u32,
     pub fifo_conf: u32,
+    pub stream: Option<StreamReport>,
 }
 
 #[cfg(test)]
@@ -143,6 +239,18 @@ mod tests {
         scanline::pack_gray_row,
         waveform::{GrayPhase, PHASES},
     };
+
+    #[test]
+    fn stream_sizes_partition_equal_work() {
+        for rows in STREAM_SIZES {
+            assert_eq!(STREAM_ROWS % rows, 0);
+            assert_eq!(rows % 2, 0);
+            assert!(rows / 2 * ROW_STREAM_BYTES <= HALF_BYTES);
+        }
+        assert_eq!(STREAM_BYTES, 96 * 1024);
+        assert_eq!(COPY_STORAGE_BYTES, 983040);
+        assert_eq!(StreamKind::ALL.iter().filter(|kind| kind.dual()).count(), 2);
+    }
 
     #[test]
     fn exact_clock_and_plan() {

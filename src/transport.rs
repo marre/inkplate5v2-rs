@@ -271,14 +271,23 @@ impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
 #[cfg(feature = "demo")]
 pub(crate) mod probe;
 
+/// Demo-owned scratch and optional second-core token. Never retained by
+/// the production board. The static input to the benchmark is immutable.
+#[cfg(feature = "explicit-frame-demo")]
+pub struct StreamRequest<'a, 'd> {
+    pub copy_storage: &'a mut [u8],
+    pub cpu: Option<&'a mut esp_hal::system::CpuControl<'d>>,
+}
+
 #[cfg(feature = "explicit-frame-demo")]
 impl ScanSlot<'_> {
     pub(crate) fn detached_explicit_frames(
         &mut self,
-        frame: crate::Frame<'_>,
+        frame: crate::Frame<'static>,
+        stream: Option<StreamRequest<'_, '_>>,
     ) -> Result<crate::ExplicitFrameReport, ScanError> {
         self.active()?
-            .detached_explicit_frames(frame)
+            .detached_explicit_frames(frame, stream)
             .map_err(ScanError::Transfer)
     }
 }
