@@ -98,13 +98,29 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
         rows: usize,
         probe: &mut T::Probe,
         delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<UniformLogicReport, Error<I::Error, T::Error>> {
+        self.run_uniform_plan(
+            UniformPlan::from_rows(rows).ok_or(rows),
+            probe,
+            delay,
+            now_ms,
+        )
+    }
+
+    pub(crate) fn run_uniform_plan<D: DelayNs>(
+        &mut self,
+        plan: Result<UniformPlan, usize>,
+        probe: &mut T::Probe,
+        delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
     ) -> Result<UniformLogicReport, Error<I::Error, T::Error>> {
         if self.state != State::Idle {
             return Err(Error::Start(OperationError::InvalidState(self.state)));
         }
         self.state = State::Faulted;
-        let plan = UniformPlan::from_rows(rows).ok_or(Error::InvalidRows(rows))?;
+        let plan = plan.map_err(Error::InvalidRows)?;
+        let rows = plan.rows();
         logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
             .map_err(|error| Error::Start(OperationError::Logic(error)))?;
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
@@ -375,6 +391,30 @@ mod tests {
             Err(Error::Start(OperationError::InvalidState(State::Faulted)))
         ));
         assert_eq!(c.scan.measure_calls, 1);
+        assert_eq!(c.scan.quiesce_calls, 1);
+    }
+
+    #[test]
+    fn uniform_pair_rejects_asymmetric_counts_and_stays_faulted() {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.scan.counts = Some(UniformPlan::TwoAsymmetric.expected_counts());
+        let Err(Error::Counts {
+            plan: UniformPlan::TwoUniform,
+            cleanup,
+            ..
+        }) = c.run_uniform_plan(Ok(UniformPlan::TwoUniform), &mut (), &mut delay, || {
+            time.get()
+        })
+        else {
+            panic!("wrong pattern must fail")
+        };
+        assert!(cleanup.verified());
+        assert_eq!(c.state(), State::Faulted);
+        assert!(!c.scan.checked_release);
         assert_eq!(c.scan.quiesce_calls, 1);
     }
 

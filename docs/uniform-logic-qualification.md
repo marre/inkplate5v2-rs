@@ -95,6 +95,7 @@ rearming. While Faulted, only STATUS and RECOVER remain available.
 | --- | ---: | --- | --- |
 | `ARM UNIFORM 1` | 1 | slot 0 = 0x55; slot 1 = 0xaa unused slot trap; one descriptor, EOF only | CL=336, SPH-low=320, LE=1, D0=320, D1=0 |
 | `ARM UNIFORM 2` | 2 | two distinct staged rows: slot 0 = 0x55, slot 1 = 0xaa; descriptor 0→slot 0, 1→slot 1, EOF last only | CL=672, SPH-low=640, LE=2, D0=320, D1=320 |
+| `ARM UNIFORM 2 AA` | 2 | diagnostic pair only, both slots 0xaa, same 0→1 order and EOF as asymmetric pair | CL=672, SPH-low=640, LE=2, D0=0, D1=640 |
 | `ARM UNIFORM 32` | 32 | 32 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
 | `ARM UNIFORM 720` | 720 | 720 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
 
@@ -436,3 +437,16 @@ gate remains closed. For further isolation, compare the same 0xaa
 pattern on a two-descriptor chain with the passing asymmetric pair,
 keeping both buffer locations fixed. The present trials confound the
 pattern with the number of descriptors.
+
+
+## Two-row payload control
+
+For this isolation run, qualify one row and the normal asymmetric pair
+on the same build. After each verified pass, use a fresh boot and confirm
+Idle. End with `ARM UNIFORM 2 AA`. The control changes only the first
+row from 0x55 to 0xaa, keeping the descriptor links, addresses within the
+arena, timing words and stop checks fixed. Require the serial marker
+`Pair control: 0xaa / 0xaa` and the separate five-count expectation above.
+The total D0/D1 counts cannot detect swapped identical payloads. Retain
+the asymmetric test and the descriptor address checks. Stop after the
+control, even if it passes. It cannot qualify 32 or 720 rows.

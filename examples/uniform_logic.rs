@@ -81,7 +81,7 @@ fn main() -> ! {
     );
     let _ = writeln!(
         serial,
-        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 32 | ARM UNIFORM 720"
+        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 32 | ARM UNIFORM 720"
     );
     let _ = writeln!(
         serial,
@@ -124,6 +124,7 @@ fn main() -> ! {
                                     command,
                                     b"ARM UNIFORM 1"
                                         | b"ARM UNIFORM 2"
+                                        | b"ARM UNIFORM 2 AA"
                                         | b"ARM UNIFORM 32"
                                         | b"ARM UNIFORM 720"
                                 ) =>
@@ -131,13 +132,21 @@ fn main() -> ! {
                             watchdog.feed();
                             let rows = match command {
                                 b"ARM UNIFORM 1" => 1,
-                                b"ARM UNIFORM 2" => 2,
+                                b"ARM UNIFORM 2" | b"ARM UNIFORM 2 AA" => 2,
                                 b"ARM UNIFORM 32" => 32,
                                 _ => 720,
                             };
                             let _ = writeln!(serial, "Uniform logic start: rows={rows}");
+                            let control = command == b"ARM UNIFORM 2 AA";
+                            if control {
+                                let _ = writeln!(serial, "Pair control: 0xaa / 0xaa");
+                            }
                             let start = Instant::now();
-                            let result = board.display().uniform_logic(rows, &mut counters);
+                            let result = if control {
+                                board.display().uniform_pair_control(&mut counters)
+                            } else {
+                                board.display().uniform_logic(rows, &mut counters)
+                            };
                             let elapsed_us = start.elapsed().as_micros();
                             let _ = writeln!(
                                 serial,

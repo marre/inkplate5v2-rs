@@ -46,6 +46,7 @@ pub struct UniformCounts {
 pub(crate) enum UniformPlan {
     Single,
     TwoAsymmetric,
+    TwoUniform,
     Uniform32,
     Uniform720,
 }
@@ -61,9 +62,10 @@ impl UniformCounts {
 }
 
 impl UniformPlan {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Single,
         Self::TwoAsymmetric,
+        Self::TwoUniform,
         Self::Uniform32,
         Self::Uniform720,
     ];
@@ -81,7 +83,7 @@ impl UniformPlan {
     pub(crate) const fn rows(self) -> usize {
         match self {
             Self::Single => 1,
-            Self::TwoAsymmetric => 2,
+            Self::TwoAsymmetric | Self::TwoUniform => 2,
             Self::Uniform32 => 32,
             Self::Uniform720 => 720,
         }
@@ -90,18 +92,18 @@ impl UniformPlan {
     pub(crate) const fn plan(self) -> Plan {
         match self {
             Self::Single => Plan::Single,
-            Self::TwoAsymmetric => Plan::Asymmetric,
+            Self::TwoAsymmetric | Self::TwoUniform => Plan::Asymmetric,
             Self::Uniform32 => Plan::Uniform32,
             Self::Uniform720 => Plan::Uniform720,
         }
     }
 
-    /// Two distinct staged rows. Slot zero is 0x55 (D0 high, D1 low);
-    /// slot one is 0xaa (D0 low, D1 high). Uniform chains repeat slot
-    /// zero; the unused slot-one pattern exposes a wrong slot pointer.
+    /// Both pairs use distinct addresses. The control changes only
+    /// the first payload. Longer chains keep slot one as a pointer trap.
     pub(crate) const fn patterns(self) -> (u8, u8) {
         match self {
             Self::Single | Self::TwoAsymmetric => (0x55, 0xaa),
+            Self::TwoUniform => (0xaa, 0xaa),
             Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
         }
     }
@@ -111,7 +113,7 @@ impl UniformPlan {
         let (d0_high, d1_high) = match self {
             Self::Single => (320, 0),
             Self::TwoAsymmetric => (320, 320),
-            Self::Uniform32 | Self::Uniform720 => (0, (rows * 320) as u16),
+            Self::TwoUniform | Self::Uniform32 | Self::Uniform720 => (0, (rows * 320) as u16),
         };
         UniformCounts {
             cl: (rows * 336) as u16,
@@ -171,6 +173,27 @@ mod tests {
         explicit_frame::{ROW_STREAM_BYTES, encode_drive},
         waveform::DRIVE_ROW_BYTES,
     };
+
+    #[test]
+    fn uniform_pair_changes_only_first_payload_at_fixed_addresses() {
+        let control = UniformPlan::TwoUniform;
+        assert_eq!(control.rows(), 2);
+        assert_eq!(control.patterns(), (0xaa, 0xaa));
+        assert_eq!(control.plan(), UniformPlan::TwoAsymmetric.plan());
+        assert_eq!(control.plan().entry(0), Some((0, Some(1))));
+        assert_eq!(control.plan().entry(1), Some((1, None)));
+        assert_eq!(control.plan().entry(2), None);
+        assert_eq!(
+            control.expected_counts(),
+            UniformCounts {
+                cl: 672,
+                sph_low: 640,
+                le: 2,
+                d0_high: 0,
+                d1_high: 640
+            }
+        );
+    }
 
     #[test]
     fn row_counts_map_to_plans_and_patterns() {
@@ -245,7 +268,7 @@ mod tests {
             let rows = plan.rows();
             let counts = match plan {
                 UniformPlan::Single => ra,
-                UniformPlan::TwoAsymmetric => (
+                UniformPlan::TwoAsymmetric | UniformPlan::TwoUniform => (
                     ra.0 + rb.0,
                     ra.1 + rb.1,
                     ra.2 + rb.2,
