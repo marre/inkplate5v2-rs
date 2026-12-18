@@ -51,5 +51,9 @@ jobs:
         run: cargo build --release --example demo --features explicit-input-controls --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build opt-in detached 80 MHz PSRAM comparison
         run: cargo build --release --example demo --features explicit-input-controls,explicit-psram-80 --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build APP-off Normal LUT4 control
+        run: cargo build --release --example demo --features explicit-input-controls,explicit-normal-control --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build APP-off Normal 80 MHz LUT4 opt-in control
+        run: cargo build --release --example demo --features explicit-input-controls,explicit-normal-control,explicit-psram-80 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build logic-only explicit uniform qualification
         run: cargo build --release --example uniform_logic --features explicit-uniform-logic --target xtensa-esp32-none-elf -Zbuild-std=core
