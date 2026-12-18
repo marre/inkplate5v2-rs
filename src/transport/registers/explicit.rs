@@ -468,7 +468,7 @@ impl DetachedScan<'_> {
     fn finish_chain_observed(
         &mut self,
         start: u64,
-        mut observe: impl FnMut(Option<u64>),
+        observe: impl FnMut(Option<u64>),
     ) -> Result<(u64, u64), TransferError> {
         let regs = I2S1::regs();
         let observe = core::cell::RefCell::new(observe);

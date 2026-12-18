@@ -145,6 +145,15 @@ impl<'d> PadCounters<'d> {
         self.begin_row();
     }
 
+    /// Reset each counter between verified chains without stopping the
+    /// capture. Any edge after this point fails the next pre-start check.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn clear_uniform_capture(&self) {
+        for unit in self.units() {
+            unit.clear();
+        }
+    }
+
     #[cfg(feature = "explicit-uniform-logic")]
     pub(crate) fn pause_uniform_capture(&self) {
         // Keep the unconditional clock counter running until last.

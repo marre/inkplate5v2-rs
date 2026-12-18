@@ -179,6 +179,11 @@ pub(crate) enum TransferError {
     PreStartEdges(crate::explicit_frame::uniform::UniformCounts),
     #[cfg(feature = "explicit-uniform-logic")]
     UniformDescriptor(usize),
+    #[cfg(feature = "explicit-uniform-logic")]
+    EofDescriptor {
+        expected: u32,
+        observed: u32,
+    },
     #[cfg(feature = "explicit-frame-demo")]
     ExplicitProfile,
     #[cfg(feature = "explicit-frame-demo")]

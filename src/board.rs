@@ -300,6 +300,23 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| UniformLogicFailure(Some(error)))
     }
 
+    /// Bounded logic-only session of 720-row chains (2, 8 or 49 frames).
+    /// One-shot: every outcome leaves Faulted; never requests bias or OE.
+    #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn uniform_session(
+        &mut self,
+        chains: usize,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::UniformSessionReport, UniformLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(UniformLogicFailure(None));
+        };
+        let result = controller.uniform_session(chains, counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| UniformLogicFailure(Some(error)))
+    }
+
     /// Explicitly authorized demo-only bias ramp and immediate shutdown.
     /// OE stays low, no rows or frame clocks are sent, and success is
     /// digital evidence only. Never call before staged logic validation.

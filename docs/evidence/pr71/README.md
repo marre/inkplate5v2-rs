@@ -66,14 +66,47 @@ requested.
 | Did alternating addresses fix the 32-row failure? | [Alternating slots 0 and 2](e8e5ace.log) | No. The experimental change was reverted. |
 | Can identical data or a repeated address work at two rows? | [Identical data](a9fa15a.log), [shared address](46b92c6.log) | Yes. Both short controls passed. |
 
+## Profile rationale, reproduction, audit and detached 0x89 runs
+
+- `3f91d3b` clean rebuild (`cargo +esp clean -p inkplate5v2 --release`
+  then the staged release command with archived Cargo.lock) reproduced ELF
+  `af6d141c070a4bfe204f40347f76082866e36f986f6284650b0752708f99e1e5`
+  exactly.
+- Why `TX_STOP_EN` was originally set (native auto-stop rationale, PR #69
+  profile copy, HAL parallel setup, TRM register 22.28, inference vs
+  proven history), termination/underrun audit and limitations are recorded
+  in the [qualification document](../../uniform-logic-qualification.md#2026-12-18-profile-rationale-build-reproduction-and-termination-audit).
+  The earlier `0x189` PR #70 benchmarks measured DMA consumption/time, not
+  verified output; native 8-bit profile is unchanged.
+- Detached `demo --features explicit-frame-demo` build at `3f91d3b`
+  (ELF `f216b5e9e20ef0e739aaa054387ea18cb5019f5a19b01837a361b2e884f6878f`,
+  Evenodd APP active, 4 MiB PSRAM, F80mS40m) passed:
+  - `BENCH EXPLICIT FRAME`: frame trials `(rows, prepare_us, elapsed_us)`
+    `(2, 196, 124)`, `(32, 130, 783)`, `(720, 457, 17347)`; readbacks
+    `clkm_conf=1081602`, `sample_rate_conf=4259905`, `fifo_conf=1652768`.
+    [Log](f216b5e-explicit-frame.log).
+  - `BENCH STREAM SINGLE`: all 15 single-core stream cases validated;
+    representative elapsed µs 8/16/32 rows — Prefilled 18087/17980/18932,
+    SingleCpu 57546/57385/57203, SingleOverlap 62014/60921/60120,
+    PsramCopy 75071/72197/71639, SramWrite 17289/16483/15990;
+    `copy_prepare_us=203140`. [Log](f216b5e-stream-single.log).
+  These are detached timing-only measurements with pads disconnected, not
+  routed output/physical/optical evidence and not an APP-off Normal baseline.
+- Prepared but **not device-run or authorized**: bounded multi-frame
+  `ARM SESSION 2`, `ARM SESSION 8`, `ARM SESSION 49` logic-only session
+  procedure, exact non-wrapping PCNT accumulation, EOF-descriptor readback
+  and storage reuse guard. See the qualification document section and
+  expected totals. Working-tree session candidate ELF
+  `aac55a88ed76599dfe69f661c4e6ed257dc9338b01c17e41513d31f9ac7630cb`
+  built and host/target checked; no session hardware result is claimed.
+
 ## Verification
 
-On the final source: rustfmt, Clippy `--all-targets -D warnings`, default
-host tests (149 lib tests plus integration/doc tests),
-`transport-profile,lean-transport` lib tests (152), uniform-feature lib
-tests (149), ESP32 library check, and release builds for the CI demo
-feature matrix plus `uniform_logic` passed. Cargo warned about the unused
-`embedded-graphics-core` build dependency. CI and independent Codex review
-on the exact final head remain required before merge. The complete
-procedure and limits are in the
+On the current candidate: rustfmt, Clippy `--all-targets -D warnings`,
+host tests (161 default lib tests, 164 transport-profile/lean lib tests,
+161 uniform-feature lib tests plus integration/doc tests), ESP32 library
+check and all CI release builds including `uniform_logic` passed. Cargo
+warned about the unused `embedded-graphics-core` build dependency. CI and
+independent Codex review on the exact final head remain required before
+merge. The complete procedure and limits are in the
 [qualification document](../../uniform-logic-qualification.md).

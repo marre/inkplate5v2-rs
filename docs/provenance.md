@@ -161,6 +161,24 @@ pinned HAL PAC register reads and observed hardware behavior. They are
 read-only diagnostics and do not replace PCNT checks, scope timing or
 powered validation.
 
+## Bounded uniform session and exact PCNT accumulation
+
+Original Apache-2.0 code in `explicit_frame/uniform.rs`,
+`power/lifecycle/uniform.rs`, `transport/registers/explicit/uniform.rs`,
+`transport/probe.rs`, `transport.rs`, `board.rs` and `examples/uniform_logic.rs`
+adds a bounded 2/8/49-chain 720-row session sequence, storage reuse only
+after proven chain completion, EOF-descriptor readback and bounded
+non-wrapping PCNT accumulation. The cleaning/parking pattern sequence reuses
+this repository's own `refresh_plan`; descriptor layout and DMA/timing
+semantics reuse the existing explicit chain and pinned HAL/TRM references.
+The exact-accumulation proof is a bounded software snapshot strategy based
+on the configured 16 MHz CL profile and the existing monotonic poll
+deadline, not an independent physical counter. No EPDPi or vendor source is
+imported. The session hardware procedure is prepared for separate operator
+authorization and has not been device-run; no hardware readiness is claimed.
+Detached `0x89` benchmark logs are original code measurements on one board;
+earlier `0x189` PR #70 timings remain DMA/timing diagnostics only.
+
 The explicit GPIO enable correction is original code based on the
 [ESP32 TRM v5.9 chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=147),
 the pinned esp-hal routing semantics and

@@ -81,7 +81,7 @@ fn main() -> ! {
     );
     let _ = writeln!(
         serial,
-        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 3 | ARM UNIFORM 4 | ARM UNIFORM 8 | ARM UNIFORM 16 | ARM UNIFORM 32 | ARM UNIFORM 720"
+        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 3 | ARM UNIFORM 4 | ARM UNIFORM 8 | ARM UNIFORM 16 | ARM UNIFORM 32 | ARM UNIFORM 720 | ARM SESSION 2 | ARM SESSION 8 | ARM SESSION 49"
     );
     let _ = writeln!(
         serial,
@@ -132,9 +132,22 @@ fn main() -> ! {
                                         | b"ARM UNIFORM 16"
                                         | b"ARM UNIFORM 32"
                                         | b"ARM UNIFORM 720"
+                                        | b"ARM SESSION 2"
+                                        | b"ARM SESSION 8"
+                                        | b"ARM SESSION 49"
                                 ) =>
                         {
                             watchdog.feed();
+                            let session = matches!(
+                                command,
+                                b"ARM SESSION 2" | b"ARM SESSION 8" | b"ARM SESSION 49"
+                            );
+                            let chains = match command {
+                                b"ARM SESSION 2" => 2,
+                                b"ARM SESSION 8" => 8,
+                                b"ARM SESSION 49" => 49,
+                                _ => 0,
+                            };
                             let rows = match command {
                                 b"ARM UNIFORM 1" => 1,
                                 b"ARM UNIFORM 2"
@@ -147,7 +160,11 @@ fn main() -> ! {
                                 b"ARM UNIFORM 32" => 32,
                                 _ => 720,
                             };
-                            let _ = writeln!(serial, "Uniform logic start: rows={rows}");
+                            if session {
+                                let _ = writeln!(serial, "Uniform session start: chains={chains}");
+                            } else {
+                                let _ = writeln!(serial, "Uniform logic start: rows={rows}");
+                            }
                             let repeat = command == b"ARM UNIFORM 2 REPEAT";
                             let control = repeat || command == b"ARM UNIFORM 2 AA";
                             if control {
@@ -157,17 +174,27 @@ fn main() -> ! {
                                 );
                             }
                             let start = Instant::now();
-                            let result = if control {
-                                board.display().uniform_pair_control(repeat, &mut counters)
+                            if session {
+                                let result = board.display().uniform_session(chains, &mut counters);
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Uniform session: {result:?}; state={:?}; operation_us={elapsed_us}",
+                                    board.state()
+                                );
                             } else {
-                                board.display().uniform_logic(rows, &mut counters)
-                            };
-                            let elapsed_us = start.elapsed().as_micros();
-                            let _ = writeln!(
-                                serial,
-                                "Uniform logic: {result:?}; state={:?}; operation_us={elapsed_us}",
-                                board.state()
-                            );
+                                let result = if control {
+                                    board.display().uniform_pair_control(repeat, &mut counters)
+                                } else {
+                                    board.display().uniform_logic(rows, &mut counters)
+                                };
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Uniform logic: {result:?}; state={:?}; operation_us={elapsed_us}",
+                                    board.state()
+                                );
+                            }
                             if let Some(progress) = counters.uniform_progress() {
                                 let _ = writeln!(serial, "Chain progress: {progress:?}");
                             }

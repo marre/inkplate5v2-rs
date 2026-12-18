@@ -210,6 +210,12 @@ not part of the count acceptance gate, and contains:
   overhead and is not a physical row-cadence measurement. `complete_us`
   is when total EOF and TX idle were first observed; `chain_us` is after
   the checked stop.
+- `exact`, `exact_max_gap_us`, `exact_updates`: non-wrapping PCNT totals
+  accumulated from bounded snapshots (`MAX_EXACT_GAP_US=1000`, plausible
+  edge-rate bound 32/µs + 128 slack). Any reversed timestamp, larger gap,
+  zero-gap change or implausible delta makes `exact` `None`. One-shot and
+  session reports require exact totals to match the expected raw totals;
+  missing/mismatched exact totals fail closed as a count error.
 - `end_i2s`: raw read-only snapshot after the chain:
   `I2sProgress { out_link, outlink_dscr, outlink_dscr_bf0,
   outlink_dscr_bf1, out_eof_des, out_eof_bfr_des, int_raw, state, conf,
@@ -707,4 +713,235 @@ clearing TX_START, and checking idle/TX_START readback. Bias, OE, GMODE,
 SPV, PWRUP and VCOM remained inactive; no refresh was requested. Powered
 refresh and the physical 720-row question remain outside this test and
 require separate authorization as documented.
+
+## 2026-12-18 profile rationale, build reproduction and termination audit
+
+### Why `TX_STOP_EN` was originally set
+
+- The native 8-bit profile in `src/scan_profile.rs` writes CONF1 `0x108`
+  (TX_PCM_BYPASS | TX_STOP_EN). `docs/i2s-transport.md` records the
+  2026-12-16 free-running experiments where variants without auto-stop
+  overshot 336 CL counts (for example G2X0 743 rows at 336 and 2137 at
+  345 per boot); the decision was to retain automatic TX stop and strict
+  336/320/1 acceptance. The native checked single-row transfer waits for
+  total EOF and TX_IDLE while TX_START is still set before requesting
+  stop (`src/transport/registers.rs::transfer`); that the native wait
+  depends on auto-stop to reach TX_IDLE at FIFO empty is an inference
+  from the code and TRM behavior, not a separately proven hardware
+  mechanism. The native profile is intentionally unchanged.
+- The explicit 16-bit profile was introduced in commit `7b1f020` by
+  copying PR #69's measured detached register set
+  (`src/transport/registers/timing_dma.rs` at `44cc8b0` wrote
+  `tx_stop_en`, `rx_pcm_bypass` and `tx_pcm_bypass`; the pinned HAL's
+  parallel 16-bit setup also sets `tx_stop_en`). The PAC reset value of
+  CONF1 is `0x89`; `0x189` is `0x89` plus `TX_STOP_EN` (bit 8). The
+  PR #70 detached benchmarks never routed pads or counted pad edges:
+  they measured CPU/DMA consumption and elapsed time, not verified
+  waveform throughput. Earlier PR #70 timings at `0x189` must not be
+  presented as verified output throughput.
+- TRM v5.9 register 22.28 describes `TX_STOP_EN` as: "Set this bit and
+  the transmitter will stop transmitting BCK signal and WS signal when
+  tx FIFO is empty." In this explicit LCD parallel profile the word
+  stream drives the parallel side continuously across a finite
+  multi-descriptor chain. The same-build A/B control (same descriptors,
+  payloads, clock, timing and stop checks; CONF1 `0x189` → `0x89`)
+  showed the output freeze with the bit set and exact counts with it
+  clear. The exact internal gating mechanism during the freeze was not
+  established by register readback; the empirical output/count result
+  is what was proven on this board. Do not generalize this profile
+  change to other boards, clock modes or waveform schedules without
+  validation.
+- The invariant is host-tested: `EXPLICIT_CONF1 = 0x89` sets
+  TX_PCM_CONF bit 0, TX_PCM_BYPASS bit 3 and RX_PCM_BYPASS bit 7 and
+  leaves `TX_STOP_EN` bit 8 clear; `configure()` writes and verifies
+  that exact readback. The native 8-bit profile is untouched.
+
+### Build reproduction and detached `0x89` benchmarks
+
+- A clean rebuild of the committed source `3f91d3b` (`cargo +esp clean -p
+  inkplate5v2 --release --target xtensa-esp32-none-elf`, then the staged
+  release command and archived Cargo.lock) reproduced ELF SHA-256
+  `af6d141c070a4bfe204f40347f76082866e36f986f6284650b0752708f99e1e5`
+  exactly.
+- The detached `demo --features explicit-frame-demo` build at the same
+  source/compiler/lockfile produced ELF SHA-256
+  `f216b5e9e20ef0e739aaa054387ea18cb5019f5a19b01837a361b2e884f6878f`.
+  Both commands ran on the same ESP32 v3.1 board (Evenodd, 4 MiB PSRAM
+  detected, F80mS40m, APP started; not the APP-off Normal baseline).
+  `BENCH EXPLICIT FRAME` returned Ok with frame trials (rows, prepare_us,
+  elapsed_us): `(2, 196, 124)`, `(32, 130, 783)`, `(720, 457, 17347)`;
+  encoder trials two-stage 629510–630363 µs, fused direct
+  496794–496808 µs, fused cached 499907–499919 µs; reference validation
+  3236242 µs; register readbacks `clkm_conf=1081602`,
+  `sample_rate_conf=4259905`, `fifo_conf=1652768`; `stream=None`.
+  [Log](evidence/pr71/f216b5e-explicit-frame.log).
+- A fresh boot ran `BENCH STREAM SINGLE` with the same build and ELF:
+  all 15 single-core stream cases returned and validated, terminal
+  Faulted. Representative elapsed µs for 8/16/32-row blocks: Prefilled
+  18087/17980/18932, SingleCpu 57546/57385/57203, SingleOverlap
+  62014/60921/60120, PsramCopy 75071/72197/71639, SramWrite
+  17289/16483/15990; `copy_prepare_us=203140`, `dual_requested=false`.
+  [Log](evidence/pr71/f216b5e-stream-single.log).
+- These remain detached timing-only benchmarks with pads disconnected;
+  they do not establish routed output, physical timing or optical
+  behavior. They update the earlier `0x189` detached observations with
+  the corrected `0x89` profile; compare them only on matched boundaries.
+
+### FIFO drain, final descriptor and termination audit
+
+- **Fresh EOF and stop**: `start_chain` clears only observed pending
+  interrupt bits, rejects stale `out_total_eof`/`out_dscr_err`, resets
+  TX FIFO/DMA/TX after `verify_stopped`, checks the prepared descriptor
+  list (contiguous next links, buffer, size, length, owner, last-only
+  EOF) without following pointers, requires zero pre-start PCNT counts,
+  sets `dma_pending` with a fence before `OUTLINK_START`, waits bounded
+  FIFO readiness, then guards and sets `TX_START`.
+  `finish_chain_observed` waits with the existing 50 ms/1M-poll/monotonic
+  deadline for `out_total_eof && tx_idle && !out_dscr_err`; it does not
+  treat DMA EOF alone as completion. After success it requests link
+  stop, clears `TX_START`, waits bounded for `!tx_start && tx_idle` with
+  no descriptor error, fences and clears `dma_pending`. On failure the
+  same stop path is attempted and the primary and stop results are
+  retained.
+- **Final EOF descriptor**: the uniform chain now reads
+  `I2S_OUT_EOF_DES_ADDR` after the checked stop and rejects
+  `EofDescriptor { expected, observed }` unless it equals
+  `descriptor_base + (rows - 1) * 12`. The earlier `3f91d3b` logs already
+  showed matching final descriptor addresses; this check is added to
+  the current candidate before further hardware qualification.
+- **TX_IDLE semantics with auto-stop clear**: TRM defines `TX_IDLE` as
+  transmitter idle (1) or busy (0); the pinned HAL notes it can remain
+  high briefly after `TX_START`, and `start_chain` keeps a 1 µs guard
+  before completion polling. With `TX_STOP_EN` clear the transmitter
+  continues BCK/WS when FIFO is empty; observed end snapshots reported
+  `state=1` only after the full rows and unchanged handover counts. PCNT
+  cannot detect the final clockless guard duration (the last 32
+  SPH-only guard words contain no CL or LE edges), so scope validation
+  remains required. Do not infer final guard emission from PCNT totals
+  or DMA EOF alone.
+- **Ownership and reuse**: the singleton `CLAIMED` guard is terminal per
+  boot. The one-shot path claims static DMA storage once. The session
+  path claims once at session start and stores the references in the
+  scan owner; each chain reinitializes and CPU-checks descriptors and
+  re-encodes the row buffers after `verify_stopped`/`reset_stopped`.
+  Storage is reusable for a subsequent chain only after fresh EOF,
+  checked stop, final EOF descriptor check and controller verification
+  of counts/inactive controls for the previous chain. Any error marks
+  storage non-reusable, latches Faulted and runs cleanup; no `Drop`
+  release, automatic retry or rearm exists. A timeout retains ownership.
+- **Underrun with `TX_STOP_EN` clear**: TRM says the transmitter
+  continues transmitting BCK/WS when the FIFO is empty. An underrun that
+  replaced words in active/padding pairs or LE would change the
+  CL/SPH-low/D0/D1/LE totals; exact and residue totals matched expected
+  on the final 1–720-row runs (and in-flight samples accumulated), so no
+  underrun affecting clocked words was observed in those runs. It cannot
+  exclude underrun confined to the clockless final guard words or exact
+  row-boundary gaps/setup/hold; no deliberate underrun or fault-injection
+  test was performed. Physical scope and panel qualification remain
+  separate gates.
+- **Driven handover and cleanup**: after a successful chain,
+  `quiesce_uniform` stops DMA/TX, requires CL low while driven, preloads
+  the latch low and switches DATA19 to GPIO while still driven, detaches
+  the other lanes with output disable before route disconnect and latch
+  low, waits 2 µs, confirms CL still driven low, pauses PCNT with CL
+  last, disables CL output, waits 2 µs, and requires released high with
+  unchanged CL counts (`ClockRelease`). The controller reads final
+  counts after cleanup and rejects any change (`Handover`); a route is
+  never changed while driven high. LE is detached low and its PCNT total
+  is part of the unchanged-count check. Digital release checks cannot
+  prove absence of high-impedance glitches or analog behavior.
+
+## Bounded multi-frame session test (prepared; separate authorization required)
+
+The current working-tree candidate extends the qualification example
+with three bounded session commands inside the same opt-in
+`explicit-uniform-logic` firmware. **No device run of the new session
+commands has been performed or authorized yet; this section prepares
+the test.**
+
+### Session design
+
+- One armed session on a single core runs a fixed number of 720-row
+  uniform chains (2, 8 or 49) with the checked logic supply/clock gate
+  only; bias, OE, GMODE, SPV, PWRUP and VCOM stay inactive throughout.
+- `ARM SESSION 2`: two chains, patterns `0xaa, 0x55`.
+- `ARM SESSION 8`: eight chains, patterns `0xaa, 0x55, 0x00, 0xff`
+  repeated twice.
+- `ARM SESSION 49`: 48 cleaning frames in the documented refresh-plan
+  order followed by the `0xff` parking frame (49 uniform chains; image
+  phases are not part of this uniform-only test).
+- Each chain uses 720 descriptors all pointing to slot zero; slot one
+  holds a pointer trap pattern (`pattern ^ 0xc0`) chosen to flip both
+  observed data bits so a wrong-slot descriptor changes D0/D1 totals.
+  Descriptors are reset and independently CPU-checked before every
+  chain; buffer ownership and the singleton `CLAIMED` guard stay
+  terminal.
+- Per frame the controller requires: fresh total EOF, expected final
+  EOF descriptor, `TX_IDLE`, checked link stop/TX_START clear, residue
+  and exact PCNT counts matching the frame pattern, descriptor ownership
+  and reset, and a fresh `verify_refresh_logic` check of inactive
+  controls after the frame. Any mismatch, timeout, exact-accumulator
+  ambiguity, control failure, unexpected between-frame edge or unknown
+  state stops immediately, preserves the primary and cleanup results,
+  and never retries.
+- PCNT counters stay running across frames. Before clearing for the next
+  frame the controller reads all five counters and requires the totals
+  still match the previous frame (detects dead-time CL/LE/data edges),
+  then clears the counters; the next chain's pre-start check requires
+  all zeros after reset/preparation. At session end the normal
+  driven-low GPIO0 handover, detach, CL pause/release check and final
+  unchanged-count check run, followed by verified digital shutdown;
+  every outcome leaves the controller Faulted.
+- `UniformExactCounts` accumulates non-wrapping 64-bit totals from
+  bounded snapshots (`MAX_EXACT_GAP_US=1000`; plausible-edge sanity
+  bound). A gap over 1 ms, reversed timestamp, zero-gap change or
+  implausible delta makes exact totals unavailable and fails closed
+  rather than trusting a wrapping residue. This relies on the fixed
+  16 MHz CL profile and bounded polling; it is not an independent
+  physical edge counter.
+- The session report prints `frames`, aggregate `exact` totals,
+  `chains_us` sum/min/max, `prepare_us` sum, `stop_us` sum, `setup_us`,
+  `verify_us`, `shutdown_us` (setup/verify/shutdown are
+  millisecond-resolution buckets converted to µs), `max_gap_us`,
+  `exact_updates` and aggregate CPU pad tally. `Chain progress` for the
+  final frame still prints per-frame diagnostics.
+
+Expected session totals (exact, non-wrapping):
+
+| Command | Frames | CL | SPH-low | LE | D0 high | D1 high |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ARM SESSION 2` | 2 | 483840 | 460800 | 1440 | 230400 | 230400 |
+| `ARM SESSION 8` | 8 | 1935360 | 1843200 | 5760 | 921600 | 921600 |
+| `ARM SESSION 49` | 49 | 11854080 | 11289600 | 35280 | 5299200 | 5529600 |
+
+### Operator procedure (seek explicit authorization before running)
+
+Record board revision, jumpers, known-good full-flash backup and ROM
+recovery, obtain explicit operator approval for this session procedure,
+exact revision/ELF and stages before flashing or routing; no unattended
+commands, retries or power. Use the same review/build/archive steps
+above (`git rev-parse HEAD`, `git status --short`, `rustc +esp -Vv`,
+release build, `sha256sum Cargo.lock "$ELF"`; archive lockfile and ELF),
+flash with espflash, and confirm `Initialize: Ok(()); state=Idle` and
+`STATUS` Idle on every fresh boot. Then run one command per fresh boot
+in order:
+
+1. `ARM SESSION 2`. Require an Ok session report with `frames: 2`,
+   exact totals above, finite per-frame checks, `state=Faulted`, and a
+   `Chain progress` line; verified digital cleanup is required.
+2. `ARM SESSION 8` on a fresh boot. Require `frames: 8` and exact totals
+   above, plus `stop_us`/`setup_us`/`verify_us`/`shutdown_us` present
+   and `max_gap_us <= 1000`.
+3. `ARM SESSION 49` on a fresh boot. Require `frames: 49` and exact
+   totals above; the 49th pattern is parking `0xff`. For repeatability,
+   compare independent approved fresh-boot passes of the same stage and
+   ELF.
+
+Stop on any error, mismatch, exact-status Missing/Mismatch, timeout,
+unexpected reset, unexpected control activity or timing uncertainty.
+Preserve the complete primary and cleanup report; do not reset to retry
+or advance; `RECOVER` is supervised containment only. Keep native
+fallback, no powered refresh, no scope/analog/optical claims. The
+session report and this procedure remain logic-only functional evidence.
+
 

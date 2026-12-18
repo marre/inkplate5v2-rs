@@ -46,6 +46,154 @@ pub struct UniformCounts {
 /// Bit order: 0 = CL, 1 = SPH, 2 = LE, 3 = D0, 4 = D1.
 pub const TAP_LANE_MASK: u8 = 0x1f;
 
+pub(crate) const SESSION_ROWS: usize = 720;
+
+/// Maximum elapsed time between counter snapshots for exact accumulation.
+/// At the configured 16 MHz CL ceiling this bounds each interval well
+/// below one 65536-edge wrap; a larger gap or implausible delta rejects
+/// exact accumulation rather than trusting a wrapping residue.
+pub const MAX_EXACT_GAP_US: u32 = 1000;
+const MAX_EDGES_PER_US: u64 = 32;
+const EDGE_SLACK: u64 = 128;
+
+/// Non-wrapping PCNT totals accumulated from bounded snapshots.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct UniformExactCounts {
+    pub cl: u64,
+    pub sph_low: u64,
+    pub le: u64,
+    pub d0_high: u64,
+    pub d1_high: u64,
+}
+
+impl UniformExactCounts {
+    pub(crate) const ZERO: Self = Self {
+        cl: 0,
+        sph_low: 0,
+        le: 0,
+        d0_high: 0,
+        d1_high: 0,
+    };
+
+    pub(crate) const fn add(self, other: Self) -> Self {
+        Self {
+            cl: self.cl + other.cl,
+            sph_low: self.sph_low + other.sph_low,
+            le: self.le + other.le,
+            d0_high: self.d0_high + other.d0_high,
+            d1_high: self.d1_high + other.d1_high,
+        }
+    }
+
+    pub(crate) const fn residues(self) -> UniformCounts {
+        UniformCounts {
+            cl: self.cl as u16,
+            sph_low: self.sph_low as u16,
+            le: self.le as u16,
+            d0_high: self.d0_high as u16,
+            d1_high: self.d1_high as u16,
+        }
+    }
+}
+
+/// Hardware edge totals for a uniform logical row byte. D0/D1 output bits
+/// come from logical bits 6/7 after the right-to-left pixel reversal.
+pub(crate) const fn uniform_exact(pattern: u8, rows: usize) -> UniformExactCounts {
+    let rows = rows as u64;
+    UniformExactCounts {
+        cl: rows * 336,
+        sph_low: rows * 320,
+        le: rows,
+        d0_high: if pattern & 0x40 != 0 { rows * 320 } else { 0 },
+        d1_high: if pattern & 0x80 != 0 { rows * 320 } else { 0 },
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CountAccumulator {
+    last_counts: UniformCounts,
+    last_us: u32,
+    total: UniformExactCounts,
+    max_gap_us: u32,
+    updates: u32,
+    valid: bool,
+}
+
+impl Default for CountAccumulator {
+    fn default() -> Self {
+        Self {
+            last_counts: UniformCounts::ZERO,
+            last_us: 0,
+            total: UniformExactCounts::ZERO,
+            max_gap_us: 0,
+            updates: 0,
+            valid: true,
+        }
+    }
+}
+
+impl CountAccumulator {
+    pub(crate) fn update(&mut self, us: u32, counts: UniformCounts) {
+        if us < self.last_us {
+            self.valid = false;
+        }
+        let gap = us.saturating_sub(self.last_us);
+        self.max_gap_us = self.max_gap_us.max(gap);
+        if gap > MAX_EXACT_GAP_US {
+            self.valid = false;
+        }
+        let deltas = [
+            u64::from(counts.cl.wrapping_sub(self.last_counts.cl)),
+            u64::from(counts.sph_low.wrapping_sub(self.last_counts.sph_low)),
+            u64::from(counts.le.wrapping_sub(self.last_counts.le)),
+            u64::from(counts.d0_high.wrapping_sub(self.last_counts.d0_high)),
+            u64::from(counts.d1_high.wrapping_sub(self.last_counts.d1_high)),
+        ];
+        if gap == 0 {
+            if counts != self.last_counts {
+                self.valid = false;
+            }
+        } else {
+            let bound = u64::from(gap) * MAX_EDGES_PER_US + EDGE_SLACK;
+            if deltas.iter().any(|&delta| delta > bound) {
+                self.valid = false;
+            }
+        }
+        self.total = UniformExactCounts {
+            cl: self.total.cl + deltas[0],
+            sph_low: self.total.sph_low + deltas[1],
+            le: self.total.le + deltas[2],
+            d0_high: self.total.d0_high + deltas[3],
+            d1_high: self.total.d1_high + deltas[4],
+        };
+        self.last_counts = counts;
+        self.last_us = us;
+        self.updates = self.updates.saturating_add(1);
+    }
+
+    pub(crate) fn finish(mut self, us: u32, counts: UniformCounts) -> Self {
+        self.update(us, counts);
+        self
+    }
+
+    pub(crate) fn exact(&self) -> Option<UniformExactCounts> {
+        self.valid.then_some(self.total)
+    }
+
+    pub(crate) fn max_gap_us(&self) -> u32 {
+        self.max_gap_us
+    }
+
+    pub(crate) fn updates(&self) -> u32 {
+        self.updates
+    }
+
+    #[cfg(test)]
+    pub(crate) fn total(&self) -> UniformExactCounts {
+        self.total
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PadTally {
     pub saw_high: u8,
@@ -65,6 +213,14 @@ impl PadTally {
         }
         self.last = lanes;
         self.samples = self.samples.saturating_add(1);
+    }
+
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.saw_high |= other.saw_high;
+        self.saw_low |= other.saw_low;
+        self.last = other.last;
+        self.transitions = self.transitions.saturating_add(other.transitions);
+        self.samples = self.samples.saturating_add(other.samples);
     }
 }
 
@@ -104,6 +260,9 @@ pub struct Progress {
     pub tx_started_us: u32,
     pub complete_us: u32,
     pub chain_us: u32,
+    pub exact: Option<UniformExactCounts>,
+    pub exact_max_gap_us: u32,
+    pub exact_updates: u32,
     pub end_i2s: I2sProgress,
     pub end: Option<ProgressSample>,
 }
@@ -133,6 +292,63 @@ pub(crate) enum UniformPlan {
     Chain(usize),
     Uniform32,
     Uniform720,
+    Session { frame: usize, pattern: u8 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum UniformSessionKind {
+    Two,
+    Batch8,
+    CleaningParking,
+}
+
+impl UniformSessionKind {
+    pub(crate) const fn from_chains(chains: usize) -> Option<Self> {
+        match chains {
+            2 => Some(Self::Two),
+            8 => Some(Self::Batch8),
+            49 => Some(Self::CleaningParking),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn chains(self) -> usize {
+        match self {
+            Self::Two => 2,
+            Self::Batch8 => 8,
+            Self::CleaningParking => 49,
+        }
+    }
+
+    pub(crate) fn pattern(self, index: usize) -> Option<u8> {
+        if index >= self.chains() {
+            return None;
+        }
+        match self {
+            Self::Two => Some(if index == 0 { 0xaa } else { 0x55 }),
+            Self::Batch8 => Some([0xaa, 0x55, 0x00, 0xff][index % 4]),
+            Self::CleaningParking => {
+                let step = if index < crate::refresh_plan::CLEAN_FRAMES {
+                    crate::refresh_plan::full_step(index)
+                } else {
+                    crate::refresh_plan::full_step(
+                        crate::refresh_plan::CLEAN_FRAMES + crate::waveform::PHASES,
+                    )
+                };
+                match step {
+                    Some(crate::refresh_plan::FrameStep::Uniform(byte)) => Some(byte),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pattern_count(self, pattern: u8) -> usize {
+        (0..self.chains())
+            .filter(|&index| self.pattern(index) == Some(pattern))
+            .count()
+    }
 }
 
 impl UniformCounts {
@@ -176,7 +392,7 @@ impl UniformPlan {
             Self::TwoAsymmetric | Self::TwoUniform | Self::TwoRepeated => 2,
             Self::Chain(rows) => rows,
             Self::Uniform32 => 32,
-            Self::Uniform720 => 720,
+            Self::Uniform720 | Self::Session { .. } => SESSION_ROWS,
         }
     }
 
@@ -187,38 +403,39 @@ impl UniformPlan {
             Self::TwoRepeated => Plan::RepeatPair,
             Self::Chain(rows) => Plan::Chain(rows),
             Self::Uniform32 => Plan::Uniform32,
-            Self::Uniform720 => Plan::Uniform720,
+            Self::Uniform720 | Self::Session { .. } => Plan::Uniform720,
         }
     }
 
     /// Distinct-address pairs vary the first payload. Repeated-address
-    /// plans keep slot one as an opposite-pattern pointer trap.
+    /// plans keep slot one as an opposite-pattern pointer trap that flips
+    /// both observed data bits (D0/D1) when resolved through the wire map.
     pub(crate) const fn patterns(self) -> (u8, u8) {
         match self {
             Self::Single | Self::TwoAsymmetric => (0x55, 0xaa),
             Self::TwoUniform => (0xaa, 0xaa),
             Self::TwoRepeated | Self::Chain(_) | Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
+            Self::Session { pattern, .. } => (pattern, pattern ^ 0xc0),
+        }
+    }
+
+    pub(crate) const fn expected_exact_counts(self) -> UniformExactCounts {
+        match self {
+            Self::Single => uniform_exact(self.patterns().0, 1),
+            Self::TwoAsymmetric | Self::TwoUniform => {
+                let (first, second) = self.patterns();
+                uniform_exact(first, 1).add(uniform_exact(second, 1))
+            }
+            Self::TwoRepeated
+            | Self::Chain(_)
+            | Self::Uniform32
+            | Self::Uniform720
+            | Self::Session { .. } => uniform_exact(self.patterns().0, self.rows()),
         }
     }
 
     pub(crate) const fn expected_counts(self) -> UniformCounts {
-        let rows = self.rows();
-        let (d0_high, d1_high) = match self {
-            Self::Single => (320, 0),
-            Self::TwoAsymmetric => (320, 320),
-            Self::TwoUniform
-            | Self::TwoRepeated
-            | Self::Chain(_)
-            | Self::Uniform32
-            | Self::Uniform720 => (0, (rows * 320) as u16),
-        };
-        UniformCounts {
-            cl: (rows * 336) as u16,
-            sph_low: (rows * 320) as u16,
-            le: rows as u16,
-            d0_high,
-            d1_high,
-        }
+        self.expected_exact_counts().residues()
     }
 }
 
@@ -418,42 +635,54 @@ mod tests {
         let second = count_row(0xaa);
         assert_eq!(first, (336, 320, 1, 320, 0));
         assert_eq!(second, (336, 320, 1, 0, 320));
+        for pattern in [0x00, 0x40, 0x80, 0xc0, 0x55, 0xaa, 0xff] {
+            let (cl, sph_low, le, d0_high, d1_high) = count_row(pattern);
+            assert_eq!(
+                uniform_exact(pattern, 1),
+                UniformExactCounts {
+                    cl: u64::from(cl),
+                    sph_low: u64::from(sph_low),
+                    le: u64::from(le),
+                    d0_high: u64::from(d0_high),
+                    d1_high: u64::from(d1_high),
+                }
+            );
+        }
         for plan in UniformPlan::ALL {
             let (a, b) = plan.patterns();
             let ra = count_row(a);
             let rb = count_row(b);
             let expected = plan.expected_counts();
             let rows = plan.rows();
-            let counts = match plan {
-                UniformPlan::Single => ra,
-                UniformPlan::TwoAsymmetric | UniformPlan::TwoUniform => (
-                    ra.0 + rb.0,
-                    ra.1 + rb.1,
-                    ra.2 + rb.2,
-                    ra.3 + rb.3,
-                    ra.4 + rb.4,
-                ),
+            let exact = match plan {
+                UniformPlan::Single => UniformExactCounts {
+                    cl: u64::from(ra.0),
+                    sph_low: u64::from(ra.1),
+                    le: u64::from(ra.2),
+                    d0_high: u64::from(ra.3),
+                    d1_high: u64::from(ra.4),
+                },
+                UniformPlan::TwoAsymmetric | UniformPlan::TwoUniform => UniformExactCounts {
+                    cl: u64::from(ra.0 + rb.0),
+                    sph_low: u64::from(ra.1 + rb.1),
+                    le: u64::from(ra.2 + rb.2),
+                    d0_high: u64::from(ra.3 + rb.3),
+                    d1_high: u64::from(ra.4 + rb.4),
+                },
                 UniformPlan::TwoRepeated
                 | UniformPlan::Chain(_)
                 | UniformPlan::Uniform32
-                | UniformPlan::Uniform720 => (
-                    (ra.0 as usize * rows) as u16,
-                    (ra.1 as usize * rows) as u16,
-                    (ra.2 as usize * rows) as u16,
-                    (ra.3 as usize * rows) as u16,
-                    (ra.4 as usize * rows) as u16,
-                ),
-            };
-            assert_eq!(
-                UniformCounts {
-                    cl: counts.0,
-                    sph_low: counts.1,
-                    le: counts.2,
-                    d0_high: counts.3,
-                    d1_high: counts.4,
+                | UniformPlan::Uniform720
+                | UniformPlan::Session { .. } => UniformExactCounts {
+                    cl: u64::from(ra.0) * rows as u64,
+                    sph_low: u64::from(ra.1) * rows as u64,
+                    le: u64::from(ra.2) * rows as u64,
+                    d0_high: u64::from(ra.3) * rows as u64,
+                    d1_high: u64::from(ra.4) * rows as u64,
                 },
-                expected
-            );
+            };
+            assert_eq!(exact, plan.expected_exact_counts());
+            assert_eq!(exact.residues(), expected);
         }
         assert_eq!(
             UniformPlan::Uniform720.expected_counts(),
@@ -465,5 +694,167 @@ mod tests {
                 d1_high: 33792,
             }
         );
+        assert_eq!(
+            UniformPlan::Uniform720.expected_exact_counts(),
+            UniformExactCounts {
+                cl: 241_920,
+                sph_low: 230_400,
+                le: 720,
+                d0_high: 0,
+                d1_high: 230_400,
+            }
+        );
+    }
+
+    #[test]
+    fn session_sequences_cover_patterns_traps_and_exact_totals() {
+        for kind in [
+            UniformSessionKind::Two,
+            UniformSessionKind::Batch8,
+            UniformSessionKind::CleaningParking,
+        ] {
+            let chains = kind.chains();
+            assert_eq!(kind.pattern(chains), None);
+            let mut total = UniformExactCounts::ZERO;
+            for frame in 0..chains {
+                let pattern = kind.pattern(frame).unwrap();
+                let plan = UniformPlan::Session { frame, pattern };
+                assert_eq!(plan.rows(), SESSION_ROWS);
+                assert_eq!(plan.plan().rows(), SESSION_ROWS);
+                assert_eq!(plan.plan().entry(SESSION_ROWS), None);
+                let (first, trap) = plan.patterns();
+                assert_eq!(first, pattern);
+                let actual = uniform_exact(pattern, 1);
+                let trapped = uniform_exact(trap, 1);
+                assert_ne!(
+                    (actual.d0_high, actual.d1_high),
+                    (trapped.d0_high, trapped.d1_high)
+                );
+                let expected = plan.expected_exact_counts();
+                assert_eq!(expected, uniform_exact(pattern, SESSION_ROWS));
+                assert_eq!(plan.expected_counts(), expected.residues());
+                total = total.add(expected);
+            }
+            let expected = match kind {
+                UniformSessionKind::Two => UniformExactCounts {
+                    cl: 483_840,
+                    sph_low: 460_800,
+                    le: 1_440,
+                    d0_high: 230_400,
+                    d1_high: 230_400,
+                },
+                UniformSessionKind::Batch8 => UniformExactCounts {
+                    cl: 1_935_360,
+                    sph_low: 1_843_200,
+                    le: 5_760,
+                    d0_high: 921_600,
+                    d1_high: 921_600,
+                },
+                UniformSessionKind::CleaningParking => UniformExactCounts {
+                    cl: 11_854_080,
+                    sph_low: 11_289_600,
+                    le: 35_280,
+                    d0_high: 5_299_200,
+                    d1_high: 5_529_600,
+                },
+            };
+            assert_eq!(total, expected);
+        }
+        assert_eq!(
+            UniformSessionKind::from_chains(2),
+            Some(UniformSessionKind::Two)
+        );
+        assert_eq!(
+            UniformSessionKind::from_chains(8),
+            Some(UniformSessionKind::Batch8)
+        );
+        assert_eq!(
+            UniformSessionKind::from_chains(49),
+            Some(UniformSessionKind::CleaningParking)
+        );
+        assert_eq!(UniformSessionKind::from_chains(1), None);
+        assert_eq!(UniformSessionKind::from_chains(50), None);
+        let cleaning = UniformSessionKind::CleaningParking;
+        assert_eq!(cleaning.pattern_count(0xaa), 23);
+        assert_eq!(cleaning.pattern_count(0x55), 22);
+        assert_eq!(cleaning.pattern_count(0x00), 3);
+        assert_eq!(cleaning.pattern_count(0xff), 1);
+    }
+
+    #[test]
+    fn exact_accumulator_handles_multiple_wraps_and_rejects_ambiguous_gaps() {
+        let target = UniformExactCounts {
+            cl: 241_920,
+            sph_low: 230_400,
+            le: 720,
+            d0_high: 0,
+            d1_high: 230_400,
+        };
+        let mut accumulator = CountAccumulator::default();
+        for step in 1..=200_u64 {
+            let sample = |value: u64| (value * step / 200) as u16;
+            accumulator.update(
+                (step * 100) as u32,
+                UniformCounts {
+                    cl: sample(target.cl),
+                    sph_low: sample(target.sph_low),
+                    le: sample(target.le),
+                    d0_high: sample(target.d0_high),
+                    d1_high: sample(target.d1_high),
+                },
+            );
+        }
+        assert_eq!(accumulator.exact(), Some(target));
+        assert_eq!(accumulator.max_gap_us(), 100);
+        assert_eq!(accumulator.updates(), 200);
+        assert_eq!(accumulator.total(), target);
+
+        let mut stalled = CountAccumulator::default();
+        stalled.update(0, UniformCounts::ZERO);
+        stalled.update(MAX_EXACT_GAP_US + 1, UniformCounts::ZERO);
+        assert_eq!(stalled.exact(), None);
+        assert_eq!(stalled.max_gap_us(), MAX_EXACT_GAP_US + 1);
+
+        let mut reversed = CountAccumulator::default();
+        reversed.update(100, UniformCounts::ZERO);
+        reversed.update(99, UniformCounts::ZERO);
+        assert_eq!(reversed.exact(), None);
+
+        let mut implausible = CountAccumulator::default();
+        implausible.update(
+            1,
+            UniformCounts {
+                cl: 60_000,
+                ..UniformCounts::ZERO
+            },
+        );
+        assert_eq!(implausible.exact(), None);
+
+        let mut zero_gap = CountAccumulator::default();
+        zero_gap.update(0, UniformCounts::ZERO);
+        zero_gap.update(
+            0,
+            UniformCounts {
+                le: 1,
+                ..UniformCounts::ZERO
+            },
+        );
+        assert_eq!(zero_gap.exact(), None);
+    }
+
+    #[test]
+    fn pad_tally_merge_accumulates_session_coverage() {
+        let mut a = PadTally::default();
+        a.record(0x15);
+        a.record(0x0a);
+        let mut b = PadTally::default();
+        b.record(0x11);
+        b.record(0x02);
+        a.merge(b);
+        assert_eq!(a.saw_high, 0x1f);
+        assert_eq!(a.saw_low, 0x1f);
+        assert_eq!(a.transitions, 2);
+        assert_eq!(a.samples, 4);
+        assert_eq!(a.last, 0x02);
     }
 }

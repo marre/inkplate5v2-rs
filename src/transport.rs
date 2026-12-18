@@ -82,6 +82,13 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
     pad
 }
 
+#[cfg(feature = "explicit-uniform-logic")]
+pub(crate) struct UniformStorage {
+    pub(crate) arena: &'static mut [u8],
+    pub(crate) descriptors: &'static mut [esp_hal::dma::DmaDescriptor],
+    pub(crate) reusable: bool,
+}
+
 /// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
 /// Initially detached; powered routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
@@ -93,6 +100,8 @@ pub(crate) struct DetachedScan<'d> {
     dma_pending: bool,
     routed: bool,
     explicit_routed: bool,
+    #[cfg(feature = "explicit-uniform-logic")]
+    uniform_storage: Option<UniformStorage>,
     #[cfg(feature = "transport-profile")]
     row_profile: crate::TransportBreakdown,
 }
@@ -136,6 +145,8 @@ impl<'d> PendingScan<'d> {
             dma_pending: false,
             routed: false,
             explicit_routed: false,
+            #[cfg(feature = "explicit-uniform-logic")]
+            uniform_storage: None,
             #[cfg(feature = "transport-profile")]
             row_profile: crate::TransportBreakdown::default(),
         })
