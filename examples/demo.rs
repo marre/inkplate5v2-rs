@@ -14,6 +14,12 @@ mod memory;
 ))]
 #[path = "demo/shared.rs"]
 mod shared;
+#[cfg(all(
+    feature = "explicit-input-controls",
+    feature = "explicit-normal-control"
+))]
+#[path = "demo/stack.rs"]
+mod stack;
 
 use core::{fmt::Write, panic::PanicInfo};
 use esp_hal::{
@@ -82,6 +88,11 @@ fn detached_command(command: &[u8]) -> bool {
 
 #[main]
 fn main() -> ! {
+    #[cfg(all(
+        feature = "explicit-input-controls",
+        feature = "explicit-normal-control"
+    ))]
+    stack::paint();
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     // TIMG0 owns the classic ESP32 LACT monotonic timer. Use TIMG1.
     let mut watchdog = TimerGroup::new(p.TIMG1).wdt;
@@ -464,6 +475,18 @@ fn main() -> ! {
                                 "Explicit frame: {result:?}; state={:?}",
                                 board.state()
                             );
+                            #[cfg(all(
+                                feature = "explicit-input-controls",
+                                feature = "explicit-normal-control"
+                            ))]
+                            if matches!(command, b"DETACHED CYCLE" | b"DETACHED PREFILL") {
+                                let watermark = stack::measure();
+                                let _ = writeln!(
+                                    serial,
+                                    "Stack high-water: used={} free={} total={}",
+                                    watermark.used, watermark.free, watermark.total
+                                );
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

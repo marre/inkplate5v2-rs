@@ -372,7 +372,7 @@ impl Display<'_, '_> {
         &mut self,
         frame: Frame<'static>,
         stream: Option<crate::StreamRequest<'_, '_>>,
-    ) -> Result<crate::ExplicitFrameReport, ExplicitFrameFailure> {
+    ) -> Result<&'static crate::ExplicitFrameReport, ExplicitFrameFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(ExplicitFrameFailure(None));
         };

@@ -190,31 +190,32 @@ impl DetachedScan<'_> {
                         regs.int_raw().read().bits(),
                         regs.state().read().bits(),
                     );
-                    let sample = |refill_us| {
+                    let mut progress = ProgressWatch::new(launched.current);
+                    let mut sample = |refill_us| {
                         let raw = regs.int_raw().read();
                         if raw.out_dscr_err().bit_is_set() {
                             return Err(TransferError::Poll(
                                 crate::dma_poll::PollError::Descriptor,
                             ));
                         }
-                        let state = regs.state().read();
                         let used = elapsed(start)?;
-                        let remaining = margin(
-                            used,
-                            raw.out_total_eof().bit_is_set(),
-                            state.tx_idle().bit_is_set(),
-                        )
-                        .map_err(|reason| TransferError::CycleRefill {
-                            frame: index,
-                            block,
-                            reason,
-                            link_us: used,
-                            refill_us,
-                            tx_started_us: launch.tx_started_us,
-                            launched,
-                            sampled: CycleStatus::capture(raw.bits(), state.bits()),
-                            expected_eof: expected,
-                        })?;
+                        let current = regs.outlink_dscr().read().bits();
+                        let remaining = progress
+                            .observe(used, raw.out_total_eof().bit_is_set(), current)
+                            .map_err(|reason| TransferError::CycleRefill {
+                                frame: index,
+                                block,
+                                reason,
+                                link_us: used,
+                                refill_us,
+                                tx_started_us: launch.tx_started_us,
+                                launched,
+                                sampled: CycleStatus::capture(
+                                    raw.bits(),
+                                    regs.state().read().bits(),
+                                ),
+                                expected_eof: expected,
+                            })?;
                         Ok((used, remaining))
                     };
                     if prefill {

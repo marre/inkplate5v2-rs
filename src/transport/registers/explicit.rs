@@ -58,6 +58,20 @@ const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
 // attempt never returns a reference, even if stop cannot be established.
 static CLAIMED: AtomicU32 = AtomicU32::new(0);
+// One-shot diagnostic report storage; CLAIMED guarantees no second write
+// while a returned reference exists.
+static mut REPORT: core::mem::MaybeUninit<ExplicitFrameReport> = core::mem::MaybeUninit::uninit();
+
+fn store_report(report: ExplicitFrameReport) -> &'static ExplicitFrameReport {
+    // SAFETY: explicit_inner acquires CLAIMED before calling this function
+    // and never releases it, so this is the only initialization and the
+    // report is immutable after the returned reference escapes.
+    unsafe {
+        let slot = &mut *core::ptr::addr_of_mut!(REPORT);
+        slot.write(report);
+        &*core::ptr::addr_of!(REPORT).cast::<ExplicitFrameReport>()
+    }
+}
 
 fn configure() -> Result<(), TransferError> {
     let regs = I2S1::regs();
@@ -183,6 +197,7 @@ fn fill_cached(
 // CPU-only, same PSRAM image, phase order and internal DMA destination.
 // Time LUT setup and row conversion, not the independent validation pass.
 // Rotate modes across three trials to reduce order/cache-warmth bias.
+#[inline(never)]
 fn benchmark_encoder(
     frame: Frame<'_>,
     rows: &mut [u8],
@@ -200,7 +215,11 @@ fn benchmark_encoder(
     let mut cache = [0; ROW_BYTES];
     let mut trials = [EncoderTrial::default(); 3];
     #[cfg(feature = "explicit-input-controls")]
-    let mut tables = WordTables::EMPTY;
+    static mut TABLES: WordTables = WordTables::EMPTY;
+    // SAFETY: explicit_inner permanently claims this one-shot path; only
+    // PRO initializes and reads this table, and no worker runs here.
+    #[cfg(feature = "explicit-input-controls")]
+    let tables = unsafe { &mut *core::ptr::addr_of_mut!(TABLES) };
     #[cfg(feature = "explicit-input-controls")]
     let modes = kernel.map(|k| {
         [
@@ -231,7 +250,7 @@ fn benchmark_encoder(
                         }
                         for row in source {
                             kernel
-                                .fill(&phase, &tables, black_box(row), first)
+                                .fill(&phase, tables, black_box(row), first)
                                 .ok_or(TransferError::ExplicitStorage)?;
                             black_box(&*first);
                         }
@@ -297,7 +316,7 @@ fn benchmark_encoder(
                 encode_drive(&logical, second);
                 first[..DRIVE_ROW_BYTES * 4].fill(0xff);
                 kernel
-                    .fill(&phase, &tables, &cache, first)
+                    .fill(&phase, tables, &cache, first)
                     .ok_or(TransferError::ExplicitStorage)?;
                 if first != second {
                     return Err(TransferError::ExplicitEncoding);
@@ -323,7 +342,7 @@ fn benchmark_encoder(
                     *b = !*b;
                 }
                 kernel
-                    .fill(&phase, &tables, row, first)
+                    .fill(&phase, tables, row, first)
                     .ok_or(TransferError::ExplicitStorage)?;
                 if first != second {
                     return Err(TransferError::ExplicitEncoding);
@@ -347,7 +366,7 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
         boundary: impl FnMut() -> bool,
-    ) -> Result<ExplicitFrameReport, FailedTransfer> {
+    ) -> Result<&'static ExplicitFrameReport, FailedTransfer> {
         let result = self.explicit_inner(frame, stream, boundary);
         result.map_err(|primary| Failure {
             primary,
@@ -360,7 +379,7 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
         boundary: impl FnMut() -> bool,
-    ) -> Result<ExplicitFrameReport, TransferError> {
+    ) -> Result<&'static ExplicitFrameReport, TransferError> {
         if self.state != TransferState::Ready
             || self.routed
             || self.explicit_routed
@@ -386,7 +405,7 @@ impl DetachedScan<'_> {
             }
             configure()?;
             let regs = I2S1::regs();
-            return Ok(ExplicitFrameReport {
+            return Ok(store_report(ExplicitFrameReport {
                 trials: Default::default(),
                 fused_rows: 0,
                 fused_encode_us: 0,
@@ -404,7 +423,7 @@ impl DetachedScan<'_> {
                     boundary,
                     mode == crate::StreamInput::DetachedPrefill,
                 )?),
-            });
+            }));
         }
         let rows = &mut arena[..STAGED_BYTES];
         #[cfg(feature = "explicit-input-controls")]
@@ -498,7 +517,7 @@ impl DetachedScan<'_> {
                 report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
             }
         }
-        Ok(report)
+        Ok(store_report(report))
     }
 
     fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
