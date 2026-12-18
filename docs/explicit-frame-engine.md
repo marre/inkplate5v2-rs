@@ -1,7 +1,8 @@
 # Explicit-clock frame engine
 
-Status: independent experiment from main, 2026-12-18. No new powered
-authorization. Existing 8-bit production transport and waveform stay intact.
+The [Evenodd startup fix](#evenodd-device-results) passed all 21 detached
+cases on two boots on 2026-12-18. This remains an independent experiment.
+The production 8-bit transport, waveform and power authorization are unchanged.
 
 ## Decision and evidence
 
@@ -395,7 +396,7 @@ accepting the streaming matrix, and final-head CI, formatting and
 independent review remain required. No routed/powered validation is
 authorized by these results.
 
-### Detached PSRAM control after the Evenodd failure
+### Historical PSRAM control at dc75e91
 
 Build the demo with `--features explicit-normal-control` for the
 single-core control. This selects HAL defaults (Normal, flash 80 MHz,
@@ -407,7 +408,7 @@ At pinned esp-hal revision 7d89def, `src/psram/esp32.rs` calls
 `psram_init` before probing at 1024-byte intervals. Evenodd sets both
 DRAM split bits during that initialization. The APP cache flush and
 enable sequence in `src/soc/esp32/cpu_control.rs` runs on APP startup,
-which the demo requests only later for dual streaming. This source
+which this control requested only later for dual streaming. This source
 ordering does not establish the actual cache state at boot.
 
 After the capacity check, PRO writes and verifies the entire required
@@ -442,19 +443,22 @@ command above with each feature separately, then
   Idle, Evenodd, configured 40 MHz, capacity 0 bytes. Stopped at
   insufficient PSRAM before the PRO probe or any benchmark command.
 
-This reproduces the detection failure before APP startup. The cause
-remains unconfirmed. No cross-core, routed, powered, optical, scope or
+This control reproduced the detection failure before APP startup. No cross-core, routed, powered, optical, scope or
 analog rail validation was performed.
 
-### Early APP startup experiment
+## Why Evenodd needs early APP startup
 
 Select `explicit-frame-demo` only for detached multicore testing.
 This build now starts APP at boot after successful board initialization,
 including for the single-producer command. Use `explicit-normal-control`
 to keep APP off. Neither build changes the production startup path.
 
-The pinned HAL describes Evenodd as alternating 32-byte ranges.
-Its size probe touches offsets 1023 + 1024*n, all in odd ranges.
+[Espressif documents the APP cache requirement](https://github.com/espressif/esp-idf/blob/v5.4.2/components/esp_psram/esp32/esp_psram_impl_quad.c#L174-L181)
+for Evenodd on classic ESP32. PRO handles even 32-byte ranges and APP
+handles odd ones. The [pinned HAL size probe](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/psram/esp32.rs#L53-L92)
+touches offsets `1023 + 1024*n`. Every offset is 63 modulo 64, so
+even the first readback depends on the APP cache. Forcing 4 MiB skipped
+the probe while leaving the same dependency in the frame data.
 Mapping the APP MMU in `s_mapping` does not itself perform the APP
 cache flush and enable in `start_core1`. Start the HAL worker once
 before `Psram::new`, wait for its internal-RAM loop, and retain the
@@ -468,4 +472,44 @@ generation or constructs frames. The internal atomic handshake orders
 ownership only. A timeout or mismatch permanently abandons the region
 and prevents commands. PRO waits up to two seconds or 20 million polls
 per handshake. The independent watchdog still covers HAL startup.
-Keep WDT-3.15 open even if the detached matrix passes.
+The probe checks PRO writes followed by APP reads, the direction used
+for the immutable chart. It does not test concurrent writers.
+
+## Evenodd device results
+
+On 2026-12-18 the same Inkplate 5 Gen 2 (ESP32 v3.1, 40 MHz crystal,
+4 MB flash) ran `4aa42426a601afe86f4c246c8f42cc43d573d50d` after
+[CI](https://github.com/marre/inkplate5v2-rs/actions/runs/50255366866)
+and independent Codex review. Both release builds linked. Local rustfmt
+and Clippy passed, with 133 default and 138 feature tests passing.
+The toolchain, lockfile hash and flash procedure match the dc75e91
+control above. The tested `explicit-frame-demo` release ELF SHA-256 was
+`ab8d8bd423119b872b0330020dd4f0e465ec663119b1436478b83925e0bf7e1b`.
+
+Both the first boot after flashing and a fresh reset reached Idle and
+autodetected 4,194,304 bytes with Evenodd at the configured 40 MHz.
+PRO and APP verified both generations (`0x55`, `0xaa`) over the same
+1,904,640 bytes. On each boot `BENCH STREAM ALL` returned Ok for all
+21 cases, including Prefilled at 8 rows and all six dual cases. Both
+runs ended in the intended terminal Faulted state without a watchdog
+reset. This resolves the observed detection and streaming failures
+on this board. Cache enable state was inferred from the HAL sequence
+and the device comparison, without a direct register trace.
+
+| Detached trial | First boot (µs) | After reset (µs) |
+| --- | ---: | ---: |
+| 2 rows | 118 | 117 |
+| 32 rows | 780 | 781 |
+| 720 uniform rows | 17,345 | 17,344 |
+| SingleOverlap, 640 rows in 32-row blocks | 59,611 | 59,612 |
+| DualOverlap, 640 rows in 32-row blocks | 45,865 | 45,865 |
+
+First-run readbacks were `clkm_conf=1081602`, `sample_rate_conf=4259905`
+and `fifo_conf=1652768`. The [full streaming measurements](evenodd-stream-4aa4242.csv)
+include each block size and both boots. In both 32-row DualOverlap
+trials DMA was already idle after all 19 refills. The lower elapsed
+time with two producers still leaves gaps between blocks.
+
+These are detached transfer times. WDT-3.15 mitigation and sustained
+stress remain open. No panel routing, bias, physical clock measurement,
+analog rail measurement or optical test was performed.
