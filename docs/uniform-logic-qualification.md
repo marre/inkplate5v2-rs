@@ -1,10 +1,23 @@
 # Explicit uniform logic-only qualification
 
-Status: prepared on branch `experiment/explicit-uniform-logic`; **no routed
-test is authorized by this document**. The operator must review the exact
-commit, verify board/jumper
-configuration and recovery backup, and explicitly authorize a logic-only
-session before sending any `ARM UNIFORM` command.
+**Blocked at 32 rows on 2026-12-18.** One row and the asymmetric pair
+passed on the attached ESP32 v3.1 board after the GPIO0 handover change.
+The 32-row test consistently counted one row before release. Leave 720
+rows and powered stages closed. This document grants no authorization.
+
+| Evidence | Observation |
+| --- | --- |
+| [2761882](evidence/pr71/2761882-1.log) | One extra CL rise during cleanup |
+| [a3f6eaa](evidence/pr71/a3f6eaa.log) | Driven-low handover passed for one and two rows. The 32-row mismatch preceded release. |
+| [5e69421](evidence/pr71/5e69421.log) | Descriptor checks passed. The 32-row transfer took 889 µs versus 145 µs for one row. |
+| [86e8c59](evidence/pr71/86e8c59.log) | Three samples from 162 to 611 µs all showed 336 CL and one LE. |
+| [e8e5ace](evidence/pr71/e8e5ace.log) | Alternating two addresses gave the same result. Reverted in ec3e333. |
+
+All sessions ended with verified digital cleanup. The single-address
+firmware rebuilt at ec3e333 matched the 86e8c59 ELF hash. The last
+flashed firmware was e8e5ace. The discrepancy between transfer time
+and observed counts remains unexplained. No external instruments were
+available to distinguish output behavior from counter behavior.
 
 This is a separate, single-core follow-up to the detached explicit-frame
 experiments. It never enables bias, OE, GMODE or SPV and never starts a

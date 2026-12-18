@@ -145,9 +145,9 @@ imported. Timing findings and the operator procedure are recorded in
 docs/uniform-logic-qualification.md. The ED052TC4 v2.0 timing review uses
 the public E Ink specification pages 6-13 (pin assignments, AC
 characteristics, power sequence) as requirements only; no third-party
-source code or table data is copied. The XSTL hold-width discrepancy and
-all routed/powered behavior remain unvalidated until independently
-reviewed and operator-authorized.
+source code or table data is copied. The operator-authorized routed trials
+provide limited digital evidence. The 32-row mismatch, XSTL hold-width
+discrepancy and powered qualification remain open.
 
 The explicit GPIO enable correction is original code based on the
 [ESP32 TRM v5.9 chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=147),
