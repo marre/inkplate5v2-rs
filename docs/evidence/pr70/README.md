@@ -88,3 +88,12 @@ handoff. Uniform transfer time barely changed. Keep 40 MHz as the
 control. Two boots per profile provide repeatability evidence only.
 Long-duration stress, WDT-3.15 mitigation, sustained deadlines and any
 routed or powered qualification remain open.
+
+## Compact phase follow-up and CSV correction
+
+See the [compact comparison](compact/README.md) for the later matched
+trials. The original CSV export picked up the first encoder trial's
+`two_stage_us` as `stage_us` in all 168 rows. The corrected column comes
+from `StreamReport.stage_us`. The UART logs and summary tables above
+were unaffected. Check both exports with
+`python3 docs/evidence/pr70/check_timings.py` from the repository root.
