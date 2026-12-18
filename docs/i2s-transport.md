@@ -83,6 +83,62 @@ The next separately armed diagnostic varies only a bounded nominal cycle guard t
 
 The operator-observed functional baseline in PR #41 was 4.769853 s mean full refresh. The EPDPi [historical worklog](https://github.com/marre/epdpi/blob/22a495983d5052c9d03289d4d4eb15dc0f379b89/firmware/inkplate5v2-bringup/BRINGUP-HISTORY.md) reports a separate repeated-frame optimization saving 884376 us of scan time. The current BSP already uses a two-pixel grayscale lookup table. It sends 49 uniform frames and nine image frames. Every uniform frame now stages its first row and repeats the remaining 719 without copying data or reconfiguring the burst layout. The repeat is allowed only after successful finite transfer, fresh EOF, separate idle and stop confirmation. Faulted, detached or pending DMA cannot repeat. The pinned HAL DmaTxBuffer::prepare still runs for every transfer to obtain the descriptor address and transfer configuration. At this pinned revision, the TX descriptor owner and EOF flags are set when the length/burst layout is configured, not by prepare itself (see ScopedDmaTxBuf in the pinned HAL). All local resets, FIFO readiness waits, status clears, descriptor address checks, transfer fences, SPH/LE guards, deadlines and per-frame rail checks are preserved. No circular list, auto-stop changes, raw descriptor writes or relaxed safety checks. Image rows remain independently staged. This is original implementation from this BSP and pinned HAL API; historical EPDPi results are comparison evidence only, not imported implementation. The prior 884 ms gain included a more aggressive scanner and is not a forecast for this change. Strict logic check now sends adjacent pairs of each pattern to test the ordinary and repeat paths, still requiring all 32 rows to match 336/320/1 and both data counts. The guard sweep is unchanged. Require reviewed green CI and hardware logic-only acceptance before separately authorized bias and optical tests; no performance gain claimed until measured.
 
+## TX_IDLE semantics and explicit progress contract (2026-12-18)
+
+The explicit 16-bit profile keeps `TX_STOP_EN=0` (`EXPLICIT_CONF1=0x89`)
+because enabling auto-stop froze multi-descriptor output in the PR #71
+control. Source comparison and routed hardware correlation now fix the
+meaning of `TX_IDLE` in that mode:
+
+- **[ESP32 TRM v5.9](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf), chapter 22.** Register 22.35 (p. 449) defines `I2S_STATE_REG` bit 0 `TX_IDLE` as a live status: 1 = transmitter idle, 0 = busy. Section 22.6.2 (p. 430) defines the terminal events separately: `OUT_TOTAL_EOF` when all transmitting linked lists are used up, `OUT_EOF` when a txlink finishes a packet, `OUT_DONE` when all transmitted and buffered data have been read, and `OUT_DSCR_ERR` for invalid descriptors. Register 22.28 controls `TX_STOP_EN`: setting it stops BCK/WS when TX FIFO is empty; clearing it keeps them running. Register 22.24 selects `OUT_EOF_MODE` (1: DMA popped all data from FIFO; 0: AHB pushed all data to FIFO). Registers 22.15 and 22.21 expose `OUT_EOF_DES_ADDR` and current `OUTLINK_DSCR`.
+- **Pinned esp-hal `7d89defe15b838fd0171f168c84c5d684748b65a`.** `i2s/parallel.rs::setup` sets `TX_STOP_EN=1`. Its `tx_start` comment (from fix PR #6641) documents that `TX_IDLE` stays set for up to one sample period after `TX_START`, clears while TX sends and sets when TX has sent all data; a loop waiting for the clear transition can miss it entirely if an interrupt exceeds the transfer. HAL uses TX_IDLE as an end state only with auto-stop and fixed timing guards. `dma/engine/i2s.rs` reports `OUT_TOTAL_EOF` as the DMA `TotalEof` event.
+- **Espressif I80 LCD over I2S** (classic ESP32 `SOC_I2S_LCD_I80_VARIANT`; ESP-IDF v4.4.8 `components/esp_lcd/src/esp_lcd_panel_io_i2s.c` and v5.4.2 `components/esp_lcd/i80/esp_lcd_panel_io_i2s.c`) sets `tx_stop_en=true` and `out_eof_mode=true`, uses a finite single-link DMA list, and waits only for `I2S_LL_EVENT_TX_EOF` (bit 12 `OUT_EOF`); it never polls TX_IDLE.
+- **LovyanGFX commit `c920d79e8f0ad66e2b06499573e11d5b132eb375`** (`Bus_Parallel8.inl`) sets `TX_STOP_EN=1` and `OUT_EOF_MODE=1`; its wait first observes `lc_state0` out-empty, clears `out_link`, then waits `TX_IDLE`.
+- **Inkplate vendor references** (MIT MicroPython `epd_i2s.c` at `7496fca…`; Arduino `UtilI2S.cpp` at `6bdf5d5…`) also clear `tx_stop_en=0` and `out_eof_mode=0`, then wait only for `OUT_TOTAL_EOF` before deasserting link start/stop. MicroPython explicitly notes that `tx_stop_en=1` caused a different row-prefix corruption. Our profile matches these references. No vendor code is imported; they are behavior references only (docs/provenance.md).
+
+The 2026-12-18 routed logic-only probe (`417be7c`, 720-row chain, see
+[evidence](evidence/explicit-cycle/README.md#routed-tx-state-correlation-passed))
+recorded all 16 in-flight samples at 293–2940 µs with `state=1` and
+`int_raw=0x82a` (TX_IDLE, OUT_DONE and TX_REMPTY set; OUT_EOF,
+OUT_TOTAL_EOF and OUT_DSCR_ERR clear) while CL rose 3488 → 40360, gated
+CL 3331 → 38443, LE 10 → 120, D1-high 3341 → 38452 and OUTLINK_DSCR
+advanced every ~170 µs. `int_raw` changed to `0x1182a` (adding OUT_EOF
+and OUT_TOTAL_EOF) only at linked-list completion, with exact non-wrapping
+totals and the expected final EOF descriptor. The later detached block
+also showed OUTLINK_DSCR clearing from a nonzero descriptor to 0 before
+OUT_TOTAL_EOF while the final 55.6 µs filler drained.
+
+Consequently, with `TX_STOP_EN=0`, TX_IDLE is not a terminal, early-end
+or stall indication; it may stay set during active transmission. The
+contract is:
+
+1. **Completion.** Require fresh `OUT_TOTAL_EOF`, no `OUT_DSCR_ERR`,
+   `TX_IDLE` set, bounded link stop and `TX_START` clear readback,
+   transmitter idle again, a fence, and the expected final EOF descriptor
+   address. Retain exclusive DMA/buffer ownership after any uncertain stop.
+2. **Early end.** Reject `OUT_TOTAL_EOF` before the nominal block end
+   (`BLOCK_US=1911 µs`), and reject completion outside the existing
+   `completion()` window (minimum expected − 1 µs; maximum expected +
+   250 µs). TX_IDLE alone is never an early-end trigger.
+3. **Progress/stall.** Track forward progress during the observation
+   window from `OUTLINK_DSCR`: any change, including a transition to 0 at
+   list exhaustion, counts as progress; an unchanged pointer for
+   `PROGRESS_STALL_US=500 µs` while `OUT_TOTAL_EOF` is clear is a `Stall`.
+   The producer budget (`us >= BLOCK_US` → `ProducerLate`), chain deadline
+   (`CHAIN_TIMEOUT_US=50 ms`), and session cap (15 s) are unchanged.
+4. **Handoff.** Slot target `SLOT_US=2120 µs` remains fixed from the frame
+   epoch without catch-up. Preparation and register setup complete before
+   the wait; the pure `launch_wait` contract allows the documented 20 µs
+   link lateness and 10 µs bounded-spin overshoot, and `launch_offsets`
+   retains the 250 µs gap bound. On the detached-cycle path only, the
+   nominal 1 µs TX_RESET and TX_START guards use synchronous CPU-cycle
+   counts rather than the HAL timer loop, preserving the documented
+   nominal hold while removing timer-read overhead from the slot budget.
+5. **No weakening.** No deadline, slot period, render tolerance or count
+   acceptance criterion was increased to accommodate TX_IDLE. Host tests
+   cover terminal events, descriptor progress/exhaustion, spin/late
+   envelope and marker scanning.
+
 ## Repeated-row stop-command experiment
 
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.

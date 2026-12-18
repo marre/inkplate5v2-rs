@@ -192,14 +192,18 @@ The example prints `Chain progress: Progress { … }` after every armed
 call from the caller-owned `PadCounters`. It is read-only diagnostics,
 not part of the count acceptance gate, and contains:
 
-- `samples`: up to 16 `ProgressSample { us, counts, lanes }` entries at
-  the existing deadline-check polls (every 256 polling iterations), with
-  all five PCNT counts and an instantaneous CPU lane sample. Times are
-  CPU observations relative to link start. `lanes` bit order is
-  0=CL (GPIO0), 1=SPH (GPIO33), 2=LE (GPIO2), 3=D0 (GPIO4), 4=D1 (GPIO5);
-  only those five lanes have input buffers enabled. For 1–2 rows the chain
-  usually completes before the first 256-poll check, so only the
-  completion sample is present.
+- `samples`: up to 16 `ProgressSample { us, counts, lanes, state,
+  int_raw, outlink_dscr }` entries at the existing deadline-check polls
+  (every 256 polling iterations), with all five PCNT counts and an
+  instantaneous CPU lane sample. Times are CPU observations relative to
+  link start. The three register fields are sequential reads after the
+  counts, recorded for correlation only (`state` bit 0 is TX_IDLE,
+  `int_raw` bits 12/14/16 are OUT_EOF/OUT_DSCR_ERR/OUT_TOTAL_EOF, and
+  `outlink_dscr` is the current descriptor address); they are not an
+  acceptance predicate. `lanes` bit order is 0=CL (GPIO0), 1=SPH (GPIO33),
+  2=LE (GPIO2), 3=D0 (GPIO4), 4=D1 (GPIO5); only those five lanes have
+  input buffers enabled. For 1–2 rows the chain usually completes before
+  the first 256-poll check, so only the completion sample is present.
 - `pads`: cumulative `PadTally { saw_high, saw_low, last, transitions,
   samples }` updated by CPU GPIO input-register reads on every polling
   iteration. It records which levels were observed and consecutive-sample
@@ -811,15 +815,24 @@ require separate authorization as documented.
   showed matching final descriptor addresses; this check is added to
   the current candidate before further hardware qualification.
 - **TX_IDLE semantics with auto-stop clear**: TRM defines `TX_IDLE` as
-  transmitter idle (1) or busy (0); the pinned HAL notes it can remain
-  high briefly after `TX_START`, and `start_chain` keeps a 1 µs guard
-  before completion polling. With `TX_STOP_EN` clear the transmitter
-  continues BCK/WS when FIFO is empty; observed end snapshots reported
-  `state=1` only after the full rows and unchanged handover counts. PCNT
-  cannot detect the final clockless guard duration (the last 32
-  SPH-only guard words contain no CL or LE edges), so scope validation
-  remains required. Do not infer final guard emission from PCNT totals
-  or DMA EOF alone.
+  a live transmitter status (1 idle, 0 busy), not a terminal event; the
+  pinned HAL notes it can remain high briefly after `TX_START`, and
+  `start_chain` keeps a nominal 1 µs guard before completion polling.
+  With `TX_STOP_EN` clear the transmitter continues BCK/WS when FIFO is
+  empty. On 2026-12-18 the routed in-flight probe showed `state=1` and
+  `int_raw=0x82a` (total EOF clear) in every sampled position of active
+  1/2/32/720-row chains while PCNT counts and descriptors advanced;
+  `int_raw` became `0x1182a` only at completion. TX_IDLE is therefore not
+  an early-end or stall predicate in this profile. Completion still
+  requires fresh total EOF, `state=1`, no descriptor error, checked stop,
+  `TX_START` clear readback and the expected final EOF descriptor.
+  Out-of-window linked-list completion is still rejected; progress
+  tracks `OUTLINK_DSCR` changes and treats a 500 µs unchanged pointer
+  while total EOF is clear as a stall (docs/i2s-transport.md). PCNT
+  cannot detect the final clockless guard duration (the last 32 SPH-only
+  guard words contain no CL or LE edges), so scope validation remains
+  required. Do not infer final guard emission from PCNT totals or DMA
+  EOF alone.
 - **Ownership and reuse**: the singleton `CLAIMED` guard is terminal per
   boot. The one-shot path claims static DMA storage once. The session
   path claims once at session start and stores the references in the
@@ -983,5 +996,34 @@ Preserve the complete primary and cleanup report; do not reset to retry
 or advance; `RECOVER` is supervised containment only. Keep native
 fallback, no powered refresh, no scope/analog/optical claims. The
 session report and this procedure remain logic-only functional evidence.
+
+## 2026-12-18 routed TX-state correlation
+
+Operator-authorized staged routed logic-only tests of `417be7c`
+(ELF `331720c8f6c35152217723ba4797f255e2a73c618dc06cc1e5b8be66c264e968`,
+archived lockfile) ran `ARM UNIFORM 1`, `2`, `32` and `720` on fresh
+reset boots after `Initialize: Ok(()); state=Idle` and both PSRAM probes.
+All returned Ok with `state=Faulted` and verified digital cleanup; bias,
+OE, GMODE, SPV and refresh remained inactive. Logs and the complete
+sample analysis are in
+[evidence](evidence/explicit-cycle/README.md#routed-tx-state-correlation-passed).
+
+| Rows | Exact CL / gated / LE / D0 / D1 | chain µs | complete µs | In-flight observations |
+| ---: | --- | ---: | ---: | --- |
+| 1 | 336 / 320 / 1 / 320 / 0 | 293 | 225 | completion only: `state=1 raw=0x1182a` |
+| 2 | 672 / 640 / 2 / 320 / 320 | 292 | 225 | completion only: `state=1 raw=0x1182a` |
+| 32 | 10752 / 10240 / 32 / 0 / 10240 | 936 | 867 | 294–725 µs samples `state=1 raw=0x82a`, counts and descriptor advancing; 820 µs final `raw=0x1182a` |
+| 720 | 241920 / 230400 / 720 / 0 / 230400 | 17492 | 17424 | 16 samples 293–2940 µs all `state=1 raw=0x82a`; CL 3488→40360, gated 3331→38443, LE 10→120, D1 3341→38452; final raw `0x1182a` |
+
+`raw=0x82a` has OUT_DONE and TX_REMPTY set with OUT_EOF, OUT_TOTAL_EOF
+and OUT_DSCR_ERR clear; `0x1182a` adds OUT_EOF and OUT_TOTAL_EOF.
+`OUTLINK_DSCR` advanced about seven descriptors per ~170 µs sample.
+Thus TX_IDLE and OUT_DONE are live/early indicators, not completion or
+stall evidence, with `TX_STOP_EN` clear. The detached 58-frame cycle
+subsequently passed using the progress-based contract; see
+`evidence/explicit-cycle/README.md` for that separate detached result,
+the handoff fixes and the measured stack high-water (6444 / 47344 B).
+No routed retest followed these code changes; physical/timing gates
+remain open.
 
 
