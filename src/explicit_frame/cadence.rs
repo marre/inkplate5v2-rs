@@ -109,6 +109,10 @@ pub(crate) const BLOCK_ROWS: usize = 24;
 pub(crate) const SLOT_US: u64 = 2120;
 pub(crate) const BLOCK_US: u64 = 1911;
 pub(crate) const UNIFORM_US: u64 = 17280;
+/// Documented allowed lateness for a link submission, including setup.
+pub(crate) const LAUNCH_LATE_US: u64 = 20;
+/// Allowed overshoot of the bounded spin once preparation is complete.
+pub(crate) const SPIN_LATE_US: u64 = 10;
 
 #[derive(Debug, Default)]
 pub struct CycleReport {
@@ -135,6 +139,32 @@ pub(crate) enum TimingFault {
     Clock,
 }
 
+/// Prepare either already satisfies the slot target and may launch within
+/// the allowed lateness, or needs a bounded spin to the target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LaunchWait {
+    Ready,
+    Spin,
+}
+
+pub(crate) fn launch_wait(ready_us: u64, target_us: u64) -> Result<LaunchWait, TimingFault> {
+    if ready_us > target_us.saturating_add(LAUNCH_LATE_US) {
+        Err(TimingFault::Handoff)
+    } else if ready_us >= target_us {
+        Ok(LaunchWait::Ready)
+    } else {
+        Ok(LaunchWait::Spin)
+    }
+}
+
+pub(crate) fn spin_result(elapsed_us: u64, target_us: u64) -> Result<(), TimingFault> {
+    if elapsed_us < target_us || elapsed_us > target_us.saturating_add(SPIN_LATE_US) {
+        Err(TimingFault::Handoff)
+    } else {
+        Ok(())
+    }
+}
+
 /// Validate the last link timestamp against the original frame epoch
 /// and the previous stop. Reject clock discontinuities independently.
 pub(crate) fn launch_offsets(
@@ -146,7 +176,7 @@ pub(crate) fn launch_offsets(
     let since = now.checked_sub(first).ok_or(TimingFault::Clock)?;
     let gap = now.checked_sub(stop).ok_or(TimingFault::Clock)?;
     let late = since.checked_sub(target).ok_or(TimingFault::Handoff)?;
-    if late > 20 || gap > 250 {
+    if late > LAUNCH_LATE_US || gap > 250 {
         return Err(TimingFault::Handoff);
     }
     Ok((late, gap))
@@ -273,6 +303,22 @@ mod tests {
             }
         }
         assert_eq!(launch_offsets(u64::MAX, 0, 2120, 1), Err(Clock));
+    }
+
+    #[test]
+    fn launch_wait_uses_the_documented_late_and_spin_envelopes() {
+        assert_eq!(launch_wait(2119, 2120), Ok(LaunchWait::Spin));
+        assert_eq!(launch_wait(2120, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2122, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2140, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2141, 2120), Err(Handoff));
+        assert_eq!(spin_result(2119, 2120), Err(Handoff));
+        assert_eq!(spin_result(2120, 2120), Ok(()));
+        assert_eq!(spin_result(2130, 2120), Ok(()));
+        assert_eq!(spin_result(2131, 2120), Err(Handoff));
+        assert_eq!(launch_wait(u64::MAX, u64::MAX), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(u64::MAX, 0), Err(Handoff));
+        assert_eq!(spin_result(u64::MAX, u64::MAX), Ok(()));
     }
 
     #[test]

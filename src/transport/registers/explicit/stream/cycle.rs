@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Terminal detached qualification. No pad routing, SPV writes or power.
 use super::super::CycleStatus;
-use super::{Half, Slot, TransferError, WordTables, elapsed, now_us, reset_stopped};
+use super::super::{delay_one_microsecond, reset_stopped_cycles};
+use super::{Half, Slot, TransferError, WordTables, elapsed, now_us};
 use crate::{
     Frame, HEIGHT, ROW_BYTES,
     explicit_frame::{
@@ -122,7 +123,7 @@ impl DetachedScan<'_> {
                     us,
                 };
                 self.verify_stopped().map_err(TransferError::Stop)?;
-                reset_stopped();
+                reset_stopped_cycles();
                 let (active, inactive) = if block % 2 == 0 {
                     let [a, b] = &mut slots;
                     (a, b)
@@ -160,9 +161,12 @@ impl DetachedScan<'_> {
                         let Some(first) = origin else {
                             return Ok(now_us());
                         };
-                        let ready = elapsed(first)?;
-                        if ready > target {
-                            return Err(fault(TimingFault::Handoff, ready - target));
+                        let now = now_us();
+                        let since = now.checked_sub(first).ok_or(fault(TimingFault::Clock, 0))?;
+                        if launch_wait(since, target).map_err(|why| fault(why, since))?
+                            == LaunchWait::Ready
+                        {
+                            return Ok(now);
                         }
                         // Short finite spin, even if the clock freezes.
                         for _ in 0..100_000 {
@@ -170,9 +174,7 @@ impl DetachedScan<'_> {
                             let since =
                                 now.checked_sub(first).ok_or(fault(TimingFault::Clock, 0))?;
                             if since >= target {
-                                if since > target + 10 {
-                                    return Err(fault(TimingFault::Handoff, since));
-                                }
+                                spin_result(since, target).map_err(|why| fault(why, since))?;
                                 return Ok(now);
                             }
                             core::hint::spin_loop();
@@ -189,6 +191,7 @@ impl DetachedScan<'_> {
                         }
                         Ok(())
                     },
+                    delay_one_microsecond,
                 )?;
                 let start = launch.start;
                 origin.get_or_insert(start);

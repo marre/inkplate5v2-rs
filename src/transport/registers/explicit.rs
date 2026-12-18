@@ -2,7 +2,7 @@
 
 //! Terminal detached finite-chain experiment. No panel GPIO operations.
 
-use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped};
+use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped_with};
 use crate::{
     EncoderTrial, ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
@@ -52,6 +52,20 @@ impl CycleStatus {
             eof_address: regs.out_eof_des_addr().read().bits(),
         }
     }
+}
+
+/// Nominal 1 us synchronous guard for the detached cycle's explicit path.
+fn delay_one_microsecond() {
+    let cycles = (esp_hal::clock::cpu_clock().as_hz() / 1_000_000).max(1);
+    esp_hal::xtensa_lx::timer::delay(cycles);
+}
+
+fn reset_stopped() {
+    reset_stopped_with(|| Delay::new().delay_micros(1));
+}
+
+fn reset_stopped_cycles() {
+    reset_stopped_with(delay_one_microsecond);
 }
 
 const CHAIN_TIMEOUT_US: u64 = 50_000;
@@ -534,7 +548,12 @@ impl DetachedScan<'_> {
         descriptor: usize,
         check: impl FnOnce(u64) -> Result<(), TransferError>,
     ) -> Result<ChainStart, TransferError> {
-        self.start_checked_with(descriptor, || Ok(now_us()), check)
+        self.start_checked_with(
+            descriptor,
+            || Ok(now_us()),
+            check,
+            || Delay::new().delay_micros(1),
+        )
     }
 
     fn start_checked_with(
@@ -542,6 +561,7 @@ impl DetachedScan<'_> {
         descriptor: usize,
         before_start: impl FnOnce() -> Result<u64, TransferError>,
         check: impl FnOnce(u64) -> Result<(), TransferError>,
+        delay_one_us: impl Fn(),
     ) -> Result<ChainStart, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
@@ -582,10 +602,10 @@ impl DetachedScan<'_> {
         )
         .map_err(TransferError::Poll)?;
         let fifo_ready_us = elapsed_u32(start)?;
-        Delay::new().delay_micros(1);
+        delay_one_us();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
         let tx_started_us = elapsed_u32(start)?;
-        Delay::new().delay_micros(1);
+        delay_one_us();
         Ok(ChainStart {
             start,
             fifo_ready_us,
