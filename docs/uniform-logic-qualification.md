@@ -110,8 +110,24 @@ After the checked logic preflight and profile setup, the probe enables
 the input buffers and starts all five counters before [routing](../src/transport/pins.rs).
 CL is enabled last and disabled first. The pinned HAL's
 [Flex::peripheral_input](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/mod.rs#L1520-L1526)
-enables input independently of output. [Output selection](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L424-L468)
-preserves input enable. No pull or drive changes are added.
+enables input independently of output. Input buffers on uncounted lanes
+are briefly enabled to identify the owned pin, then disabled before drive.
+
+The [ESP32 TRM v5.9, chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=130)
+lists constant output enable for I2S1 DATA8–19. The pinned HAL's
+[output connection](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L275-L284)
+selects peripheral enable. Clearing GPIO_ENABLE alone cannot hold such
+a route disabled. For this explicit experiment only, Flex initialization
+selects GPIO function. The private transport clears each software enable
+and checks GPIO_ENABLE or GPIO_ENABLE1 before installing that lane.
+It uses one 32-bit read-modify-write to GPIO_FUNCn_OUT_SEL_CFG
+(`0x3ff44530 + 4*n`, ordinary RW). It selects signal 174–185, sets
+OEN_SEL (bit 10), clears inversion bits 9 and 11 and preserves reserved
+bits. It checks all twelve defined bits before enabling any driver.
+A `MatrixReadback` failure stops setup and cleanup detaches all lanes,
+including partially installed routes. GPIO0 is disabled first on release.
+The native transport is unchanged. Readback cannot establish physical
+handover behavior.
 
 The [controller](../src/power/lifecycle/uniform.rs) and
 [chain adapter](../src/transport/registers/explicit/uniform.rs) sample

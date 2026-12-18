@@ -148,3 +148,10 @@ characteristics, power sequence) as requirements only; no third-party
 source code or table data is copied. The XSTL hold-width discrepancy and
 all routed/powered behavior remain unvalidated until independently
 reviewed and operator-authorized.
+
+The explicit GPIO enable correction is original code based on the
+[ESP32 TRM v5.9 chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=147),
+the pinned esp-hal routing semantics and
+[esp32 PAC 24c4ff8](https://github.com/esp-rs/esp-pacs/blob/24c4ff81da2cb9c8e9831d28c92d4e64cabde15f/esp32/src/gpio/func_out_sel_cfg.rs).
+No vendor implementation was imported. See the qualification document
+for register scope and evidence limits.

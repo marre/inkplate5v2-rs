@@ -4,6 +4,13 @@
 
 use super::Plan;
 
+/// Classic ESP32 GPIO_FUNCn_OUT_SEL_CFG bits 11:0. Check both inversions,
+/// software output enable and the selected lane. Ignore reserved bits.
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+pub(crate) fn route_matches(lane: u16, readback: u32) -> bool {
+    readback & 0xfff == (1 << 10) | u32::from(lane)
+}
+
 /// Sixteen-bit PCNT-visible edge totals. The classic ESP32 counter wraps
 /// modulo 65536; the 720-row values are compared modulo that width.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +105,15 @@ impl UniformPlan {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_matrix_requires_software_enable_and_noninverted_lane() {
+        assert!(super::route_matches(174, 0x4ae));
+        assert!(super::route_matches(185, 0x4b9));
+        for wrong in [0x0b9, 0x6b9, 0xcb9, 0x4b8] {
+            assert!(!super::route_matches(185, wrong));
+        }
+    }
+
     use super::*;
     use crate::{
         explicit_frame::{ROW_STREAM_BYTES, encode_drive},

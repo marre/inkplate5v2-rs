@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Local I2S1 register access. Never writes the shared clock tree.
-//! GPIO routing is handled separately by the owning scan transport.
+//! The explicit logic probe also needs software-controlled GPIO output enables.
 
 use super::{DetachedScan, Pins, TransferState};
 use crate::dma_poll::{PollError, completed, stopped, wait, wait_edge};
@@ -15,6 +15,66 @@ use esp_hal::{
     peripherals::I2S1,
     time::Instant,
 };
+
+/// Classic ESP32 TRM v5.9 ch. 6, GPIO_FUNCn_OUT_SEL_CFG. HAL connect_to selects
+/// peripheral OE, which is constant high for these lanes. Set software
+/// OE in the same write as OUT_SEL, never after connecting the signal.
+#[cfg(feature = "explicit-uniform-logic")]
+pub(super) fn route_explicit_lane(
+    pad: &mut esp_hal::gpio::Flex<'_>,
+    signal: esp_hal::gpio::OutputSignal,
+) -> Result<(), super::pins::RouteError> {
+    use super::pins::RouteError::MatrixReadback;
+    use esp_hal::{gpio::OutputSignal, peripherals::GPIO};
+
+    // Flex::new selected the GPIO function. Use the owned pad to identify
+    // its register. Restore input-disable on lanes without PCNT taps.
+    pad.set_output_enable(false);
+    let number = pad.peripheral_input().gpio_number();
+    if !matches!(
+        signal,
+        OutputSignal::I2S1O_DATA_8
+            | OutputSignal::I2S1O_DATA_9
+            | OutputSignal::I2S1O_DATA_16
+            | OutputSignal::I2S1O_DATA_17
+            | OutputSignal::I2S1O_DATA_19
+    ) {
+        pad.set_input_enable(false);
+    }
+    let pin = number.ok_or(MatrixReadback)?;
+    let regs = GPIO::regs();
+    let route = regs
+        .func_out_sel_cfg_iter()
+        .nth(usize::from(pin))
+        .ok_or(MatrixReadback)?;
+    let enabled = match pin {
+        0..=31 => regs.enable().read().bits() & (1u32 << pin),
+        32..=33 => regs.enable1().read().bits() & (1u32 << (pin - 32)),
+        _ => return Err(MatrixReadback),
+    };
+    let lane = signal as u16;
+    if enabled != 0 || !(174..=185).contains(&lane) {
+        return Err(MatrixReadback);
+    }
+    // SAFETY: the exclusively borrowed Flex identifies this one pad.
+    // 174..185 are I2S1 DATA8..19, valid 9-bit matrix selectors. Preserve
+    // reserved bits, disable both inversions and select the cleared GPIO
+    // enable bit in this single per-pad configuration register.
+    route.modify(|_, w| unsafe {
+        w.out_sel()
+            .bits(lane)
+            .inv_sel()
+            .clear_bit()
+            .oen_sel()
+            .set_bit()
+            .oen_inv_sel()
+            .clear_bit()
+    });
+    if !crate::explicit_frame::uniform::route_matches(lane, route.read().bits()) {
+        return Err(MatrixReadback);
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ConfigError {

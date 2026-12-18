@@ -51,6 +51,8 @@ fn idle(pin: &mut Flex<'_>) {
 pub(crate) enum RouteError {
     InvalidState,
     Stop(registers::StopFailure),
+    #[cfg(feature = "explicit-uniform-logic")]
+    MatrixReadback,
 }
 
 impl Pins<'_> {
@@ -83,11 +85,11 @@ impl Pins<'_> {
     }
 
     #[cfg(feature = "explicit-uniform-logic")]
-    fn route_explicit(&mut self) {
+    fn route_explicit(&mut self) -> Result<(), RouteError> {
         // Install every route while its output driver remains disabled.
         for (pad, signal) in self.data.iter_mut().zip(EXPLICIT_DATA) {
             pad.set_low();
-            signal.connect_to(pad);
+            registers::route_explicit_lane(pad, signal)?;
         }
         let lanes = [
             (&mut self.sph, OutputSignal::I2S1O_DATA_16),
@@ -97,7 +99,7 @@ impl Pins<'_> {
         ];
         for (pad, signal) in lanes {
             pad.set_low();
-            signal.connect_to(pad);
+            registers::route_explicit_lane(pad, signal)?;
         }
         for (pad, _) in self.data.iter_mut().zip(EXPLICIT_DATA) {
             pad.set_output_enable(true);
@@ -110,6 +112,7 @@ impl Pins<'_> {
         ] {
             pad.set_output_enable(true);
         }
+        Ok(())
     }
 
     #[cfg(feature = "explicit-uniform-logic")]
@@ -208,8 +211,9 @@ impl DetachedScan<'_> {
         }
         self.state = TransferState::Faulted;
         self.stop().map_err(RouteError::Stop)?;
-        self.pins.route_explicit();
+        // Cleanup must detach the explicit lanes even on partial setup.
         self.explicit_routed = true;
+        self.pins.route_explicit()?;
         self.state = TransferState::Ready;
         Ok(())
     }
