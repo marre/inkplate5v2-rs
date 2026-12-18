@@ -142,7 +142,17 @@ fn run_chain_core(
             let counts = probe.uniform_counts();
             accumulator.update(us, counts);
             if progress.wants_sample() {
+                // Observe the existing uniform probe only. Capture STATE
+                // before RAW so EOF arriving between reads cannot look
+                // like idle before EOF. Counts and status are not atomic.
+                let regs = I2S1::regs();
+                let state = regs.state().read().bits();
+                let int_raw = regs.int_raw().read().bits();
+                let outlink_dscr = regs.outlink_dscr().read().bits();
                 progress.push_sample(ProgressSample {
+                    state,
+                    int_raw,
+                    outlink_dscr,
                     us,
                     counts,
                     lanes: sample_lanes(),
@@ -169,6 +179,9 @@ fn run_chain_core(
     progress.exact_updates = accumulator.updates();
     progress.end_i2s = i2s_progress();
     progress.end = Some(ProgressSample {
+        state: progress.end_i2s.state,
+        int_raw: progress.end_i2s.int_raw,
+        outlink_dscr: progress.end_i2s.outlink_dscr,
         us: progress.chain_us,
         counts,
         lanes: sample_lanes(),

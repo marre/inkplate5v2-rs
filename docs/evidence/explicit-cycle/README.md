@@ -274,3 +274,53 @@ procedure within that command. Compare frame 48 against the failed
 48 restarts, so a difference alone would not isolate payload effects.
 No new power, routing or clock settings. No hardware authorization is
 implied by this procedure.
+
+## Matched uniform observation, failed
+
+2026-12-18 20:58 UTC. Operator confirmed complete supply isolation,
+USB reconnection and one detached PREFILL with the first-chain check.
+Same Inkplate 5 Gen 2 setup and tools. Source
+`0cd88abda42bebb43a5ec273dc536d4400c58d6e`, archived lockfile, release
+command above with --locked, 40 MHz ELF SHA-256
+`a6f49ae31fa1a3c1996f00e4d96ed11b2442a615df210cca68c6797cded317fe`.
+[Serial record](0cd88ab-normal40.log) normalized as above. Same espflash
+command as the 9005fad control.
+
+Initialization and both APP-off Normal PSRAM probes passed. One
+DETACHED PREFILL stopped at frame 0, block 0, without a refill.
+TX start observed at 39 µs. At the launch snapshot and the rejecting
+sample (108 µs from link), CONF=0xc310, INT_RAW=0x82a, STATE=1 and
+EOF address zero. OUTLINK_DSCR changed from 0x3ffb8a0c (3) to
+0x3ffb8a30 (6), with expected final descriptor 0x3ffbab9c (719).
+The two snapshots alone cannot establish continuous idle. Both stops
+returned DmaUnconfirmed, standby postflight and suppression passed,
+and discharge returned UntrustedControl. Left Faulted without retry,
+routing, bias or OE. Isolate all supplies before any further attempt.
+
+This failure predates every image, shared filler and repeated chain
+start. It rules out those prerequisites for observing idle before EOF.
+The first uniform chain was deliberately interrupted. No actual output
+or correct delivery is established. Earlier exact PCNT totals on other
+builds did not include simultaneous in-flight TX status. Keep the
+detached checks until the discrepancy is explained.
+
+## Next evidence gate
+
+The existing uniform logic probe now records STATE, INT_RAW and current
+descriptor after each of its first 16 periodic PCNT samples. These
+sequential status reads use the same registers as the final snapshot.
+The final sample reuses the final status record. Compare STATE bit 0
+with total EOF bit 16. Look for an idle observation with EOF clear,
+then CL, gated CL and LE increasing **between two later samples**.
+This would demonstrate subsequent activity, not uninterrupted delivery.
+Check all final exact counts, maximum sampling gap, fresh final EOF
+descriptor, stop, handover, GPIO0 release and digital shutdown as before.
+Missing intermediate samples are inconclusive. The 16-sample limit,
+polling load and PCNT alias limitations remain.
+
+This is a distinct [routed logic-only stage](../../uniform-logic-qualification.md).
+It requires separate operator approval, fresh supply isolation and
+staged preflight. It enables the logic supply and gate with bias and
+OE inactive. Never use the detached authorization for it. No change
+to the existing uniform acceptance or detached fault predicates.
+No hardware result for this instrumentation yet.
