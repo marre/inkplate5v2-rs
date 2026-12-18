@@ -291,3 +291,106 @@ passes increase benchmark runtime; the independent 30-second
 watchdog remains unchanged. If it expires, preserve the serial
 log; do not extend or feed it inside a stalled operation.
 Final-head CI and device timings are pending.
+
+## Device validation results
+
+Run on 2026-12-18 on an Inkplate 5 Gen 2 board (classic ESP32
+revision v3.1, 40 MHz crystal, 4 MB flash), source `de5169f`,
+rustc 1.100.0-nightly (860c29730 2026-11-16), cargo 1.100.0-nightly
+(3acc79c0c 2026-11-05), espflash 4.7.0, Cargo.lock SHA-256
+`dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`.
+Build command:
+
+    cargo +esp build --release --example demo --features explicit-frame-demo --target xtensa-esp32-none-elf -Zbuild-std=core
+
+Host `cargo +stable test --lib` passed 124 tests. Local
+`cargo +stable fmt --check` reports diffs in `src/explicit_frame.rs`
+and `src/transport/registers/explicit.rs`, matching the red host
+CI on `de5169f`. No panel routing, bias, OE, SPV, refresh, scope or
+analog rail test was performed. Every terminal run ended in the
+intended detached `Faulted` state.
+
+### Unmodified Evenodd configuration (blocked)
+
+ELF SHA-256
+`232af9c178e6b1ecf0a1a6c1e8939771f7a3aaf9872aa0fb5d32dd753626b95a`.
+Boot reached `Initialize: Ok(()); state=Idle`, then printed
+`PSRAM capacity: 0 bytes` and `ERROR: insufficient PSRAM`; no
+benchmark command could be accepted. The pinned HAL's auto-detect
+probe returns zero under Evenodd on this board.
+
+As a diagnostic, setting `PsramSize::Size(4 * 1024 * 1024)` while
+keeping Evenodd (ELF SHA-256
+`668fa5ea74186152de94ea95614b7beb39930c89c5a585c04a8de8f3dffb69a4`)
+restored `PSRAM capacity: 4194304 bytes`. `BENCH EXPLICIT FRAME`
+returned Ok:
+
+- Trials (rows, prepare_us, elapsed_us): `(2, 184, 116)`,
+  `(32, 129, 783)`, `(720, 359, 17346)`; programmed bytes
+  3072/49152/1105920.
+- Encoder trials: two-stage `509641/509297/509297` us; fused direct
+  `376574/376560/376561` us; fused cached `379511/379501/379502` us.
+  `fused_encode_us=376574`, `reference_validation_us=3090436`.
+- Readbacks: `clkm_conf=1081602`, `sample_rate_conf=4259905`,
+  `fifo_conf=1652768`.
+
+`BENCH STREAM SINGLE` then failed with `ExplicitEncoding`. An
+instrumented diagnostic run localized it to the validation pass of
+`Prefilled`, 8 rows, block 0: the encoded prefilled block did not
+match the PSRAM reference copy. The transfer stop and standby_after
+checks were Ok; cleanup stages were Ok with the sleeping PMIC
+reporting `rails: Err(UntrustedControl)`, and the board remained
+Faulted. Thus Evenodd with explicit size passes the kernel-only
+baseline comparison but is not trustworthy for the streaming
+validation on this configuration.
+
+This is consistent with classic ESP32 Evenodd cache behavior in the
+pinned HAL: `psram_cache_init` sets the DRAM split bits before
+auto-detect, while the APP cache is only enabled later by
+`CpuControl::start_app_core` (`start_core1`). That hypothesis has not
+been proven by register inspection; no retry or powered test was
+attempted.
+
+### Normal mapping diagnostic (not the PR configuration)
+
+Switching only the diagnostic build to the default `Normal` mapping
+(ELF SHA-256
+`97267dd9804612d366f63656247761c415d3760805e1da51233e984523c3de69`)
+reported `PSRAM capacity: 4194304 bytes` and passed all three
+commands:
+
+- `BENCH EXPLICIT FRAME`: trials `(2, 210, 118)`,
+  `(32, 126, 783)`, `(720, 354, 17344)`; encoder two-stage
+  `637645/637010/637010` us, fused direct
+  `505549/505546/505547` us, fused cached
+  `501107/501105/501103` us; `reference_validation_us=3222751`;
+  readbacks `clkm_conf=1081602`, `sample_rate_conf=4259905`,
+  `fifo_conf=1652768`.
+- `BENCH STREAM SINGLE`: all 15 single-core cases validated and
+  returned Ok (6 dual-core entries `None`).
+- `BENCH STREAM ALL`: all 21 cases returned and validated, including
+  the six explicitly selected dual-core cases; no stall or watchdog
+  reset. `copy_prepare_us=209544`, `dual_requested=true`.
+
+Elapsed / DMA-observed microseconds for 8 / 16 / 32-row blocks from
+the Normal `BENCH STREAM ALL` run:
+
+| Kind | elapsed 8/16/32 us | DMA observed 8/16/32 us |
+| --- | --- | --- |
+| Prefilled | 18101 / 18069 / 19063 | 16222 / 15821 / 15638 |
+| SingleCpu | 59057 / 58898 / 58597 | 0 / 0 / 0 |
+| SingleOverlap | 64396 / 63287 / 62248 | 60803 / 59455 / 57538 |
+| PsramCopy | 79585 / 75352 / 74419 | 73592 / 70206 / 68068 |
+| SramWrite | 17405 / 16429 / 15995 | 16146 / 15834 / 15604 |
+| DualCpu | 30951 / 30603 / 30474 | 0 / 0 / 0 |
+| DualOverlap | 34924 / 33539 / 33148 | 32438 / 31334 / 30477 |
+
+`Normal` is documented by both pinned and newer HAL as
+noncoherent across cores; these results are diagnostic evidence that
+the benchmark paths execute and validate on the board, not a
+qualified shared-cache result and not a controlled comparison to
+Evenodd. The split/APP-cache issue must be resolved (or an
+independently verified coherence/flush mechanism used) before
+accepting the streaming matrix, and final-head CI, formatting and
+independent review remain required. No routed/powered validation is
+authorized by these results.
