@@ -406,9 +406,29 @@ impl DetachedScan<'_> {
         if let Some(request) = stream {
             #[cfg(feature = "explicit-input-controls")]
             {
-                if let crate::StreamInput::WordsImage(kernel) = request.input {
-                    report.image_stream =
-                        Some(self.stream_image_matrix(frame, kernel, arena, descriptors)?);
+                let image = match request.input {
+                    crate::StreamInput::WordsImage(kernel) => Some((kernel, false)),
+                    crate::StreamInput::WordsImagePaced(kernel) => Some((kernel, true)),
+                    _ => None,
+                };
+                if let Some((kernel, paced)) = image {
+                    let cadence = if paced {
+                        Some(
+                            crate::explicit_frame::cadence::ImageCadence::new(
+                                crate::explicit_frame::cadence::PROVISIONAL_IMAGE_EXTRA_PAIRS,
+                            )
+                            .ok_or(TransferError::ExplicitStorage)?,
+                        )
+                    } else {
+                        None
+                    };
+                    report.image_stream = Some(self.stream_image_matrix(
+                        frame,
+                        kernel,
+                        arena,
+                        descriptors,
+                        cadence,
+                    )?);
                 } else {
                     report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
                 }

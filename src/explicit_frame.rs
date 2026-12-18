@@ -9,6 +9,8 @@ use crate::{
 };
 
 #[cfg(any(test, feature = "explicit-input-controls"))]
+pub(crate) mod cadence;
+#[cfg(any(test, feature = "explicit-input-controls"))]
 pub(crate) mod word;
 #[cfg(any(test, feature = "explicit-input-controls"))]
 use word::{CompactTables, WordKernel, WordTables};
@@ -50,6 +52,7 @@ pub enum StreamInput {
     SramRepeated,
     Words(WordKernel),
     WordsImage(WordKernel),
+    WordsImagePaced(WordKernel),
     WordsPsramWindow(WordKernel),
     WordsSramWindow(WordKernel),
     WordsSramRepeated(WordKernel),
@@ -64,7 +67,7 @@ impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
             Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
-            Self::WordsImage(_) => 0..HEIGHT,
+            Self::WordsImage(_) | Self::WordsImagePaced(_) => 0..HEIGHT,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
@@ -93,6 +96,7 @@ impl StreamInput {
         match self {
             Self::Words(kernel)
             | Self::WordsImage(kernel)
+            | Self::WordsImagePaced(kernel)
             | Self::WordsPsramWindow(kernel)
             | Self::WordsSramWindow(kernel)
             | Self::WordsSramRepeated(kernel) => Some(kernel),
@@ -252,6 +256,7 @@ pub struct ImagePhaseTrial {
 #[cfg(feature = "explicit-input-controls")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImageStreamReport {
+    pub extra_pairs: u32,
     pub phases: [ImagePhaseTrial; crate::waveform::PHASES - 1],
 }
 
@@ -499,6 +504,11 @@ mod tests {
             (StreamInput::CompactSramWindow, 320, 32),
             (StreamInput::CompactLut4, 0, 640),
             (StreamInput::WordsImage(WordKernel::Positioned4), 0, 720),
+            (
+                StreamInput::WordsImagePaced(WordKernel::Positioned4),
+                0,
+                720,
+            ),
             (
                 StreamInput::WordsPsramWindow(WordKernel::Positioned4),
                 320,

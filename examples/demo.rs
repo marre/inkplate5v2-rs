@@ -70,6 +70,7 @@ fn detached_command(command: &[u8]) -> bool {
         | b"BENCH WORD DIRECT4"
         | b"BENCH WORD LUT4"
         | b"BENCH WORD LUT4 IMAGE"
+        | b"BENCH WORD LUT4 IMAGE PACED"
         | b"BENCH WORD LUT4 PSRAM WINDOW"
         | b"BENCH WORD LUT4 SRAM WINDOW"
         | b"BENCH WORD LUT4 SRAM REPEAT" => true,
@@ -307,7 +308,7 @@ fn main() -> ! {
     #[cfg(feature = "explicit-input-controls")]
     let _ = writeln!(
         serial,
-        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE | BENCH WORD LUT4 IMAGE PACED\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -346,6 +347,7 @@ fn main() -> ! {
                                 b"BENCH EXPLICIT FRAME"
                                     | b"BENCH STREAM SINGLE"
                                     | b"BENCH WORD LUT4 IMAGE"
+                                    | b"BENCH WORD LUT4 IMAGE PACED"
                             );
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
                             let offset =
@@ -401,6 +403,11 @@ fn main() -> ! {
                                     ),
                                     b"BENCH WORD LUT4 IMAGE" => {
                                         inkplate5v2::StreamInput::WordsImage(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH WORD LUT4 IMAGE PACED" => {
+                                        inkplate5v2::StreamInput::WordsImagePaced(
                                             inkplate5v2::WordKernel::Positioned4,
                                         )
                                     }

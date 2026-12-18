@@ -114,8 +114,8 @@ pipeline.
 
 ## Full 720-row eight-phase image block
 
-The new detached `BENCH WORD LUT4 IMAGE` path streams all eight variable
-phases over the full 720 changing chart rows in 45 blocks of 16 rows,
+The new detached `BENCH WORD LUT4 IMAGE` path (source commit `486e5c4`)
+streams all eight variable phases over the full 720 changing chart rows in 45 blocks of 16 rows,
 using the same finite-chain start/stop owner and LUT4 kernel. Each
 phase's encoded blocks are independently checked against the scalar
 Gray4 reference before timing and again at the end. Timed elapsed
