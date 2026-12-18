@@ -1,0 +1,125 @@
+# Explicit-clock frame engine
+
+Status: independent experiment from main, 2026-12-18. No new powered
+authorization. Existing 8-bit production transport and waveform stay intact.
+
+## Decision and evidence
+
+Use a single 16-bit I2S1 LCD word stream for D0..D7, SPH, LE, CKV and CL.
+Native BCK (#67–69) validated digital counts, but finite per-row resets
+and synchronization remain expensive. PR #69 measured 56.06 MB/s
+prefilled at the corrected 32 Mword/s detached profile, versus 30.18
+at 16 Mword/s. Explicit expansion is still ~57 us/row from compact
+input; do not make a 24 us image producer a prerequisite for uniform
+frames. The 80.5 us native diagnostic includes PCNT/instrumentation,
+not a production comparison. Historical Soldered uniform/image
+frames measured ~17.45/~64 ms; their electrical timing and return
+boundary are not identical to ours.
+
+Sources: [#65](https://github.com/marre/inkplate5v2-rs/pull/65),
+[#66](https://github.com/marre/inkplate5v2-rs/pull/66),
+[#67](https://github.com/marre/inkplate5v2-rs/pull/67),
+[#68](https://github.com/marre/inkplate5v2-rs/pull/68),
+[#69 evidence](https://github.com/marre/inkplate5v2-rs/blob/b6341a5c634564649d956a4f4b695a8e03e594b6/docs/testing.md).
+Independent branch from main avoids promoting the stacked diagnostics.
+
+## Boundaries
+
+Keep the existing waveform/refresh plan (49 uniform and 9 image passes),
+framebuffer, board resource owner, I2C owner and checked power lifecycle.
+Private explicit-frame encoder compiles logical drive bytes to wire-order
+words; finite transport consumes already staged immutable data. The
+refresh coordinator will select preparation and transport schedules.
+SPV remains an expander operation outside the row stream. No generic
+panel framework, new public production API or required allocator.
+Preserve existing fallback and keep native BCK as a reference experiment.
+
+## Digital schedule
+
+Candidate lanes: D0..7 bits 0..7, SPH bit 8, LE 9, CKV 10, CL 11,
+remaining bits zero. 16-bit LCD mapping uses I2S1O_DATA8..23; CL is
+DATA19, not BCK. HAL owns clock: request 32 MHz parallel rate, PLL
+160 MHz / (2 + 1/2) = 64 MHz MCLK; local 16-bit LCD profile matches
+the detached #69 register evidence. Model 32 Mword/s, 31.25 ns/word,
+two words per 16 MHz CL period. Verify on scope, not from readback alone.
+
+Each row contains 320 active byte pairs, 16 zero-data SPH-high padding
+pairs, then 32 words CKV low/LE low, 32 LE high, 32 LE low. CL stays
+low through guards; SPH high. FIFO swaps adjacent 16-bit words in
+each 32-bit unit; store high-CL then low-CL in little endian memory.
+768 words / 1536 bytes, 24 us nominal. 720 rows = 17.28 ms before
+frame setup and settle; 49 = 846.72 ms row stream alone. Frame-end
+and next-frame handovers must be separately qualified.
+
+This schedule is provisional, not a proof of ED052TC4 timing.
+Check ED052TC4 v2.0 pp.9–13, especially XSTL setup/hold (240-period
+maximum ambiguity versus 320 SPH-low counts), CKV/LE/data setup/hold,
+source settling and actual panel-side cadence. Do not equate shorter
+frame times or extra inter-row idle with equivalent grayscale exposure.
+See [panel timing](panel-timing.md) and [board resources](board-resources.md).
+
+## Finite uniform chains
+
+Use one immutable row and a finite list of 720 aligned internal-SRAM
+descriptors referencing it, EOF only on last descriptor, null tail,
+no circular DMA, no auto writeback. Expected 12 bytes/descriptor
+(8640 bytes) plus 1536 row bytes; validate actual layout and memory.
+For asymmetric validation use two distinct row buffers. Start once
+per chain; fresh EOF plus independent TX idle; bounded stop and fence.
+Retain ownership after timeout; never reuse descriptors or expose
+buffers if completion is uncertain. No reliance on reserved PARK bit.
+Use pinned HAL allocation/descriptor interfaces; local register access
+only under owned I2S1/DMA and clock guards. Audit aliasing, MMIO ordering
+and FIFO/descriptor behavior before routing. Detached proof first.
+
+## Image pipeline
+
+Start with same explicit transport, not powered clock-mode switching.
+Candidate deterministic image row cadence near vendor image-frame
+duration; verify exposure before changing it. Compare fused phase
+encoding with compact PSRAM input, LUT placement, aligned word writes
+and preinitialized fixed tails. A fused encoder can map pairs of Gray4
+source bytes directly to one drive byte's two timing words, preserving
+right-to-left order. No full expanded image in internal SRAM; classic
+ESP32 cannot DMA directly from PSRAM. Prefetch/encode during uniform
+passes only with bounded supervision and measured contention. For
+image blocks, avoid arbitrary starvation gaps: prefill enough data or
+prove sustained producer cadence, fixed row schedule and safe underrun
+containment. Two buffers do not solve an average rate deficit. No
+multicore requirement until single-core results justify it.
+
+## Power and fault handling
+
+Preserve current comprehensive checks, checked SPV, ordered shutdown
+and 500 ms discharge dwell. GPIO34 PGOOD delivery demonstrated but
+latched fault capture and latency unqualified (#65/#66). Future qualified
+session supervisor: sticky IRQ evidence, bounded polling during DMA,
+frame checkpoints and at least one direct PMIC status check/frame
+initially. A full frame chain must be abortable without waiting 17 ms;
+measure worst-case fault-to-stop-new-work/OE-low/safe-off, including
+I2C timeout. Retain resources if abort uncertain. Do not introduce
+powered fault injection or automatic retry. No change to analog rail
+order/dwell without physical evidence.
+
+## Implementation and gates
+
+1. Pure fixed row compiler and fused image encoding candidate; host
+   tests independently decode wire order, edges and adjacent rows.
+2. Detached-only clock build, finite asymmetric/repeated descriptor
+   chain benchmark, exact elapsed time and fresh EOF/idle evidence.
+   Board checked standby before/after; no pads routed, logic/bias/OE
+   or SPV requested. Terminal fault-latched session even on success.
+3. Separately authorized logic-only routing, single/two/32/720 rows,
+   physical cadence, setup/hold, handover/park, gap and abort tests.
+4. Qualified powered uniform frame with existing power contract.
+5. Image producer tests (including PSRAM contention), deterministic
+   image cadence and optical qualification across shades/repeats/temp.
+6. Only then integrate full refresh, compare request-to-image including
+   preparation, scan time, return time and verified-off separately.
+7. Evaluate PGOOD optimization after equivalent coverage and bounded
+   response demonstrated. No merge without exact-head green CI and
+   independent Codex review.
+
+Target: uniform frame near 18–20 ms including setup, image initially
+near 60–65 ms if qualified. ~1.6 s request-to-image is an engineering
+goal, not measured; fully-off includes independent shutdown dwell.
