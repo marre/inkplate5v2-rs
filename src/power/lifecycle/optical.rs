@@ -369,6 +369,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
         let idle_pads = sample_checked!(0, 0x02);
         scan_step!(self.scan.optical_begin_frame());
         let begin_pads = sample_checked!(1, 0x02);
+        scan_step!(self.scan.optical_prepare_frame(frame, FrameStep::Image(0)));
         for &step in timing::FRAME_START {
             if !matches!(step, Step::Spv(_)) {
                 scan_step!(self.scan.optical_direct_step(step));
@@ -377,7 +378,6 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
         let vertical_pads = sample_checked!(2, 0x0a);
         scan_step!(self.scan.optical_end_vertical());
         let handover_pads = sample_checked!(3, 0x0a);
-        scan_step!(self.scan.optical_prepare_frame(frame, FrameStep::Image(0)));
         let mut cycle = CycleReport {
             min_margin_us: u64::MAX,
             ..Default::default()
