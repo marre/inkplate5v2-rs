@@ -188,7 +188,9 @@ pub(crate) fn observe_prefill<E>(
 /// Tracks forward progress of an active block during the observation
 /// window. TX_IDLE is a live status that can stay set during normal
 /// transmission with TX_STOP_EN clear (docs/i2s-transport.md); it is
-/// deliberately not a completion or fault predicate here.
+/// deliberately not a completion or fault predicate here. OUTLINK_DSCR
+/// can read 0 near list exhaustion before OUT_TOTAL_EOF is set, so any
+/// change of the descriptor pointer counts as forward progress.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ProgressWatch {
     descriptor: u32,
@@ -217,7 +219,7 @@ impl ProgressWatch {
         if total_eof {
             return Err(TimingFault::UnexpectedEnd);
         }
-        if descriptor != 0 && descriptor != self.descriptor {
+        if descriptor != self.descriptor {
             self.descriptor = descriptor;
             self.last_progress_us = us;
         }
@@ -319,9 +321,17 @@ mod tests {
         // stale pointer is nonzero.
         assert_eq!(watch.observe(1053, false, 0x3ffb_8aa8), Ok(BLOCK_US - 1053));
         assert_eq!(watch.observe(1054, false, 0x3ffb_8aa8), Err(Stall));
-        // A fresh nonzero advance at the boundary restores forward progress.
+        // A fresh descriptor transition restores forward progress.
         assert_eq!(watch.observe(1054, false, 0x3ffb_8afc), Ok(BLOCK_US - 1054));
-        // Zero reads do not count as an advance.
+        // Hardware-observed near-end transition: the descriptor pointer
+        // can clear to 0 before OUT_TOTAL_EOF sets while the final filler
+        // drains. That transition is progress; an unchanged 0 is not.
+        let mut ending = ProgressWatch::new(0x3ffb_9a60);
+        assert_eq!(ending.observe(1857, false, 0), Ok(BLOCK_US - 1857));
+        let mut stalled_end = ProgressWatch::new(0x3ffb_9a60);
+        assert_eq!(stalled_end.observe(100, false, 0), Ok(BLOCK_US - 100));
+        assert_eq!(stalled_end.observe(600, false, 0), Err(Stall));
+        // Zero reads from the launch state do not count until they change.
         let mut zero = ProgressWatch::new(0);
         assert_eq!(zero.observe(499, false, 0), Ok(BLOCK_US - 499));
         assert_eq!(zero.observe(500, false, 0), Err(Stall));
