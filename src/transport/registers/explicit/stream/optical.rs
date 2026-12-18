@@ -159,6 +159,15 @@ impl DetachedScan<'_> {
         desc.buffer = word_ptr;
         desc.next = core::ptr::null_mut();
         desc.reset_for_tx(true);
+        if desc.buffer.cast_const() != word_ptr
+            || !desc.next.is_null()
+            || desc.size() != 4
+            || desc.len() != 4
+            || desc.owner() != esp_hal::dma::Owner::Dma
+            || !desc.flags.suc_eof()
+        {
+            return Err(explicit(TransferError::ExplicitStorage));
+        }
         let descriptor = base as usize;
         let launch = self
             .start_checked_with(
