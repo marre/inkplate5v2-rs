@@ -127,3 +127,9 @@ pub use power::lifecycle::uniform::{UniformLogicReport, UniformSessionReport};
 pub use explicit_frame::{
     COMPACT_STORAGE_BYTES, ImagePhaseTrial, ImageStreamReport, StreamInput, word::WordKernel,
 };
+
+#[cfg(test)]
+extern crate self as inkplate5v2;
+#[cfg(test)]
+#[path = "../examples/demo/pattern.rs"]
+mod cycle_pattern;

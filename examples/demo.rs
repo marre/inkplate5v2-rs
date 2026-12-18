@@ -58,6 +58,8 @@ fn detached_command(command: &[u8]) -> bool {
         b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" => true,
         b"BENCH STREAM ALL" => !cfg!(feature = "explicit-normal-control"),
         #[cfg(feature = "explicit-input-controls")]
+        b"DETACHED CYCLE" => cfg!(feature = "explicit-normal-control"),
+        #[cfg(feature = "explicit-input-controls")]
         b"BENCH PSRAM WINDOW"
         | b"BENCH SRAM WINDOW"
         | b"BENCH SRAM REPEAT"
@@ -347,6 +349,7 @@ fn main() -> ! {
                                 b"BENCH EXPLICIT FRAME"
                                     | b"BENCH STREAM SINGLE"
                                     | b"BENCH WORD LUT4 IMAGE"
+                                    | b"DETACHED CYCLE"
                                     | b"BENCH WORD LUT4 IMAGE PACED"
                             );
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
@@ -389,6 +392,7 @@ fn main() -> ! {
                                 compact_storage,
                                 #[cfg(feature = "explicit-input-controls")]
                                 input: match command {
+                                    b"DETACHED CYCLE" => inkplate5v2::StreamInput::DetachedCycle,
                                     b"BENCH WORD DIRECT" => inkplate5v2::StreamInput::Words(
                                         inkplate5v2::WordKernel::Direct,
                                     ),

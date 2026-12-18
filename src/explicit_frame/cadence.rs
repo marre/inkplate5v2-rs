@@ -10,7 +10,7 @@ use super::SPH;
 pub(crate) const I2S_SAMPLE_HZ: u64 = 32_000_000;
 pub(crate) const BASE_ROW_PAIRS: u32 = (ROW_STREAM_BYTES / 4) as u32;
 pub(crate) const TIMING_PAIR_BYTES: [u8; 4] = [0x00, 0x01, 0x00, 0x01];
-pub(crate) const MAX_TIMING_BYTES: usize = 8192;
+pub(crate) const MAX_TIMING_BYTES: usize = 4092;
 pub(crate) const MAX_EXTRA_PAIRS: u32 = (MAX_TIMING_BYTES / 4) as u32;
 /// Provisional per-row filler target; exposure still needs waveform/panel review.
 pub(crate) const PROVISIONAL_IMAGE_EXTRA_PAIRS: u32 = 890;
@@ -105,8 +105,80 @@ pub(crate) fn fill_timing(buffer: &mut [u8], cadence: ImageCadence) -> Option<()
     Some(())
 }
 
+pub(crate) const BLOCK_ROWS: usize = 24;
+pub(crate) const SLOT_US: u64 = 2120;
+pub(crate) const BLOCK_US: u64 = 1911;
+pub(crate) const UNIFORM_US: u64 = 17280;
+
+#[derive(Debug, Default)]
+pub struct CycleReport {
+    pub frames: usize,
+    pub blocks: usize,
+    pub max_refill_us: u64,
+    pub max_late_us: u64,
+    pub min_margin_us: u64,
+    pub max_handoff_us: u64,
+    pub uniform_range_us: [u64; 2],
+    pub image_range_us: [u64; 2],
+    pub elapsed_us: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TimingFault {
+    ProducerLate,
+    UnexpectedEnd,
+    Short,
+    Stall,
+    Handoff,
+    Session,
+}
+
+/// Conservative producer budget starts at link start, before TX starts.
+/// Never grant FIFO drain time or a late polling interval as refill credit.
+pub(crate) fn margin(us: u64, eof: bool, idle: bool) -> Result<u64, TimingFault> {
+    if us >= BLOCK_US {
+        Err(TimingFault::ProducerLate)
+    } else if eof || idle {
+        Err(TimingFault::UnexpectedEnd)
+    } else {
+        Ok(BLOCK_US - us)
+    }
+}
+
+/// Diagnostic envelope only. Allow one microsecond of timestamp quantization
+/// and at most 250 us of link setup and observation latency.
+pub(crate) fn completion(us: u64, image: bool) -> Result<(), TimingFault> {
+    let expected = if image { BLOCK_US } else { UNIFORM_US };
+    if us < expected - 1 {
+        Err(TimingFault::Short)
+    } else if us > expected + 250 {
+        Err(TimingFault::Stall)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::TimingFault::*;
+    #[test]
+    fn production_budget_and_fault_boundaries() {
+        let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS).unwrap();
+        assert_eq!(cadence.extra_bytes(), 3560);
+        assert_eq!(cadence.frame_nanos(BLOCK_ROWS), Some(BLOCK_US * 1000));
+        assert_eq!(cadence.frame_nanos(720), Some(57_330_000));
+        assert_eq!(margin(1910, false, false), Ok(1));
+        assert_eq!(margin(1911, false, false), Err(ProducerLate));
+        assert_eq!(margin(u64::MAX, false, false), Err(ProducerLate));
+        assert_eq!(margin(100, true, false), Err(UnexpectedEnd));
+        assert_eq!(margin(100, false, true), Err(UnexpectedEnd));
+        for (image, us) in [(true, 1911), (false, 17280)] {
+            assert_eq!(completion(us - 2, image), Err(Short));
+            assert_eq!(completion(us, image), Ok(()));
+            assert_eq!(completion(us + 251, image), Err(Stall));
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -166,5 +238,100 @@ mod tests {
         assert_eq!(sample.row_samples(), 2668);
         assert_eq!(sample.row_nanos(), Some(83_375));
         assert_eq!(sample.frame_nanos(720), Some(60_030_000));
+    }
+}
+
+#[cfg(test)]
+mod cycle_tests {
+    extern crate std;
+    use crate::{
+        FRAME_BYTES, Framebuffer, cycle_pattern,
+        explicit_frame::{
+            FusedPhase, ROW_STREAM_BYTES, encode_drive, initialize_tail,
+            word::{WordKernel, WordTables},
+        },
+        refresh_plan::{FrameStep, full_step},
+        waveform::GrayPhase,
+    };
+    #[repr(align(4))]
+    struct Row([u8; ROW_STREAM_BYTES]);
+
+    #[test]
+    fn native_chart_all_frames_match_scalar_lanes_and_control_edges() {
+        let mut bytes = std::vec![0;FRAME_BYTES];
+        let mut fb = Framebuffer::new(&mut bytes).unwrap();
+        cycle_pattern::draw(&mut fb, false);
+        let mut tables = WordTables::EMPTY;
+        let mut row = Row([0; ROW_STREAM_BYTES]);
+        let mut lanes = [0u32; 8];
+        let mut edges = [0u32; 4];
+        for index in 0..58 {
+            let frame = full_step(index).unwrap();
+            let mut logical = [0; 320];
+            let image = match frame {
+                FrameStep::Uniform(byte) => {
+                    logical.fill(byte);
+                    encode_drive(&logical, &mut row.0);
+                    None
+                }
+                FrameStep::Image(n) => {
+                    let phase = FusedPhase::new(n).unwrap();
+                    tables.prepare(&phase);
+                    initialize_tail(&mut row.0);
+                    Some((phase, GrayPhase::new(n).unwrap()))
+                }
+            };
+            for input in bytes.as_chunks::<640>().0 {
+                if let Some((phase, reference)) = &image {
+                    WordKernel::Positioned4
+                        .fill(phase, &tables, input, &mut row.0)
+                        .unwrap();
+                    reference.encode(input, &mut logical);
+                }
+                let mut last = 0x100u16;
+                for (i, pair) in row.0.as_chunks::<4>().0.iter().enumerate() {
+                    let low = u16::from_le_bytes([pair[2], pair[3]]);
+                    let high = u16::from_le_bytes([pair[0], pair[1]]);
+                    if i < 336 {
+                        assert_eq!(low & 0xff00, if i < 320 { 0x400 } else { 0x500 });
+                        assert_eq!(high, low | 0x800);
+                        let expected = if i < 320 {
+                            let b = logical[319 - i];
+                            (b >> 6) | ((b >> 2) & 12) | ((b << 2) & 48) | (b << 6)
+                        } else {
+                            0
+                        };
+                        assert_eq!(high as u8, expected);
+                        for (bit, total) in lanes.iter_mut().enumerate() {
+                            *total += u32::from((high >> bit) & 1);
+                        }
+                        edges[0] += 1;
+                        edges[1] += u32::from(high & 0x100 == 0);
+                    } else {
+                        assert_eq!(
+                            low,
+                            if (352..368).contains(&i) {
+                                0x300
+                            } else {
+                                0x100
+                            }
+                        );
+                        assert_eq!(high, low);
+                    }
+                    edges[2] += u32::from(last & 0x400 == 0 && low & 0x400 != 0);
+                    edges[3] += u32::from(last & 0x200 == 0 && low & 0x200 != 0);
+                    last = high;
+                }
+                assert_eq!(last, 0x100);
+            }
+        }
+        assert_eq!(edges, [14_031_360, 13_363_200, 41_760, 41_760]);
+        // Independent per-pixel histogram: lane 2*(x%4) + drive-1 for nonzero image codes, plus cleaning and park.
+        assert_eq!(
+            lanes,
+            [
+                5753300, 5681476, 5654745, 5661765, 5753470, 5681510, 5654625, 5661741
+            ]
+        );
     }
 }

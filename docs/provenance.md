@@ -186,3 +186,13 @@ the pinned esp-hal routing semantics and
 [esp32 PAC 24c4ff8](https://github.com/esp-rs/esp-pacs/blob/24c4ff81da2cb9c8e9831d28c92d4e64cabde15f/esp32/src/gpio/func_out_sel_cfg.rs).
 No vendor implementation was imported. See the qualification document
 for register scope and evidence limits.
+
+## Detached full cycle
+
+Original scheduling and tests use the BSP full_step plan, native demo chart,
+MIT-derived waveform above and existing explicit DMA profile. No restricted
+source imported. The EOF descriptor observation follows the local uniform
+probe on classic ESP32 with the same pinned HAL/PAC. No new register writes.
+Timing reference is [ED052TC4 P-511(A77)-003 V2](https://www.laskakit.cz/user/related_files/ed052tc4_final_ver_2.pdf)
+pages 9–13, SHA-256
+`174e719c258bc90d93ea52e641e264a4ad43283558c796f6da6f06902e32552b`.

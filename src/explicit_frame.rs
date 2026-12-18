@@ -53,6 +53,7 @@ pub enum StreamInput {
     Words(WordKernel),
     WordsImage(WordKernel),
     WordsImagePaced(WordKernel),
+    DetachedCycle,
     WordsPsramWindow(WordKernel),
     WordsSramWindow(WordKernel),
     WordsSramRepeated(WordKernel),
@@ -67,7 +68,7 @@ impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
             Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
-            Self::WordsImage(_) | Self::WordsImagePaced(_) => 0..HEIGHT,
+            Self::WordsImage(_) | Self::WordsImagePaced(_) | Self::DetachedCycle => 0..HEIGHT,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
@@ -474,6 +475,8 @@ pub struct ExplicitFrameReport {
     pub fifo_conf: u32,
     #[cfg(feature = "explicit-input-controls")]
     pub image_stream: Option<ImageStreamReport>,
+    #[cfg(feature = "explicit-input-controls")]
+    pub cycle: Option<cadence::CycleReport>,
     pub stream: Option<StreamReport>,
 }
 

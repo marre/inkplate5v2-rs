@@ -859,3 +859,6 @@ impl DetachedScan<'_> {
         Ok(report)
     }
 }
+
+#[cfg(feature = "explicit-input-controls")]
+mod cycle;

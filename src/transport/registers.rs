@@ -179,7 +179,10 @@ pub(crate) enum TransferError {
     PreStartEdges(crate::explicit_frame::uniform::UniformCounts),
     #[cfg(feature = "explicit-uniform-logic")]
     UniformDescriptor(usize),
-    #[cfg(feature = "explicit-uniform-logic")]
+    #[cfg(any(
+        feature = "explicit-uniform-logic",
+        feature = "explicit-input-controls"
+    ))]
     EofDescriptor {
         expected: u32,
         observed: u32,
@@ -192,6 +195,15 @@ pub(crate) enum TransferError {
     ExplicitEncoding,
     #[cfg(feature = "explicit-frame-demo")]
     ExplicitWorker,
+    #[cfg(feature = "explicit-input-controls")]
+    CycleControl(usize),
+    #[cfg(feature = "explicit-input-controls")]
+    CycleTiming {
+        frame: usize,
+        block: usize,
+        reason: crate::explicit_frame::cadence::TimingFault,
+        us: u64,
+    },
     Poll(PollError),
     Stop(StopFailure),
 }
