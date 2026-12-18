@@ -322,7 +322,7 @@ DMA consumed. No panel-side waveform, analog or optical evidence was
 collected. Bias, OE, GMODE, SPV and refresh stayed outside this test.
 
 
-### Follow-up diagnostics (not yet run on device)
+### Follow-up diagnostics
 
 Before start, check each prepared descriptor against the requested row
 count, contiguous successor, expected buffer, DMA owner, length, size and
@@ -330,4 +330,42 @@ last-only EOF. `UniformDescriptor(i)` identifies a zero-based failing
 index and prevents the start. The check never follows stored pointers.
 It checks the CPU view before transfer. Keep the PCNT gate unchanged
 regardless of descriptor checks and elapsed time. The new `chain_us`
-field was unavailable on the failed run.
+field was unavailable on a3f6eaa.
+
+## 2026-12-18 descriptor checks and chain timing — stopped at 32 rows
+
+[Serial log](evidence/pr71/5e69421.log) for
+`5e69421f8c113939cbedc8e49dd977df1c6705b3`, host collection timestamps.
+Same board, toolchain and lockfile as a3f6eaa. Verified release ELF
+SHA-256 `cdbd11608cbb352a0c08b01c2ca680b6b3d7bfcb3036f45df284fe2b421b1c62`.
+Fresh boot, successful initialization and STATUS Idle before each command.
+All three passed the CPU descriptor checks and finite transfer stop checks.
+
+| Rows requested | CL | SPH-low | LE | D0 high | D1 high | Chain µs | Operation µs | Result |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 336 | 320 | 1 | 320 | 0 | 145 | 604621 | Passed |
+| 2 | 672 | 640 | 2 | 320 | 320 | 166 | 604637 | Passed |
+| 32 | 336 | 320 | 1 | 0 | 320 | 889 | 605321 | Counts failure before release |
+
+The 32-row command again reported one row's totals before GPIO0 release.
+The elapsed difference from one row was 744 µs, equal to 31 nominal
+24 µs intervals. This is consistent with a full-length transfer but
+cannot prove what appeared on the pads. The failure is below PCNT wrap.
+Keep the strict 10752/10240/32/0/10240 gate. Suppression, stop and digital
+recovery passed (final latches 0xc0/0xfe). STATUS confirmed Faulted.
+No reset, retry, 720-row command or powered test followed.
+
+### Next diagnostic — 32-row progress samples (unflashed)
+
+On a count mismatch, inspect `progress.samples`. The 32-row path records
+up to three tuples of (elapsed µs from link start, CL, LE), one at the
+first completion-wait deadline check in each interval 0–299, 300–599 and
+600–999 µs. A missing sample means no observation in that interval.
+Sequential PCNT reads can straddle edges. They do not pause or reset
+the counters. No UART output occurs during the chain.
+
+Compare the samples with the final totals to distinguish early activity
+followed by a plateau from late activity or an apparent counter drop.
+The additional reads can perturb polling time. Keep the existing timeout,
+counts, shutdown checks and stop conditions. A new supervised run needs
+explicit authorization and fresh qualification from one row.

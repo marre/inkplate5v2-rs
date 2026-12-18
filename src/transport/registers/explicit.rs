@@ -452,11 +452,23 @@ impl DetachedScan<'_> {
     }
 
     fn finish_chain(&mut self, start: u64) -> Result<u64, TransferError> {
+        self.finish_chain_observed(start, || {})
+    }
+
+    fn finish_chain_observed(
+        &mut self,
+        start: u64,
+        mut observe: impl FnMut(),
+    ) -> Result<u64, TransferError> {
         let regs = I2S1::regs();
         wait_edge(
             start,
             CHAIN_TIMEOUT_US,
-            now_us,
+            || {
+                observe();
+                // Include any probe overhead in the original deadline.
+                now_us()
+            },
             || {
                 let raw = regs.int_raw().read();
                 completed(

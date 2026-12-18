@@ -10,7 +10,10 @@ use crate::{
         ROW_STREAM_BYTES, STAGED_BYTES, encode_drive,
         uniform::{UniformCounts, UniformPlan},
     },
-    power::lifecycle::{diagnostic::DiagnosticScan, uniform::UniformLogicScan},
+    power::lifecycle::{
+        diagnostic::DiagnosticScan,
+        uniform::{Progress, UniformLogicScan},
+    },
     row_attempt::{Failure, TransferState},
     transport::{ScanError, ScanSlot},
     waveform::DRIVE_ROW_BYTES,
@@ -21,7 +24,7 @@ fn run_chain(
     scan: &mut crate::transport::DetachedScan<'_>,
     plan: UniformPlan,
     probe: &mut crate::transport::probe::PadCounters<'_>,
-) -> Result<(UniformCounts, u64), TransferError> {
+) -> Result<(UniformCounts, u64, Progress), TransferError> {
     if scan.state != TransferState::Ready || scan.routed || !scan.explicit_routed {
         return Err(TransferError::InvalidState);
     }
@@ -73,13 +76,22 @@ fn run_chain(
     if before_start != UniformCounts::ZERO {
         return Err(TransferError::PreStartEdges(before_start));
     }
+    let mut progress = Progress::default();
     let started = scan.start_chain(descriptor);
     let outcome = match started {
+        Ok(start) if plan == UniformPlan::Uniform32 => scan.finish_chain_observed(start, || {
+            if let Some(us) = super::now_us().checked_sub(start) {
+                progress.observe(us, || {
+                    let counts = probe.uniform_counts();
+                    (counts.cl, counts.le)
+                });
+            }
+        }),
         Ok(start) => scan.finish_chain(start),
         Err(error) => Err(error),
     };
     let chain_us = outcome?;
-    Ok((probe.uniform_counts(), chain_us))
+    Ok((probe.uniform_counts(), chain_us, progress))
 }
 
 impl<'d> UniformLogicScan for ScanSlot<'d> {
@@ -126,7 +138,7 @@ impl<'d> UniformLogicScan for ScanSlot<'d> {
         &mut self,
         plan: UniformPlan,
         probe: &mut crate::transport::probe::PadCounters<'d>,
-    ) -> Result<(UniformCounts, u64), ScanError> {
+    ) -> Result<(UniformCounts, u64, Progress), ScanError> {
         let scan = self.active()?;
         if super::CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(ScanError::Explicit(TransferError::ExplicitStorage));
