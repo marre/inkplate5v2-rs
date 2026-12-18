@@ -7,7 +7,10 @@ use super::{TransferError, in_dram, now_us, reset_stopped};
 #[cfg(feature = "explicit-input-controls")]
 use crate::explicit_frame::word::{CompactTables, WordTables};
 #[cfg(feature = "explicit-input-controls")]
-use crate::explicit_frame::{ImagePhaseTrial, ImageStreamReport};
+use crate::explicit_frame::{
+    ImagePhaseTrial, ImageStreamReport,
+    cadence::{ImageCadence, MAX_TIMING_BYTES, fill_timing, paced_count, paced_entry},
+};
 use crate::{
     Frame, HEIGHT, ROW_BYTES, StreamKind, StreamReport, StreamRequest, StreamTrial,
     dma_poll::PollError,
@@ -34,6 +37,12 @@ const WORKER_TIMEOUT_US: u64 = 25_000;
 const WORKER_POLL_LIMIT: usize = 1_000_000;
 static STARTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static mut WORKER_STACK: Stack<8192> = Stack::new();
+
+#[cfg(feature = "explicit-input-controls")]
+#[repr(align(4))]
+struct TimingBuffer([u8; MAX_TIMING_BYTES]);
+#[cfg(feature = "explicit-input-controls")]
+static mut TIMING_BUFFER: TimingBuffer = TimingBuffer([0; MAX_TIMING_BYTES]);
 
 type Half = &'static mut [u8];
 type SourceRows = crate::explicit_frame::SourceRows<'static>;
@@ -292,6 +301,61 @@ impl Slot {
         }
         Ok(base as usize)
     }
+
+    #[cfg(feature = "explicit-input-controls")]
+    fn prepare_paced(
+        &mut self,
+        rows: usize,
+        descriptors: &mut [DmaDescriptor],
+        timing_base: *mut u8,
+        timing_bytes: usize,
+    ) -> Result<usize, TransferError> {
+        let right = self
+            .right
+            .as_deref_mut()
+            .ok_or(TransferError::ExplicitWorker)?;
+        let left_base = self.left.as_mut_ptr();
+        let right_base = right.as_mut_ptr();
+        let base = descriptors.as_mut_ptr();
+        let count = paced_count(rows).ok_or(TransferError::ExplicitStorage)?;
+        let half_rows = rows / 2;
+        let bytes = half_rows * ROW_STREAM_BYTES;
+        if descriptors.len() < count
+            || bytes > self.left.len()
+            || bytes > right.len()
+            || timing_bytes == 0
+            || timing_bytes > MAX_TIMING_BYTES
+            || timing_base as usize & 3 != 0
+            || !in_dram(left_base as usize, bytes)
+            || !in_dram(right_base as usize, bytes)
+            || !in_dram(base as usize, core::mem::size_of_val(descriptors))
+            || !in_dram(timing_base as usize, timing_bytes)
+        {
+            return Err(TransferError::ExplicitStorage);
+        }
+        for (index, desc) in descriptors.iter_mut().take(count).enumerate() {
+            let entry = paced_entry(rows, index).ok_or(TransferError::ExplicitStorage)?;
+            let data = if entry.right {
+                right_base.wrapping_add((entry.row - half_rows) * ROW_STREAM_BYTES)
+            } else {
+                left_base.wrapping_add(entry.row * ROW_STREAM_BYTES)
+            };
+            *desc = DmaDescriptor::EMPTY;
+            let length = if entry.timing {
+                timing_bytes
+            } else {
+                ROW_STREAM_BYTES
+            };
+            desc.set_size(length);
+            desc.set_length(length);
+            desc.buffer = if entry.timing { timing_base } else { data };
+            desc.next = entry
+                .next
+                .map_or(core::ptr::null_mut(), |next| base.wrapping_add(next));
+            desc.reset_for_tx(entry.eof);
+        }
+        Ok(base as usize)
+    }
 }
 
 #[cfg(feature = "explicit-input-controls")]
@@ -365,6 +429,7 @@ impl DetachedScan<'_> {
         kernel: crate::explicit_frame::word::WordKernel,
         arena: Half,
         descriptors: &mut [DmaDescriptor],
+        paced: Option<ImageCadence>,
     ) -> Result<ImageStreamReport, TransferError> {
         if arena.len() != 4 * HALF_BYTES || !kernel.positioned() {
             return Err(TransferError::ExplicitStorage);
@@ -374,9 +439,18 @@ impl DetachedScan<'_> {
         if source.len() != HEIGHT {
             return Err(TransferError::ExplicitStorage);
         }
-        let rows = 16;
+        let (timing_base, timing_bytes) = if let Some(cadence) = paced {
+            // SAFETY: explicit_inner permanently claims this one-shot path;
+            // PRO fills the shared buffer once before any descriptor uses it.
+            let timing = unsafe { &mut *core::ptr::addr_of_mut!(TIMING_BUFFER.0) };
+            fill_timing(timing, cadence).ok_or(TransferError::ExplicitStorage)?;
+            (timing.as_mut_ptr(), cadence.extra_bytes())
+        } else {
+            (core::ptr::null_mut(), 0)
+        };
+        let rows = if paced.is_some() { 24 } else { 16 };
         let blocks = HEIGHT / rows;
-        if HEIGHT % rows != 0 || rows / 2 * ROW_STREAM_BYTES > HALF_BYTES {
+        if HEIGHT % rows != 0 || rows % 2 != 0 || rows / 2 * ROW_STREAM_BYTES > HALF_BYTES {
             return Err(TransferError::ExplicitStorage);
         }
         static mut TABLES: WordTables = WordTables::EMPTY;
@@ -432,7 +506,11 @@ impl DetachedScan<'_> {
                 let start_guard = now_us();
                 self.verify_stopped().map_err(TransferError::Stop)?;
                 reset_stopped();
-                let descriptor = slots[slot].prepare(rows, descriptors)?;
+                let descriptor = if paced.is_some() {
+                    slots[slot].prepare_paced(rows, descriptors, timing_base, timing_bytes)?
+                } else {
+                    slots[slot].prepare(rows, descriptors)?
+                };
                 let dma_start = self.start_chain(descriptor)?.start;
                 let start_us = elapsed(start_guard)?;
                 report.start_us += start_us;
@@ -486,7 +564,10 @@ impl DetachedScan<'_> {
                 .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
             *trial = report;
         }
-        Ok(ImageStreamReport { phases })
+        Ok(ImageStreamReport {
+            extra_pairs: paced.map_or(0, ImageCadence::extra_pairs),
+            phases,
+        })
     }
 
     pub(super) fn stream_matrix(
