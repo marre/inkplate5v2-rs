@@ -660,3 +660,45 @@ stores. On the host, also check all four unrolled positions, every
 phase including parking, adjacent rows and unaligned rejection.
 The stream runs phase zero against the original expanded reference.
 No changes to powered operation or clock configuration.
+
+## Word control device results
+
+On 2026-12-18 the same board ran `e0b5ed0`, which passed CI run
+50271496657 and independent review. The [word records](evidence/pr70/word/README.md)
+include both ELF hashes, all ten serial logs, the CSV and the
+verifier. Tested 80 MHz first, then the 40 MHz control, one command
+per fresh boot in the table order above. All ten boots detected
+4 MiB Evenodd, passed both 2,109,440-byte probe generations on both
+cores and all 21 stream cases, and ended terminal Faulted without a
+watchdog reset. The 720-row uniform trial took 17,343–17,344 µs.
+Readbacks were unchanged at clkm_conf 1081602, sample_rate_conf
+4259905 and fifo_conf 1652768. The input-controls workspace probed
+2,109,440 bytes; no compact input was selected.
+
+CPU-only change versus same-boot fused-direct median, 5,760 rows
+across all eight phases, µs. Each word median includes its table
+preparation; all three samples are in the [evidence record](evidence/pr70/word/README.md).
+
+| Profile | Direct | LUT | Direct4 | LUT4 |
+| --- | ---: | ---: | ---: | ---: |
+| 80 | +14.0% | −8.5% | −11.6% | −21.7% |
+| 40 | +10.9% | −6.3% | −9.0% | −16.8% |
+
+Direct and Direct4 were slower than fused. LUT4 was best at both
+profiles. In the 640-row, 32-row-block matrix:
+
+| Profile | Command | Single CPU µs | Dual CPU µs | Dual + DMA µs | Max refill µs | Idle/refills |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 80 | Stream all | 44679 | 30219 | 32959 | 1506 | 19/19 |
+| 80 | Word LUT4 | 33698 | 24514 | 27263 | 1220 | 19/19 |
+| 40 | Stream all | 57321 | 43415 | 46157 | 2166 | 19/19 |
+| 40 | Word LUT4 | 46343 | 37695 | 40436 | 1879 | 19/19 |
+
+LUT4 reduced dual-overlap elapsed time by 17.3% at 80 MHz and
+12.4% at 40 MHz, but its maximum refill still exceeds the 768 µs
+nominal 32-row budget. DMA was already idle after all 19 refills
+in every case, maximum barrier was 16–17 µs and handoff 54–55 µs.
+PsramCopy and SramWrite controls were unchanged. Keep fused as the
+baseline and LUT4 as the leading measured candidate; longer stress,
+jitter bounds, WDT-3.15 mitigation and any routed or powered
+qualification remain open.

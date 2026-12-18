@@ -10,7 +10,7 @@ def fields(record):
     return dict(item.split(": ", 1) for item in record.split(", "))
 
 
-def check(directory):
+def check(directory, metadata_keys):
     with (directory / "timings.csv").open(newline="") as file:
         rows = list(csv.DictReader(file))
     logs = sorted(directory.glob("*.log"))
@@ -22,7 +22,7 @@ def check(directory):
         # unrelated to the one-time input copy in StreamReport.stage_us.
         header = serial.split("StreamReport { ", 1)[1].split(", trials: [", 1)[0]
         meta = fields(header)
-        metadata = {k: meta[k] for k in ("stage_us", "compact_prepare_us") if k in meta}
+        metadata = {k: meta[k] for k in metadata_keys if k in meta}
         trials = re.findall(r"StreamTrial \{ ([^}]+) \}", serial)
         expected = [dict(run=log.stem, **metadata, **fields(t)) for t in trials]
         actual = [r for r in rows if r["run"] == log.stem]
@@ -33,5 +33,6 @@ def check(directory):
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent
-    check(root)
-    check(root / "compact")
+    check(root, ("stage_us", "compact_prepare_us"))
+    check(root / "compact", ("stage_us", "compact_prepare_us"))
+    check(root / "word", ("input", "stage_us", "compact_prepare_us"))
