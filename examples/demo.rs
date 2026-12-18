@@ -162,6 +162,8 @@ fn main() -> ! {
     let psram = Psram::new(
         p.PSRAM,
         esp_hal::psram::PsramConfig {
+            #[cfg(feature = "explicit-psram-80")]
+            cache_speed: esp_hal::psram::PsramCacheSpeed::PsramCacheF80mS80m,
             psram_vaddr_mode: esp_hal::psram::PsramVaddrMode::Evenodd,
             ..Default::default()
         },
@@ -171,11 +173,19 @@ fn main() -> ! {
     #[cfg(feature = "explicit-frame-demo")]
     let _ = writeln!(
         serial,
-        "PSRAM mode: {}; 40 MHz default",
+        "PSRAM mode: {}; HAL request {}",
         if cfg!(feature = "explicit-normal-control") {
             "Normal (single core only)"
         } else {
             "Evenodd"
+        },
+        if cfg!(all(
+            feature = "explicit-psram-80",
+            not(feature = "explicit-normal-control")
+        )) {
+            "F80mS80m"
+        } else {
+            "F80mS40m"
         }
     );
     if ptr.is_null() || capacity < required_psram() {

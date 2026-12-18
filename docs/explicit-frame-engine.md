@@ -567,3 +567,24 @@ F80mS40m. [Espressif's classic ESP32 driver](https://github.com/espressif/esp-id
 requires an extra SPI host for certain 32 Mbit 1.8 V parts at 80 MHz.
 Confirm the module variant before enabling that experiment. Do not
 reserve an application SPI host or change registers to bypass this gate.
+
+### Module identification and opt-in clock comparison
+
+[Soldered identifies the 5V2 module as WROVER-E](https://docs.soldered.com/inkplate/5v2/hardware/free-gpio/).
+[Espressif tables 1, 17 and 18](https://documentation.espressif.com/esp32-wrover-e_esp32-wrover-ie_datasheet_en.pdf#page=31)
+specify 80 MHz support for flash and PSRAM. The board model, v3.1
+silicon and 4 MB flash are consistent with N4R8. This is identification
+by board specification, not a physical marking or PSRAM ID read.
+The older 32 Mbit workaround above does not describe the specified
+WROVER-E variants. Do not extrapolate to other modules.
+
+Build `explicit-input-controls` alone for the default and add
+`explicit-psram-80` for the separate detached comparison. Normal takes
+precedence and stays single-core F80mS40m. The bootloader prints its
+own 40 MHz flash setting before the HAL runs. The [pinned HAL clock
+configuration](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/psram/esp32.rs#L957-L999)
+keeps the cache port at 80 MHz but changes the SPI flash port divider,
+dummy cycles and PSRAM drive strength with the speed profile. Compare
+complete HAL profiles. No physical PSRAM frequency was measured.
+CPU, I2S and modeled 16 MHz CL settings are unchanged. See the
+[detached run records](evidence/pr70/README.md).
