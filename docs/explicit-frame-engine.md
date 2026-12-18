@@ -869,3 +869,44 @@ free). One-shot explicit reports and benchmark tables were moved to
 static storage; the outer wrapper frame fell from 18,816 to 1,520 bytes,
 `main` from 4,912 to 1,040 bytes and `.stack` from 53,584 to 47,344
 bytes. Physical timing, scope, rails and optical behavior remain open.
+
+
+## Powered explicit optical proof of concept (2026-12-19)
+
+The [optical PoC evidence record](evidence/explicit-optical-poc/README.md)
+tracks the first powered integration of this engine. Source `4a75318`
+(feature `explicit-optical-demo`, Normal single-core 40 MHz PSRAM,
+`WordKernel::Positioned4` LUT4, archived lock `9acbab…`, release ELF
+`b2caa394…`) composed the existing power supervisor, checked SPV
+vertical sequencing, the fixed 58-frame plan (49 uniform + 9 image
+frames), per-frame live rail verification and verified shutdown with the
+explicit 16-bit transport.
+
+The minimum additions were: a one-shot internal DMA arena/descriptor
+session with validated idle/pre-roll words (`0x0100` before power and
+`0x0500` for each frame); a checked CKV GPIO/I2S route handover while
+software output enable remains active (GPIO preloaded low before vertical
+start, I2S DATA18 held high before the handover); the same finite-chain
+completion, EOF-descriptor, progress/refill and producer-margin checks in
+the powered row runner; and a routed logic-only self-check that samples
+pad levels without requesting bias, OE, GMODE or SPV. The engine keeps the
+existing 2120 us slot schedule, 1911 us paced blocks, 15 s scan budget,
+50 ms chain deadline, PMIC/expander checks and 500 ms shutdown dwell.
+
+Non-powered device regressions passed on `4a75318` with fresh boots:
+normal and inverted `DETACHED CYCLE` (58 frames / 319 blocks, max refill
+1838/1830 us, min margin 47/55 us, elapsed 1,564,919/1,564,895 us) and
+normal/inverted routed `ARM EXPLICIT LOGIC` (pad masks `idle=0x02`,
+`begin=0x02`, `vertical=0x0a`, `handover=0x0a`, `rows=0x02`,
+`second_begin=0x02`, 30 image blocks, max refill 1809 us, min margin
+19 us, max late 1 us, max handoff 160 us). Both logic checks left the
+controller Faulted with verified cleanup; no bias/OE/SPV was requested.
+Host formatting, Clippy, 189 default / 194 profiled tests and the target
+feature matrix passed. The chart now includes three lines of fine text and
+distinct single-pixel edge patterns on all four sides, with exact
+inversion and updated independent lane-histogram coverage.
+
+The ED052TC4 XSTL hold discrepancy is recorded as a functional-equivalence
+contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19);
+electrical compliance remains unresolved without a scope/vendor
+clarification. **No powered visual test has been run or authorized yet.**

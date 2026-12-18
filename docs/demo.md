@@ -243,3 +243,53 @@ DMA and pin operations. This is a timing-sensitive refactor; repeat strict
 logic checks and optical validation after local checks and review of the exact revision.
 
 See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
+
+## Explicit optical proof-of-concept demo (feature `explicit-optical-demo`)
+
+Build the standalone optical PoC firmware (single-core Normal 40 MHz PSRAM,
+LUT4 explicit DMA, native waveform and power lifecycle):
+
+```sh
+cargo +esp build --release --example demo \
+  --features explicit-optical-demo \
+  --target xtensa-esp32-none-elf -Zbuild-std=core --locked
+```
+
+Enabling `explicit-optical-demo` together with `explicit-psram-80` is a
+compile error; the feature implies `explicit-input-controls`,
+`explicit-normal-control` and `explicit-uniform-logic` and keeps APP off.
+The example still boots inert, performs checked standby/PSRAM probes and
+never refreshes automatically. Its menu adds:
+
+- `ARM EXPLICIT LOGIC NORMAL` / `ARM EXPLICIT LOGIC INVERT`: one-shot
+  routed logic-only check (3.3 V logic + clock gate, twelve explicit lanes
+  driven, bias/OE/GMODE/SPV inactive). It reports pad masks, a complete
+  30-block LUT4 image frame, scheduling margins and terminal Faulted
+  cleanup. Reset is required afterwards.
+- `ARM EXPLICIT NORMAL` / `ARM EXPLICIT INVERT`: one-shot powered refresh
+  of the native grayscale chart using the explicit engine. These are
+  independently armed commands, not boot behavior; each requires explicit
+  operator authorization after prior staged validation, a fresh boot and
+  an independent 30 s watchdog. A successful result reports
+  `Explicit refresh: Ok`, the refresher profile, uniform/image frame
+  groups, explicit cycle metrics (frames, blocks, elapsed, max refill, max
+  lateness, minimum producer margin, max handoff and per-frame ranges),
+  `Digital shutdown verified` and `state=Idle`. Failures retain primary and
+  cleanup evidence, leave the board Faulted and never retry.
+- Only `STATUS`/`RECOVER` remain available after a terminal attempt; the
+  explicit DMA storage is one-shot per boot.
+
+The native chart now adds three lines of fine text near the bottom and
+distinct single-pixel features along all four inner edges in addition to
+the white margin, black border, eight grayscale patches, one-pixel stripes,
+8-pixel checkerboard, bars and corner markers. `ARM ... INVERT` produces
+its exact complement. `DETACHED CYCLE INVERT` and `DETACHED PREFILL
+INVERT` provide the corresponding detached changed-content controls.
+
+Before the first powered visual test: run the detached normal/inverted and
+routed logic normal/inverted checks on the exact build, record the ELF
+SHA-256, then obtain explicit operator authorization (normal and inverted
+are separate stages). Do not send a powered command while the board is
+Faulted or without the reviewed authorization. See the
+[optical evidence record](evidence/explicit-optical-poc/README.md) for the
+recorded non-powered results and remaining XSTL/measurement limitations.

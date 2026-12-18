@@ -160,3 +160,33 @@ reports a truncated microsecond deadline. Exercise the shared DMA wait
 across 2^32 µs, above it and near u64 exhaustion. Regression fails closed.
 Require separate authorized soak evidence across 71.6 minutes and beyond
 the reported failure window. These are behavioral regression inputs only.
+
+## Explicit optical proof-of-concept non-powered evidence (2026-12-19)
+
+Source `4a7531834b6be6120d3fe61d4536eb95e85d8371`, archived lock
+`9acbab9a…`, release ELF `b2caa394…` (`explicit-optical-demo`, Normal
+single-core 40 MHz PSRAM, LUT4) booted with `Initialize: Ok(()); state=Idle`
+and both 4 MiB PSRAM probes on the ESP32 v3.1 board. One command per fresh
+reset boot:
+
+- `DETACHED CYCLE` (normal) and `DETACHED CYCLE INVERT`: Ok/Faulted,
+  58 frames / 319 blocks. Normal: max refill 1838 us, max late 10 us, min
+  margin 47 us, max handoff 191 us, uniform 18,004–18,350 us, image
+  66,029–66,394 us, elapsed 1,564,919 us; inverted: 1830/10/55/191 us,
+  18,004–18,344 / 66,029–66,376 us, 1,564,895 us. No panel power or pad
+  routing.
+- `ARM EXPLICIT LOGIC NORMAL` and `... INVERT`: Ok/Faulted; pad masks
+  `idle=0x02`, `begin=0x02`, `vertical=0x0a`, `handover=0x0a`, `rows=0x02`,
+  `second_begin=0x02`; 30 LUT4 image blocks, max refill 1809 us, min margin
+  19 us, max late 1 us, max handoff 160 us; 677,913/677,915 us whole
+  operation including logic cleanup. Bias, OE, GMODE and SPV were never
+  requested; both normal/inverted chart frames exercised the changed image
+  path. Logs and details: [explicit optical PoC evidence](evidence/explicit-optical-poc/README.md).
+
+Host checks: fmt, Clippy, 189 default and 194 profiled tests, plus the
+ESP32 library/examples feature matrix passed. The chart's fine text/four
+edge features, bytewise inversion and independent lane histogram are
+host-tested. **No powered refresh, visual observation, rail-voltage or
+physical timing measurement has been performed or authorized.** The XSTL
+240-period datasheet bound remains unresolved; see the functional
+equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19).

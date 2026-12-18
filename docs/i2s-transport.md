@@ -144,3 +144,21 @@ contract is:
 The #45 hardware profile measured 1896545 us for 35280 uniform row operations (53.76 us/row) versus the historical EPDPi sender's 1126624 us (31.93 us/row); boundaries differ. Inspection of the [pinned HAL scoped TX buffer](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/dma/buffers/scoped.rs) shows that descriptor length configuration initializes owner/EOF flags and prepare returns the descriptor head/configuration with conditional cache maintenance, not a per-transfer descriptor reset. Keep prepare and do not bypass HAL buffer ownership.
 
 For immutable repeats only, avoid redundant TX_START-clear and OUTLINK_STOP writes at the beginning of a row. The previous row already passed fresh finite EOF, separate transmitter idle, explicit link stop, TX_START clear, bounded confirmation and latch, and only then entered Completed. The repeat entry requires Completed, routed and no pending DMA. No other owner can start I2S1 between rows. Recheck the same bounded stopped predicate (including dma_pending, TX_START and TX_IDLE) and retain the fence before any reset. Failure returns without resetting and invokes the ordinary explicit stop path with both errors retained. Fresh rows, quiescence and failure recovery still issue the explicit stop commands. No changes to reset order, DMA link preparation, FIFO checks, stale-status rejection, per-row deadlines, SPH/LE guards, frame checks or power sequencing. There are 35231 eligible repeats per refresh; actual savings are unknown. This changes software spacing between rows, so require reviewed strict fresh/repeated logic counts, physical timing evidence as required by the existing gates, separately authorized bias and optical regression before merge. No restricted code imported.
+
+
+## Powered explicit scan composition (2026-12-19)
+
+The opt-in `explicit-optical-demo` feature reuses the finite-chain engine
+for the first powered optical PoC. It claims a one-shot internal DMA
+arena/descriptor session, writes known idle words through the explicit
+stream (`0x0100` for power-up idle, `0x0500` for CKV/SPH high pre-roll),
+and switches only the CKV pin between its GPIO latch and I2S DATA18
+through a checked `OUT_SEL` readback while software OE stays active. The
+vertical start uses the existing `FRAME_START` direct CKV/checked SPV
+sequence; row frames use the same uniform/image paced chains and
+progress/completion checks. Existing power logic activation, bias ramp,
+per-frame output verification, suppressed cleanup, bounded deadlines and
+ordered shutdown remain in `power/lifecycle`. See
+[related evidence](evidence/explicit-optical-poc/README.md) and
+[panel timing](panel-timing.md#powered-explicit-vertical-and-handover-contract).
+No powered visual result is recorded yet.

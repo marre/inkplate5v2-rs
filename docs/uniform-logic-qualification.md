@@ -80,8 +80,10 @@ MicroPython EOF-based SPH release and native trials at 336, 319 and
 320 gated clocks. The explicit compiler instead schedules the transition
 in the words themselves. Neither the vendor release event nor a native
 320-count pass establishes a shorter panel-side pulse. Keep the existing
-schedule. Require panel/vendor clarification of the limit and physical
-verification before advancing this route to powered testing.
+schedule. The resolution disposition for the optical PoC is the documented
+functional-equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19);
+strict datasheet compliance still requires vendor clarification and scope
+measurement.
 
 ## Signal routing and lane map
 
@@ -1027,3 +1029,23 @@ No routed retest followed these code changes; physical/timing gates
 remain open.
 
 
+
+
+## 2026-12-19 optical PoC routed logic check
+
+The powered explicit optical implementation (source `4a75318`, ELF
+`b2caa394…`) adds `ARM EXPLICIT LOGIC NORMAL` / `INVERT` to the
+`explicit-optical-demo` demo build. Each is one-shot and enables only the
+3.3 V logic supply and clock gate with all twelve explicit lanes routed and
+bias/OE/GMODE/SPV inactive. It samples pad levels, exercises the pre-roll
+idle word, checked CKV GPIO/I2S handover around the vertical CKV sequence
+(SPV steps skipped), runs one complete 30-block LUT4 paced image frame
+from the normal or inverted native chart, then resets/pre-rolls again
+before verified cleanup. Both commands returned `Ok` with pad masks
+`idle=0x02`, `begin=0x02`, `vertical=0x0a`, `handover=0x0a`, `rows=0x02`,
+`second_begin=0x02`, 30 blocks, max refill 1809 us, min margin 19 us, max
+late 1 us, max handoff 160 us, and state Faulted (677,913/677,915 us whole
+operation including logic cleanup). Normal and inverted `DETACHED CYCLE`
+also passed 58 frames / 319 blocks (see
+[optical evidence](evidence/explicit-optical-poc/README.md)). No powered
+or optical test followed.

@@ -64,3 +64,21 @@ The owning controller now implements the complete blocking refresh: one verified
 ## Target board API
 
 `Inkplate5V2::new(resources)` is inert; `board.initialize()` performs bounded 400 kHz I2C preflight and checked standby, followed by detached transport preparation. This two-stage API retains the board object on failure. A HAL I2C configuration failure consumes the I2C token (HAL API limitation); all untouched scan and I2C pin tokens remain held, and reset is required. `board.state()` exposes Uninitialized, Idle or Faulted. `board.display().refresh(frame)` uses the full production refresh and returns only after checked shutdown or a retained error; `recover()` attempts containment without rearming. Detailed error evidence is available in Debug output. No public raw bus, release, or power operations. Initial bring-up requires explicit operator authorization before refresh; initial successful powered results and remaining validation gaps are recorded in [testing.md](testing.md#first-powered-hardware-result). Clear convenience and stats may be added after initial validation.
+
+
+## Explicit optical proof-of-concept demo API
+
+The opt-in `explicit-optical-demo` feature adds two hidden/demo-only
+methods on `Display`, retaining the board ownership and failure model:
+
+- `refresh_explicit_profiled(Frame<'_>) -> Result<ExplicitRefreshReport, ExplicitRefreshFailure>`
+  performs one blocking 58-frame refresh using the powered explicit engine. It uses the existing verified logic/bias/rail and shutdown lifecycle and returns profile groups plus `CycleReport` scheduling metrics only after verified digital shutdown. The static DMA storage is one-shot per boot; reset is required before another explicit attempt. This is an explicitly armed PoC entry point, not a production default; initial powered use requires operator authorization.
+- `explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
+  runs the routed logic-only self-check with bias/OE/GMODE/SPV inactive and always ends Faulted with checked cleanup. It reports sampled pad masks, the 30-block image count and scheduling margins.
+
+Both methods require `explicit-optical-demo`, which forces the Normal
+single-core 40 MHz PSRAM profile and LUT4 encoding; enabling
+`explicit-psram-80` with it is a compile error. Neither method is part of
+the stable production API or a claim of electrical validation. The
+existing `refresh()`/`refresh_profiled()` fallback and detached experiment
+guards remain unchanged.
