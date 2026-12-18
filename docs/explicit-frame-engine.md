@@ -246,3 +246,48 @@ automatically. No new HAL dependency or clock change.
 
 Initial host/target CI at fc47215 passed (run 50192017529).
 The added matrix has not yet been compiled or run on device.
+
+## Controlled fused encoder performance comparison
+
+CI run [50240549623](https://github.com/marre/inkplate5v2-rs/actions/runs/50240549623)
+passed on 09cc747, including the detached streaming firmware. That
+is compilation/host evidence only; no device result has been recorded.
+
+All three terminal benchmark commands now report three rotated
+CPU-only trials of the following kernels:
+
+- Two-stage: GrayPhase from the original PSRAM framebuffer to a
+  320-byte internal logical row, then explicit timing expansion.
+- Fused direct: PSRAM framebuffer directly to explicit timing words.
+- Fused cached: copy the 640-byte PSRAM source row into an internal
+  scratch row, then run the same fused kernel.
+
+Each sample covers all eight variable phases, 5760 rows, with
+identical source order, internal DMA destination and preinitialized
+fixed tails. The timer includes phase table construction and all
+row conversion/copy work; it excludes tail initialization and
+the separately timed full byte-for-byte reference validation.
+A compiler black box consumes the output on every row. The three
+modes rotate order on each of three trials to reduce warm-cache
+bias. No additional DMA storage or PSRAM allocation is required;
+cached source uses 640 bytes of stack scratch. No DMA or second
+core runs during this CPU-only comparison. Streaming tests still
+measure the direct fused kernel under single/dual-core DMA load.
+
+Read encoder_trials (two_stage_us, fused_direct_us,
+fused_cached_us for each of three samples). fused_encode_us is
+the first direct-fused sample, retained for earlier log readers.
+Calculate mean us/row = sample_us / 5760; effective stream MB/s =
+8847360 / sample_us (decimal MB/s; includes the unchanged tail
+bytes, not a physical SRAM write rate). Report all samples and
+compare medians, not just the fastest run. Old #69 expansion-only
+numbers are not equivalent to this framebuffer-to-stream workload.
+At 24 us/row nominal, 40.8 us/row single-core is an illustrative
+dual-core target assuming 85% scaling, not an acceptance proof.
+
+This change only extends the detached diagnostic; no powered
+behavior or automatic strategy selection changes. The extra timed
+passes increase benchmark runtime; the independent 30-second
+watchdog remains unchanged. If it expires, preserve the serial
+log; do not extend or feed it inside a stalled operation.
+Final-head CI and device timings are pending.

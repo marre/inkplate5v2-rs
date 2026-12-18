@@ -141,6 +141,11 @@ pub(crate) fn initialize_tail(row: &mut [u8; ROW_STREAM_BYTES]) {
 
 pub(crate) fn encode_drive(logical: &[u8; DRIVE_ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
     initialize_tail(row);
+    encode_drive_active(logical, row);
+}
+
+/// Two-stage comparison with exactly the same fixed-tail policy as fused encoding.
+pub(crate) fn encode_drive_active(logical: &[u8; DRIVE_ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
     for (byte, dest) in logical
         .iter()
         .rev()
@@ -224,11 +229,23 @@ pub struct FrameTrial {
     pub elapsed_us: u64,
 }
 
+/// CPU-only elapsed microseconds for the same eight variable phases.
+/// Each trial rotates the traversal order; all three write fixed-tail
+/// timing rows into the same internal SRAM destination.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EncoderTrial {
+    pub two_stage_us: u64,
+    pub fused_direct_us: u64,
+    pub fused_cached_us: u64,
+}
+
 #[derive(Debug)]
 pub struct ExplicitFrameReport {
     pub trials: [FrameTrial; 3],
     pub fused_rows: usize,
+    /// First direct-fused trial, retained for earlier log readers.
     pub fused_encode_us: u64,
+    pub encoder_trials: [EncoderTrial; 3],
     pub reference_validation_us: u64,
     pub clkm_conf: u32,
     pub sample_rate_conf: u32,
@@ -299,6 +316,10 @@ mod tests {
                 pack_gray_row(&logical, &mut old);
                 encode_drive(&logical, &mut scalar);
                 encoder.fill_active(&source, &mut fused);
+                assert_eq!(fused, scalar);
+                // Repeated fixed-tail two-stage fill must match the full
+                // reference, including all padding and guard bytes.
+                encode_drive_active(&logical, &mut fused);
                 assert_eq!(fused, scalar);
                 for (i, pair) in fused[..ACTIVE_BYTES].as_chunks::<4>().0.iter().enumerate() {
                     assert_eq!(pair[0], old[i ^ 2]);

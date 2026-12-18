@@ -99,7 +99,8 @@ pub use board::ExplicitFrameFailure;
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use explicit_frame::{
-    COPY_STORAGE_BYTES, ExplicitFrameReport, FrameTrial, StreamKind, StreamReport, StreamTrial,
+    COPY_STORAGE_BYTES, EncoderTrial, ExplicitFrameReport, FrameTrial, StreamKind, StreamReport,
+    StreamTrial,
 };
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 #[doc(hidden)]

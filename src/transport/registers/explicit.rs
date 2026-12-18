@@ -4,11 +4,11 @@
 
 use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped};
 use crate::{
-    ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
+    EncoderTrial, ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
     explicit_frame::{
         FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, clock_matches,
-        encode_drive, initialize_tail,
+        encode_drive, encode_drive_active, initialize_tail,
     },
     row_attempt::{Failure, TransferState},
     transport::{DetachedScan, StreamRequest},
@@ -115,10 +115,35 @@ fn prepare(
     Ok(base as usize)
 }
 
-// CPU-only on the same two internal DMA row slots, before the first
-// transfer. Validation is timed separately and compares every expanded
-// row to the existing logical encoder plus scalar timing packer.
-fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), TransferError> {
+#[derive(Clone, Copy)]
+enum EncoderMode {
+    TwoStage,
+    FusedDirect,
+    FusedCached,
+}
+
+impl EncoderMode {
+    const ALL: [Self; 3] = [Self::TwoStage, Self::FusedDirect, Self::FusedCached];
+}
+
+#[inline(always)]
+fn fill_cached(
+    phase: &FusedPhase,
+    source: &[u8; ROW_BYTES],
+    cache: &mut [u8; ROW_BYTES],
+    dest: &mut [u8; ROW_STREAM_BYTES],
+) {
+    cache.copy_from_slice(source);
+    phase.fill_active(black_box(&*cache), dest);
+}
+
+// CPU-only, same PSRAM image, phase order and internal DMA destination.
+// Time LUT setup and row conversion, not the independent validation pass.
+// Rotate modes across three trials to reduce order/cache-warmth bias.
+fn benchmark_encoder(
+    frame: Frame<'_>,
+    rows: &mut [u8],
+) -> Result<([EncoderTrial; 3], u64), TransferError> {
     let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
     let (first, rest) = rows.split_at_mut(ROW_STREAM_BYTES);
     let first: &mut [u8; ROW_STREAM_BYTES] = first
@@ -127,27 +152,71 @@ fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), Tr
     let second: &mut [u8; ROW_STREAM_BYTES] = rest
         .try_into()
         .map_err(|_| TransferError::ExplicitStorage)?;
-    initialize_tail(first);
-    let start = now_us();
-    for index in 0..PHASES - 1 {
-        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
-        for row in source {
-            phase.fill_active(black_box(row), first);
-            black_box(&*first);
+    let mut logical = [0; DRIVE_ROW_BYTES];
+    let mut cache = [0; ROW_BYTES];
+    let mut trials = [EncoderTrial::default(); 3];
+
+    for (trial_index, trial) in trials.iter_mut().enumerate() {
+        for offset in 0..EncoderMode::ALL.len() {
+            let mode = EncoderMode::ALL[(trial_index + offset) % EncoderMode::ALL.len()];
+            initialize_tail(first);
+            let start = now_us();
+            for index in 0..PHASES - 1 {
+                match mode {
+                    EncoderMode::TwoStage => {
+                        let phase = GrayPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        for row in source {
+                            phase.encode(black_box(row), &mut logical);
+                            encode_drive_active(&logical, first);
+                            black_box(&*first);
+                        }
+                    }
+                    EncoderMode::FusedDirect => {
+                        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        for row in source {
+                            phase.fill_active(black_box(row), first);
+                            black_box(&*first);
+                        }
+                    }
+                    EncoderMode::FusedCached => {
+                        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        for row in source {
+                            fill_cached(&phase, black_box(row), &mut cache, first);
+                            black_box(&*first);
+                        }
+                    }
+                }
+            }
+            let us = now_us()
+                .checked_sub(start)
+                .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+            match mode {
+                EncoderMode::TwoStage => trial.two_stage_us = us,
+                EncoderMode::FusedDirect => trial.fused_direct_us = us,
+                EncoderMode::FusedCached => trial.fused_cached_us = us,
+            }
         }
     }
-    let encode_us = now_us()
-        .checked_sub(start)
-        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+
+    // Validate every row and all variable phases against the original
+    // scalar full-row reference. The same kernels are timed above.
+    initialize_tail(first);
     let start = now_us();
-    let mut logical = [0; DRIVE_ROW_BYTES];
     for index in 0..PHASES - 1 {
         let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
         let reference = GrayPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
         for row in source {
             reference.encode(row, &mut logical);
             encode_drive(&logical, second);
+            encode_drive_active(&logical, first);
+            if first != second {
+                return Err(TransferError::ExplicitEncoding);
+            }
             phase.fill_active(row, first);
+            if first != second {
+                return Err(TransferError::ExplicitEncoding);
+            }
+            fill_cached(&phase, row, &mut cache, first);
             if first != second {
                 return Err(TransferError::ExplicitEncoding);
             }
@@ -156,7 +225,7 @@ fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), Tr
     let validation_us = now_us()
         .checked_sub(start)
         .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
-    Ok((encode_us, validation_us))
+    Ok((trials, validation_us))
 }
 
 impl DetachedScan<'_> {
@@ -189,13 +258,14 @@ impl DetachedScan<'_> {
         let (_, descriptors) =
             dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
         let rows = &mut arena[..STAGED_BYTES];
-        let (fused_encode_us, reference_validation_us) = benchmark_encoder(frame, rows)?;
+        let (encoder_trials, reference_validation_us) = benchmark_encoder(frame, rows)?;
         configure()?;
         let regs = I2S1::regs();
         let mut report = ExplicitFrameReport {
             trials: [FrameTrial::default(); 3],
             fused_rows: (PHASES - 1) * crate::HEIGHT,
-            fused_encode_us,
+            fused_encode_us: encoder_trials[0].fused_direct_us,
+            encoder_trials,
             reference_validation_us,
             clkm_conf: regs.clkm_conf().read().bits(),
             sample_rate_conf: regs.sample_rate_conf().read().bits(),
