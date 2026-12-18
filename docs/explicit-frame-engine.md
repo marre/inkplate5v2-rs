@@ -737,16 +737,26 @@ rows deterministically rather than relying on those accidental gaps.
 Scaling the measured phase-zero 640-row overlap to 720 rows projects
 ~54.9 ms/frame at 40 MHz and ~40.7 ms at 80 MHz, inside 60–65 ms with
 only ~5–10 ms whole-frame margin at 40 MHz before setup/settle and
-supervision. Eight-phase CPU totals for 5,760 changing rows are LUT4
+supervision. The new full 720-row eight-phase run (`BENCH WORD LUT4
+IMAGE`, 45 blocks of 16 changing rows, each phase block independently
+validated) measured 56.156–56.195 ms/phase at 40 MHz and
+41.950–41.958 ms at 80 MHz, with worst 16-row refill 1107–1108 µs
+(69.3 µs/row) and 791–792 µs (49.5 µs/row), respectively. Against a
+60–65 ms image frame that is ~77–83% of the per-block budget at 40 MHz
+and ~55–59% at 80 MHz. Start/wait/handoff maxima were 185/381/115 µs
+at 40 MHz; all 44 refills observed DMA already idle. Elapsed excludes
+frame setup/settle, vertical start and supervision, which remain to
+measure. Eight-phase CPU totals for 5,760 changing rows are LUT4
 381,831/268,072 µs (~47.7/~33.5 ms per 720-row phase) versus fused
 direct 498,282/384,520 µs (40/80). The one-time 32-row PSRAM-to-SRAM
 stage copy costs 1,936 µs (40) and 1,041 µs (80); staging every block
 would consume ~95% of the 40 MHz budget and is unnecessary with direct
-PSRAM encoding. The eight-phase stream, full 720-row changing blocks,
-deterministic cadence, supervision cost, exact SRAM/stack budget and
-all-phase frame setup remain to be measured in integration before any
-powered explicit refresh. No routed, powered, scope, analog or optical
-test was performed.
+PSRAM encoding. Deterministic explicit timing-word cadence, vertical
+start/frame setup, supervision cost and exact SRAM/stack budget remain
+to be implemented and measured in integration before any powered
+explicit refresh. No routed, powered, scope, analog or optical test
+was performed. Logs: [40 image](evidence/normal-lut4-baseline/bdb7c94-normal40-lut4-image.log),
+[80 image](evidence/normal-lut4-baseline/143f2ae-normal80-lut4-image.log).
 
 ## Encoder close-out controls
 

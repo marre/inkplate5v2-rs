@@ -112,15 +112,41 @@ is unnecessary when direct full-PSRAM encoding already fits. The SRAM
 window/repeated controls are best-case bounds, not a proposed staging
 pipeline.
 
+## Full 720-row eight-phase image block
+
+The new detached `BENCH WORD LUT4 IMAGE` path streams all eight variable
+phases over the full 720 changing chart rows in 45 blocks of 16 rows,
+using the same finite-chain start/stop owner and LUT4 kernel. Each
+phase's encoded blocks are independently checked against the scalar
+Gray4 reference before timing and again at the end. Timed elapsed
+excludes that separate validation pass. Results (all eight phases
+were within the shown ranges):
+
+| Profile | ELF SHA-256 | elapsed/phase µs | refill sum/phase µs | max refill µs | start / max-start / wait / max-wait / max-handoff µs | validation/phase µs | Idle after refills |
+| --- | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 40 MHz | `bdb7c942ed9e1185d533834678fa7ed28fe52078fb4f05b3b2d52aa63c04a7c8` | 56156–56195 | 47618–47659 | 1107–1108 | 4378–4430 / 184–185 / 1824–1851 / 378 / 114–115 | 188103–188132 | 44/44 |
+| 80 MHz | `143f2ae5d04684c598f51065bdd1c1851350b8a184bb15619afaee78692d9a45` | 41950–41958 | 33718–33755 | 791–792 | 4382–4424 / 183–186 / 1830–1844 / 378–381 / 114–115 | 173814–173846 | 44/44 |
+
+The worst 16-row refill is 69.3 µs/row at 40 MHz and 49.5 µs/row at
+80 MHz. Against a 60–65 ms/720-row image target (83.3–90.3 µs/row,
+1333–1444 µs per 16 rows), 40 MHz uses ~77–83% of the block budget
+and 80 MHz ~55–59%. Elapsed excludes frame setup/settle, SPV/vertical
+start and PGOOD/PMIC supervision; no supervision cost is included yet.
+Both profiles leave DMA idle after all 44 refills because the producer
+is paced by the finite 24 µs-clock blocks rather than a deterministic
+60–65 ms row schedule. Logs:
+[40 MHz image](bdb7c94-normal40-lut4-image.log),
+[80 MHz image](143f2ae-normal80-lut4-image.log).
+
 ## Remaining baseline gaps
 
 The baseline confirms 40 MHz APP-off single-core LUT4 has positive
 per-block margin for the image target; 40 MHz should remain the
-conservative baseline and 80 MHz the opt-in comparison. It does **not**
-yet prove the full integration gate: the stream matrix exercised only
-phase zero for 640 rows (the eight-phase figure is CPU-only), and it
-did not include PGOOD/PMIC supervision, frame setup/settle, exact
-stack/SRAM budget, or a deterministic all-phase 720-row schedule.
-Those must be measured with the focused integration work before any
-powered explicit refresh. No production refresh path was changed and
-no powered, routed, scope, analog or optical test was performed.
+conservative baseline and 80 MHz the opt-in comparison. The full
+720-row eight-phase stream still uses 16-row blocks and does not yet
+include PGOOD/PMIC supervision, frame setup/settle or vertical start,
+exact stack/SRAM budget, or a deterministic explicit timing-word row
+cadence. Those must be measured with the focused integration work
+before any powered explicit refresh. No production refresh path was
+changed and no powered, routed, scope, analog or optical test was
+performed.
