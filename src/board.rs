@@ -315,7 +315,7 @@ impl Display<'_, '_> {
             return Err(ExplicitFrameFailure(None));
         };
         controller
-            .detached_explicit_frames(frame)
+            .detached_explicit_frames(frame, &mut Delay::new(), now_ms)
             .map_err(|error| ExplicitFrameFailure(Some(error)))
     }
 }

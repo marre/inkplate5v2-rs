@@ -19,9 +19,7 @@ use core::{
     sync::atomic::{AtomicU32, Ordering, fence},
 };
 use esp_hal::{
-    delay::Delay,
-    dma::DmaDescriptor,
-    dma_buffers_chunk_size, dma_descriptors_chunk_size,
+    delay::Delay, dma::DmaDescriptor, dma_buffers_chunk_size, dma_descriptors_chunk_size,
     peripherals::I2S1,
 };
 
@@ -121,10 +119,12 @@ fn prepare(
 fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), TransferError> {
     let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
     let (first, rest) = rows.split_at_mut(ROW_STREAM_BYTES);
-    let first: &mut [u8; ROW_STREAM_BYTES] =
-        first.try_into().map_err(|_| TransferError::ExplicitStorage)?;
-    let second: &mut [u8; ROW_STREAM_BYTES] =
-        rest.try_into().map_err(|_| TransferError::ExplicitStorage)?;
+    let first: &mut [u8; ROW_STREAM_BYTES] = first
+        .try_into()
+        .map_err(|_| TransferError::ExplicitStorage)?;
+    let second: &mut [u8; ROW_STREAM_BYTES] = rest
+        .try_into()
+        .map_err(|_| TransferError::ExplicitStorage)?;
     initialize_tail(first);
     let start = now_us();
     for index in 0..PHASES - 1 {
@@ -196,6 +196,7 @@ impl DetachedScan<'_> {
         for (index, plan) in Plan::ALL.into_iter().enumerate() {
             // Previous transfer has independently drained; on any error
             // this method exits permanently without touching static storage.
+            let prepare_start = now_us();
             self.verify_stopped().map_err(TransferError::Stop)?;
             reset_stopped();
             let row_slots = rows.as_chunks_mut::<ROW_STREAM_BYTES>().0;
@@ -209,10 +210,14 @@ impl DetachedScan<'_> {
             logical[128..288].fill(0xaa);
             encode_drive(&logical, &mut row_slots[1]);
             let descriptor = prepare(plan, rows, descriptors)?;
+            let prepare_us = now_us()
+                .checked_sub(prepare_start)
+                .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
             let elapsed_us = self.execute_chain(descriptor)?;
             report.trials[index] = FrameTrial {
                 rows: plan.rows(),
                 bytes: plan.rows() * ROW_STREAM_BYTES,
+                prepare_us,
                 elapsed_us,
             };
         }

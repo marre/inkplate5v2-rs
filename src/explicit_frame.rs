@@ -14,8 +14,7 @@ const CKV: u16 = 1 << 10;
 const CL: u16 = 1 << 11;
 const GUARD_WORDS: usize = 32;
 const ACTIVE_BYTES: usize = DRIVE_ROW_BYTES * 4;
-pub(crate) const ROW_STREAM_BYTES: usize =
-    (DRIVE_ROW_BYTES + PAD_BYTES) * 4 + 3 * GUARD_WORDS * 2;
+pub(crate) const ROW_STREAM_BYTES: usize = (DRIVE_ROW_BYTES + PAD_BYTES) * 4 + 3 * GUARD_WORDS * 2;
 pub(crate) const STAGED_BYTES: usize = 2 * ROW_STREAM_BYTES;
 
 pub(crate) const fn clock_matches(value: u32) -> bool {
@@ -120,6 +119,9 @@ impl Plan {
 pub struct FrameTrial {
     pub rows: usize,
     pub bytes: usize,
+    /// Reset, stopped verification, row encoding and descriptor preparation.
+    pub prepare_us: u64,
+    /// CPU-observed OUT_LINK_START to verified stop.
     pub elapsed_us: u64,
 }
 
@@ -154,7 +156,11 @@ mod tests {
                 assert_eq!(slot, if plan == Plan::Asymmetric { i } else { 0 });
                 assert_eq!(
                     next,
-                    if i + 1 == plan.rows() { None } else { Some(i + 1) }
+                    if i + 1 == plan.rows() {
+                        None
+                    } else {
+                        Some(i + 1)
+                    }
                 );
             }
             assert_eq!(plan.entry(plan.rows()), None);

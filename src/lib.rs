@@ -95,7 +95,7 @@ mod explicit_frame;
 
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use explicit_frame::{ExplicitFrameReport, FrameTrial};
+pub use board::ExplicitFrameFailure;
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use board::ExplicitFrameFailure;
+pub use explicit_frame::{ExplicitFrameReport, FrameTrial};

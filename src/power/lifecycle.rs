@@ -381,27 +381,40 @@ mod tests;
 #[allow(dead_code)]
 pub(crate) enum ExplicitError<I, T> {
     InvalidState,
-    Preflight(Result<bool, I>),
+    Preflight {
+        observed: Result<bool, I>,
+        cleanup: Cleanup<I, T>,
+    },
     Transfer {
         primary: T,
         standby_after: Result<bool, I>,
+        cleanup: Cleanup<I, T>,
     },
-    Postflight(Result<bool, I>),
+    Postflight {
+        observed: Result<bool, I>,
+        cleanup: Cleanup<I, T>,
+    },
 }
 
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
-    pub(crate) fn detached_explicit_frames(
+    pub(crate) fn detached_explicit_frames<D: DelayNs>(
         &mut self,
         frame: crate::Frame<'_>,
-    ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>> {
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>>
+    {
         if self.state != State::Idle {
             return Err(ExplicitError::InvalidState);
         }
         self.state = State::Faulted;
         let before = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
         if !matches!(before, Ok(true)) {
-            return Err(ExplicitError::Preflight(before));
+            return Err(ExplicitError::Preflight {
+                observed: before,
+                cleanup: self.cleanup(delay, now_ms),
+            });
         }
         let result = self.scan.detached_explicit_frames(frame);
         let after = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
@@ -409,9 +422,13 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
             Err(primary) => Err(ExplicitError::Transfer {
                 primary,
                 standby_after: after,
+                cleanup: self.cleanup(delay, now_ms),
             }),
             Ok(report) if matches!(after, Ok(true)) => Ok(report),
-            Ok(_) => Err(ExplicitError::Postflight(after)),
+            Ok(_) => Err(ExplicitError::Postflight {
+                observed: after,
+                cleanup: self.cleanup(delay, now_ms),
+            }),
         }
     }
 }

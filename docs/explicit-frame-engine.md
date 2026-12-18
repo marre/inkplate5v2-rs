@@ -135,8 +135,14 @@ chains (2 asymmetric, 32 uniform, 720 uniform). It rechecks digital
 standby before and after the benchmark, never requests panel logic,
 bias, OE or SPV, and stays Faulted. The two-row/32-row/720-row tests
 here are detached, not pad-count tests. Each chain reports programmed
-bytes and CPU-observed start-to-stop time (excludes row/list building).
+bytes and CPU-observed start-to-stop time. The separate preparation
+bucket includes stopped verification, reset, row encoding and descriptor
+construction; neither bucket includes power preflight or image preparation.
 On uncertain completion the singleton storage is never accessed again.
+Any failed preflight, transfer or postflight invokes the existing checked
+containment path and retains its outcome alongside the original error.
+Containment may wake the PMIC to verify standby, but never requests bias
+or OE. Success is an inactive digital snapshot, not analog rail evidence.
 
 Build after checking the exact source revision and local prerequisites:
 
@@ -152,8 +158,17 @@ starting DMA. It separately times a full reference comparison of
 every row; fixed tails are initialized once for the fused path.
 These times exclude chart drawing and concurrent DMA contention.
 
-No device test has been performed by this change. Host regression
-tests are supplied but have not been executed in the editing
-environment (no Rust toolchain). CI and independent review are
-pending. Routed/powered integration,
-physical timing and PGOOD response remain intentionally blocked.
+CI run [50190989733](https://github.com/marre/inkplate5v2-rs/actions/runs/50190989733)
+on 4bac0790 linked the detached demo and all baseline ESP32 builds.
+Host formatting failed before Clippy/tests; this follow-up addresses the
+reported formatting and adds the preparation timing and checked failure
+containment. Final-head checks and independent review remain required.
+No local Rust toolchain or device access was available to the author.
+
+For the first device result, compare the 720-row elapsed time with
+17,280 us nominal and 19,731 us extrapolated from the old eight-row
+56.06 MB/s result. Report both preparation and transfer times; a fast
+result alone cannot prove that each physical edge was emitted. If any
+error or unexpected standby state is reported, preserve the complete
+primary/cleanup report and stop. No retry or routed/powered test.
+Routed integration, physical timing and PGOOD response remain blocked.
