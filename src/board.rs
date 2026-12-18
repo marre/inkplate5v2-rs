@@ -261,6 +261,62 @@ impl<'d> Display<'_, 'd> {
         result.map_err(|error| LogicCheckFailure(Some(error)))
     }
 
+    /// Logic-only explicit uniform chain qualification. One-shot: every
+    /// outcome leaves the board Faulted and requires reset. Never requests
+    /// bias, OE, GMODE or SPV; requires explicit operator arming first.
+    #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+    pub fn uniform_logic(
+        &mut self,
+        rows: usize,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::UniformLogicReport, UniformLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(UniformLogicFailure(None));
+        };
+        let result = controller.uniform_logic(rows, counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| UniformLogicFailure(Some(error)))
+    }
+
+    /// One-shot logic-only comparison using two 0xaa rows with distinct or shared storage.
+    #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn uniform_pair_control(
+        &mut self,
+        repeat_address: bool,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::UniformLogicReport, UniformLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(UniformLogicFailure(None));
+        };
+        use crate::explicit_frame::uniform::UniformPlan;
+        let plan = if repeat_address {
+            UniformPlan::TwoRepeated
+        } else {
+            UniformPlan::TwoUniform
+        };
+        let result = controller.run_uniform_plan(Ok(plan), counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| UniformLogicFailure(Some(error)))
+    }
+
+    /// Bounded logic-only session of 720-row chains (2, 8 or 49 frames).
+    /// One-shot: every outcome leaves Faulted; never requests bias or OE.
+    #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn uniform_session(
+        &mut self,
+        chains: usize,
+        counters: &mut crate::PadCounters<'d>,
+    ) -> Result<crate::UniformSessionReport, UniformLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(UniformLogicFailure(None));
+        };
+        let result = controller.uniform_session(chains, counters, &mut Delay::new(), now_ms);
+        counters.disconnect();
+        result.map_err(|error| UniformLogicFailure(Some(error)))
+    }
+
     /// Explicitly authorized demo-only bias ramp and immediate shutdown.
     /// OE stays low, no rows or frame clocks are sent, and success is
     /// digital evidence only. Never call before staged logic validation.
@@ -302,6 +358,11 @@ impl<'d> Display<'_, 'd> {
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct ExplicitFrameFailure(Option<crate::power::lifecycle::ExplicitError<Error, ScanError>>);
+
+#[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct UniformLogicFailure(Option<crate::power::lifecycle::uniform::Error<Error, ScanError>>);
 
 #[cfg(feature = "explicit-frame-demo")]
 impl Display<'_, '_> {

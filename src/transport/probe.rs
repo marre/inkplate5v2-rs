@@ -3,6 +3,8 @@
 //! Demo-only pad pulse counters. No pin stealing, no output routing.
 
 use super::{ScanError, ScanSlot};
+#[cfg(feature = "explicit-uniform-logic")]
+use crate::explicit_frame::uniform::{Progress as UniformProgress, UniformCounts};
 use crate::{
     power::lifecycle::diagnostic::{DiagnosticScan, PadCounts, TimingSample},
     scanline::DMA_ROW_BYTES,
@@ -54,6 +56,8 @@ pub struct PadCounters<'d> {
     d0_high: Unit<'d>,
     d1_high: Unit<'d>,
     profile: LogicTransportProfile,
+    #[cfg(feature = "explicit-uniform-logic")]
+    uniform_progress: Option<UniformProgress>,
 }
 
 impl<'d> PadCounters<'d> {
@@ -71,6 +75,8 @@ impl<'d> PadCounters<'d> {
             d0_high: Unit::new(d0_high),
             d1_high: Unit::new(d1_high),
             profile: LogicTransportProfile::default(),
+            #[cfg(feature = "explicit-uniform-logic")]
+            uniform_progress: None,
         };
         counters.disconnect();
         counters
@@ -120,6 +126,57 @@ impl<'d> PadCounters<'d> {
             },
             d0_high: self.d0_high.value(),
             d1_high: self.d1_high.value(),
+        }
+    }
+
+    /// Last uniform chain diagnostics, if a chain was attempted.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub fn uniform_progress(&self) -> Option<&UniformProgress> {
+        self.uniform_progress.as_ref()
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn set_uniform_progress(&mut self, progress: UniformProgress) {
+        self.uniform_progress = Some(progress);
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn begin_uniform_capture(&self) {
+        self.begin_row();
+    }
+
+    /// Reset each counter between verified chains without stopping the
+    /// capture. Any edge after this point fails the next pre-start check.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn clear_uniform_capture(&self) {
+        for unit in self.units() {
+            unit.clear();
+        }
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn pause_uniform_capture(&self) {
+        // Keep the unconditional clock counter running until last.
+        for unit in [
+            &self.sph_low,
+            &self.le,
+            &self.d0_high,
+            &self.d1_high,
+            &self.cl,
+        ] {
+            unit.pause();
+        }
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn uniform_counts(&self) -> UniformCounts {
+        // Sequential snapshots at expected idle boundaries.
+        UniformCounts {
+            cl: self.cl.value() as u16,
+            sph_low: self.sph_low.value() as u16,
+            le: self.le.value() as u16,
+            d0_high: self.d0_high.value() as u16,
+            d1_high: self.d1_high.value() as u16,
         }
     }
 }

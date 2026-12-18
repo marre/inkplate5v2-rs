@@ -335,6 +335,15 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
     ) -> Cleanup<I::Error, T::Error> {
+        self.cleanup_with(delay, now_ms, ScanControl::quiesce)
+    }
+
+    fn cleanup_with<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
+    ) -> Cleanup<I::Error, T::Error> {
         self.state = State::Faulted;
         // Suppress OE/GMODE before changing direct pins. Retain all errors
         // and attempt later stages even if an earlier stage fails.
@@ -348,7 +357,12 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             Ok(_) => Err(SuppressError::Untrusted),
             Err(error) => Err(SuppressError::Inspect(error)),
         };
-        let transport = self.scan.quiesce();
+        // Skip any diagnostic handover if suppression is uncertain.
+        let transport = if suppress.is_ok() {
+            quiesce(&mut self.scan)
+        } else {
+            self.scan.quiesce()
+        };
         let power = recovery::recover(&mut self.bus, delay, now_ms);
         Cleanup {
             suppress,
@@ -372,6 +386,8 @@ pub(crate) mod refresh;
 
 #[cfg(any(test, feature = "demo"))]
 pub(crate) mod diagnostic;
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+pub(crate) mod uniform;
 
 #[cfg(test)]
 mod tests;

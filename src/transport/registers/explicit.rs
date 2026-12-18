@@ -27,6 +27,8 @@ use esp_hal::{
 use crate::explicit_frame::word::{WordKernel, WordTables};
 
 mod stream;
+#[cfg(feature = "explicit-uniform-logic")]
+mod uniform;
 
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
@@ -41,14 +43,17 @@ fn configure() -> Result<(), TransferError> {
     {
         return Err(TransferError::ExplicitProfile);
     }
-    // Same local 16-bit fields as PR #69's measured detached profile.
+    // Explicit 16-bit LCD profile, same local fields as the measured
+    // detached profile except CONF1 clears TX_STOP_EN for finite chains
+    // (see EXPLICIT_CONF1 and docs/uniform-logic-qualification.md).
     // SAFETY: the caller owns stopped I2S1 and its DMA/clock guards;
     // all output routes are disconnected. No shared clock access.
     unsafe {
         regs.conf2().write(|w| w.bits(0x20));
         regs.sample_rate_conf().write(|w| w.bits(0x0041_0041));
         regs.fifo_conf().write(|w| w.bits(0x0019_3820));
-        regs.conf1().write(|w| w.bits(0x189));
+        regs.conf1()
+            .write(|w| w.bits(crate::explicit_frame::EXPLICIT_CONF1));
         regs.conf_chan().write(|w| w.bits(9));
         regs.timing().write(|w| w.bits(0));
     }
@@ -63,7 +68,7 @@ fn configure() -> Result<(), TransferError> {
         || regs.conf2().read().bits() != 0x20
         || regs.sample_rate_conf().read().bits() != 0x0041_0041
         || regs.fifo_conf().read().bits() != 0x0019_3820
-        || regs.conf1().read().bits() != 0x189
+        || regs.conf1().read().bits() != crate::explicit_frame::EXPLICIT_CONF1
         || regs.conf_chan().read().bits() != 9
         || regs.timing().read().bits() != 0
         || !conf.tx_mono().bit_is_set()
@@ -76,6 +81,15 @@ fn configure() -> Result<(), TransferError> {
         return Err(TransferError::ExplicitProfile);
     }
     Ok(())
+}
+
+fn claim_storage() -> (&'static mut [u8], &'static mut [DmaDescriptor]) {
+    // HAL macro allocations are singleton static internal memory. The
+    // caller must hold CLAIMED and never expose them after uncertain stop.
+    let (_, _, arena, _) = dma_buffers_chunk_size!(0, STREAM_BYTES, ROW_STREAM_BYTES);
+    let (_, descriptors) =
+        dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+    (arena, descriptors)
 }
 
 fn in_dram(address: usize, bytes: usize) -> bool {
@@ -321,7 +335,11 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
     ) -> Result<ExplicitFrameReport, TransferError> {
-        if self.state != TransferState::Ready || self.routed || self.dma_pending {
+        if self.state != TransferState::Ready
+            || self.routed
+            || self.explicit_routed
+            || self.dma_pending
+        {
             return Err(TransferError::InvalidState);
         }
         self.state = TransferState::Faulted;
@@ -329,9 +347,7 @@ impl DetachedScan<'_> {
         if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(TransferError::ExplicitStorage);
         }
-        let (_, _, arena, _) = dma_buffers_chunk_size!(0, STREAM_BYTES, ROW_STREAM_BYTES);
-        let (_, descriptors) =
-            dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+        let (arena, descriptors) = claim_storage();
         let rows = &mut arena[..STAGED_BYTES];
         #[cfg(feature = "explicit-input-controls")]
         let kernel = stream.as_ref().and_then(|request| match request.input {
@@ -392,11 +408,11 @@ impl DetachedScan<'_> {
     }
 
     fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
-        let start = self.start_chain(descriptor)?;
+        let start = self.start_chain(descriptor)?.start;
         self.finish_chain(start)
     }
 
-    fn start_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
+    fn start_chain(&mut self, descriptor: usize) -> Result<ChainStart, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: only called after prepare on the HAL singleton internal
@@ -432,19 +448,40 @@ impl DetachedScan<'_> {
             || {},
         )
         .map_err(TransferError::Poll)?;
+        let fifo_ready_us = elapsed_u32(start)?;
         Delay::new().delay_micros(1);
         regs.conf().modify(|_, w| w.tx_start().set_bit());
+        let tx_started_us = elapsed_u32(start)?;
         Delay::new().delay_micros(1);
-        Ok(start)
+        Ok(ChainStart {
+            start,
+            fifo_ready_us,
+            tx_started_us,
+        })
     }
 
     fn finish_chain(&mut self, start: u64) -> Result<u64, TransferError> {
+        self.finish_chain_observed(start, |_| {})
+            .map(|(_, chain_us)| chain_us)
+    }
+
+    fn finish_chain_observed(
+        &mut self,
+        start: u64,
+        observe: impl FnMut(Option<u64>),
+    ) -> Result<(u64, u64), TransferError> {
         let regs = I2S1::regs();
+        let observe = core::cell::RefCell::new(observe);
         wait_edge(
             start,
             CHAIN_TIMEOUT_US,
-            now_us,
             || {
+                let now = now_us();
+                observe.borrow_mut()(Some(now.saturating_sub(start)));
+                now
+            },
+            || {
+                observe.borrow_mut()(None);
                 let raw = regs.int_raw().read();
                 completed(
                     raw.out_total_eof().bit_is_set(),
@@ -455,6 +492,9 @@ impl DetachedScan<'_> {
             || {},
         )
         .map_err(TransferError::Poll)?;
+        let complete_us = now_us()
+            .checked_sub(start)
+            .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(CHAIN_TIMEOUT_US, now_us, || {
@@ -467,8 +507,23 @@ impl DetachedScan<'_> {
         .map_err(TransferError::Poll)?;
         fence(Ordering::SeqCst);
         self.dma_pending = false;
-        now_us()
+        let chain_us = now_us()
             .checked_sub(start)
-            .ok_or(TransferError::Poll(PollError::ClockRegressed))
+            .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+        Ok((complete_us, chain_us))
     }
+}
+
+/// CPU-observed startup stages of one finite chain. Diagnostics only.
+pub(super) struct ChainStart {
+    pub(super) start: u64,
+    pub(super) fifo_ready_us: u32,
+    pub(super) tx_started_us: u32,
+}
+
+fn elapsed_u32(start: u64) -> Result<u32, TransferError> {
+    let us = now_us()
+        .checked_sub(start)
+        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+    Ok(us.min(u64::from(u32::MAX)) as u32)
 }

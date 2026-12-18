@@ -9,7 +9,7 @@ use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Event {
+pub(super) enum Event {
     Idle,
     Scan,
     Stop,
@@ -126,25 +126,25 @@ impl diagnostic::DiagnosticScan for Scan<'_> {
     }
 }
 
-struct Bus<'a> {
+pub(super) struct Bus<'a> {
     event: &'a Cell<Option<Event>>,
-    out: u8,
+    pub(super) out: u8,
     pull_enable: u8,
     pull_select: u8,
-    gate: u8,
+    pub(super) gate: u8,
     regs: [u8; 16],
     writes: usize,
     fail_read: bool,
     lose_pg: bool,
-    forbid_bias: bool,
-    forbid_oe: bool,
+    pub(super) forbid_bias: bool,
+    pub(super) forbid_oe: bool,
     fail_after_pwrup: bool,
     bias_requests: usize,
     vcom_requests: usize,
 }
 
 impl<'a> Bus<'a> {
-    fn new(event: &'a Cell<Option<Event>>) -> Self {
+    pub(super) fn new(event: &'a Cell<Option<Event>>) -> Self {
         Self {
             event,
             out: 0xc0,
@@ -258,7 +258,7 @@ impl I2c for Bus<'_> {
     }
 }
 
-struct Delay<'a>(&'a Cell<u64>);
+pub(super) struct Delay<'a>(pub(super) &'a Cell<u64>);
 
 impl DelayNs for Delay<'_> {
     fn delay_ns(&mut self, ns: u32) {

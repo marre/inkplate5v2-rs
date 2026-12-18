@@ -560,7 +560,7 @@ impl DetachedScan<'_> {
                 self.verify_stopped().map_err(TransferError::Stop)?;
                 reset_stopped();
                 let descriptor = slots[slot].prepare(rows, descriptors)?;
-                let dma_start = self.start_chain(descriptor)?;
+                let dma_start = self.start_chain(descriptor)?.start;
                 let start_us = elapsed(start)?;
                 report.start_us += start_us;
                 report.max_start_us = report.max_start_us.max(start_us);

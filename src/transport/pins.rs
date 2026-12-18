@@ -21,6 +21,18 @@ const DATA: [OutputSignal; 8] = [
     OutputSignal::I2S1O_DATA_7,
 ];
 
+#[cfg(feature = "explicit-uniform-logic")]
+const EXPLICIT_DATA: [OutputSignal; 8] = [
+    OutputSignal::I2S1O_DATA_8,
+    OutputSignal::I2S1O_DATA_9,
+    OutputSignal::I2S1O_DATA_10,
+    OutputSignal::I2S1O_DATA_11,
+    OutputSignal::I2S1O_DATA_12,
+    OutputSignal::I2S1O_DATA_13,
+    OutputSignal::I2S1O_DATA_14,
+    OutputSignal::I2S1O_DATA_15,
+];
+
 fn detach(pin: &mut Flex<'_>, route: OutputSignal) {
     // Disable the output before switching its matrix route. The GPIO
     // latch is preloaded low, and the pad stays high impedance afterwards.
@@ -39,6 +51,10 @@ fn idle(pin: &mut Flex<'_>) {
 pub(crate) enum RouteError {
     InvalidState,
     Stop(registers::StopFailure),
+    #[cfg(feature = "explicit-uniform-logic")]
+    MatrixReadback,
+    #[cfg(feature = "explicit-uniform-logic")]
+    ClockRelease(crate::explicit_frame::uniform::ClockRelease),
 }
 
 impl Pins<'_> {
@@ -67,6 +83,53 @@ impl Pins<'_> {
             pad.set_output_enable(false);
             pad.set_low();
             pad.set_input_enable(false);
+        }
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn route_explicit(&mut self) -> Result<(), RouteError> {
+        // Install every route while its output driver remains disabled.
+        for (pad, signal) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            pad.set_low();
+            registers::route_explicit_lane(pad, signal)?;
+        }
+        let lanes = [
+            (&mut self.sph, OutputSignal::I2S1O_DATA_16),
+            (&mut self.le, OutputSignal::I2S1O_DATA_17),
+            (&mut self.ckv, OutputSignal::I2S1O_DATA_18),
+            (&mut self.cl, OutputSignal::I2S1O_DATA_19),
+        ];
+        for (pad, signal) in lanes {
+            pad.set_low();
+            registers::route_explicit_lane(pad, signal)?;
+        }
+        for (pad, _) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            pad.set_output_enable(true);
+        }
+        for (pad, _) in [
+            (&mut self.sph, OutputSignal::I2S1O_DATA_16),
+            (&mut self.le, OutputSignal::I2S1O_DATA_17),
+            (&mut self.ckv, OutputSignal::I2S1O_DATA_18),
+            (&mut self.cl, OutputSignal::I2S1O_DATA_19),
+        ] {
+            pad.set_output_enable(true);
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn detach_explicit(&mut self) {
+        detach(&mut self.cl, OutputSignal::I2S1O_DATA_19);
+        self.detach_explicit_signals();
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn detach_explicit_signals(&mut self) {
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        detach(&mut self.le, OutputSignal::I2S1O_DATA_17);
+        detach(&mut self.ckv, OutputSignal::I2S1O_DATA_18);
+        for (pad, signal) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            detach(pad, signal);
         }
     }
 
@@ -100,6 +163,7 @@ impl DetachedScan<'_> {
         if cfg!(feature = "explicit-frame-demo")
             || self.state != TransferState::Ready
             || self.routed
+            || self.explicit_routed
         {
             return Err(RouteError::InvalidState);
         }
@@ -122,22 +186,105 @@ impl DetachedScan<'_> {
         let prior = self.state;
         self.state = TransferState::Faulted;
         let stopped = self.stop();
-        self.pins.detach_all();
+        match self.explicit_routed {
+            #[cfg(feature = "explicit-uniform-logic")]
+            true => self.pins.detach_explicit(),
+            _ => self.pins.detach_all(),
+        }
         self.routed = false;
+        self.explicit_routed = false;
         stopped.map_err(RouteError::Stop)?;
-        if matches!(
-            prior,
-            TransferState::Ready | TransferState::Staged | TransferState::Completed
-        ) {
+        if !cfg!(feature = "explicit-uniform-logic")
+            && matches!(
+                prior,
+                TransferState::Ready | TransferState::Staged | TransferState::Completed
+            )
+        {
             self.state = TransferState::Ready;
         }
+        Ok(())
+    }
+
+    /// Successful uniform chain only. The logic controller has already
+    /// attempted suppression. Never hold the clock driven on a stop error.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn quiesce_uniform(
+        &mut self,
+        probe: &super::probe::PadCounters<'_>,
+    ) -> Result<(), RouteError> {
+        use crate::explicit_frame::uniform::ClockRelease;
+
+        if !self.explicit_routed || self.routed {
+            self.quiesce()?;
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        if let Err(error) = self.stop() {
+            self.pins.detach_explicit();
+            self.explicit_routed = false;
+            return Err(RouteError::Stop(error));
+        }
+
+        // Software OE remains asserted across DATA19 -> GPIO. Preload
+        // the low latch before changing OUT_SEL. Keep counting until
+        // all other signals are detached and the driven pad has settled.
+        let cl = &mut self.pins.cl;
+        let driven_high = cl.is_high();
+        cl.set_low();
+        OutputSignal::I2S1O_DATA_19.disconnect_from(cl);
+        self.pins.detach_explicit_signals();
+        let cl = &mut self.pins.cl;
+        let delay = Delay::new();
+        delay.delay_micros(2);
+        let handover_high = cl.is_high();
+        let before_pause = probe.uniform_counts().cl;
+        probe.pause_uniform_capture();
+        cl.set_output_enable(false);
+        delay.delay_micros(2);
+        let released_high = cl.is_high();
+        let after_release = probe.uniform_counts().cl;
+        cl.set_input_enable(false);
+        self.explicit_routed = false;
+        let release = ClockRelease {
+            driven_high,
+            handover_high,
+            released_high,
+            before_pause,
+            after_release,
+        };
+        if !release.valid() {
+            return Err(RouteError::ClockRelease(release));
+        }
+        Ok(())
+    }
+
+    /// Route all twelve explicit word lanes only after the controller has
+    /// verified logic/clock-gate activation and while bias/OE remain off.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn route_explicit_idle(&mut self) -> Result<(), RouteError> {
+        if self.state != TransferState::Ready
+            || self.routed
+            || self.explicit_routed
+            || self.dma_pending
+        {
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        self.stop().map_err(RouteError::Stop)?;
+        // Cleanup must detach the explicit lanes even on partial setup.
+        self.explicit_routed = true;
+        self.pins.route_explicit()?;
+        self.state = TransferState::Ready;
         Ok(())
     }
 
     /// Direct portion of vertical timing. SPV belongs to the power/I2C
     /// owner, so its steps must be dispatched by the future frame engine.
     pub(crate) fn direct_step(&mut self, step: timing::Step) -> Result<(), RouteError> {
-        if !matches!(self.state, TransferState::Ready | TransferState::Completed) || !self.routed {
+        if !matches!(self.state, TransferState::Ready | TransferState::Completed)
+            || !self.routed
+            || self.explicit_routed
+        {
             return Err(RouteError::InvalidState);
         }
         match step {
