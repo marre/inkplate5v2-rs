@@ -131,6 +131,24 @@ pub(crate) enum TimingFault {
     Stall,
     Handoff,
     Session,
+    Clock,
+}
+
+/// Validate the last link timestamp against the original frame epoch
+/// and the previous stop. Reject clock discontinuities independently.
+pub(crate) fn launch_offsets(
+    first: u64,
+    stop: u64,
+    target: u64,
+    now: u64,
+) -> Result<(u64, u64), TimingFault> {
+    let since = now.checked_sub(first).ok_or(TimingFault::Clock)?;
+    let gap = now.checked_sub(stop).ok_or(TimingFault::Clock)?;
+    let late = since.checked_sub(target).ok_or(TimingFault::Handoff)?;
+    if late > 20 || gap > 250 {
+        return Err(TimingFault::Handoff);
+    }
+    Ok((late, gap))
 }
 
 /// Conservative producer budget starts at link start, before TX starts.
@@ -161,6 +179,35 @@ pub(crate) fn completion(us: u64, image: bool) -> Result<(), TimingFault> {
 #[cfg(test)]
 mod tests {
     use super::TimingFault::*;
+    #[test]
+    fn link_timestamp_rejects_missed_slots_without_accumulating_drift() {
+        for first in [0, u64::from(u32::MAX) - 100, u64::MAX - 65_000] {
+            for block in 1..30 {
+                let target = block * 2120;
+                let intended = first + target;
+                let stop = intended - 230;
+                assert_eq!(
+                    launch_offsets(first, stop, target, intended + 20),
+                    Ok((20, 250))
+                );
+                assert_eq!(
+                    launch_offsets(first, stop + 1, target, intended + 21),
+                    Err(Handoff)
+                );
+                assert_eq!(
+                    launch_offsets(first, stop - 1, target, intended + 20),
+                    Err(Handoff)
+                );
+                assert_eq!(
+                    launch_offsets(first, stop, target, intended - 1),
+                    Err(Handoff)
+                );
+                assert_eq!(launch_offsets(first, stop, target, stop - 1), Err(Clock));
+            }
+        }
+        assert_eq!(launch_offsets(u64::MAX, 0, 2120, 1), Err(Clock));
+    }
+
     #[test]
     fn production_budget_and_fault_boundaries() {
         let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS).unwrap();

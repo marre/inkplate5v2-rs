@@ -143,3 +143,47 @@ bit 0 (TX_IDLE), and OUTLINK_DSCR (current descriptor) per classic
 pp. 434, 442 and 449 and esp32 PAC 24c4ff8. These are the same
 read-only observations used by the uniform probe. No FIFO data reads,
 interrupt acknowledgements or new writes are needed for capture.
+
+## Diagnostic attempt after operator isolation, failed
+
+2026-12-18 20:48 UTC. Operator confirmed all supplies isolated and USB
+reconnected, and authorized one fresh detached diagnostic only. Same
+confirmed board setup, espflash and toolchains. Source
+`4993fa65507c99fa126b5d0098c8ca042caa0bf7`, archived lockfile, release
+command above with --locked, 40 MHz ELF SHA-256
+`556104249fb67af4f13b2cf8aa2e92778d3e16aedd8102c694e9164969907918`.
+[Serial record](4993fa6-normal40.log) normalized as above.
+
+```sh
+espflash flash --port /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0 --baud 115200 --monitor --log-format serial /tmp/inkplate-4993fa6/demo
+```
+
+Boot, Idle and two PSRAM probes passed. DETACHED CYCLE reached frame
+48, block 0. Link to TX start 9 µs. Refill 1747 µs. Check at 1796 µs
+from link, 115 µs before nominal block duration. Both stop attempts again
+reported DmaUnconfirmed. Standby postflight passed, suppression succeeded,
+discharge returned UntrustedControl. Left Faulted, no retry, no routing,
+bias or OE. Do not reuse storage. Require operator isolation before any
+new attempt.
+
+| Observation | At launch | After refill, before stop |
+| --- | --- | --- |
+| INT_RAW | 0x2a | 0x82a |
+| TX_IDLE | 0 | 1 |
+| CONF | 0xc310 | 0xc310 |
+| Current descriptor | 0x3ffb8a00 (2) | 0x3ffb8c1c (47) |
+| EOF address | 0x3ffbab9c (719) | 0x3ffbab9c (719) |
+
+ELF symbol DESCRIPTORS at 0x3ffb89e8, stride 12. The EOF address still
+matched the preceding uniform chain. Current descriptor 47 is the last
+filler, not evidence that it drained. TX went idle without observed
+total EOF while TX_START remained set. This rules out the elapsed-time
+guard as the trigger. Sequential snapshots cannot distinguish transient
+starvation, transmitter behavior in LCD mode or a stalled final transfer.
+The earlier #73 benchmark counted only simultaneous EOF **and** idle,
+so its zero idle-after-refill count cannot exclude this failure.
+Do not promote the chain or weaken the guard. Before routing, isolate
+whether idle also occurs with identical descriptor traffic and the
+producer inactive. Observe current descriptor and status through a
+detached prefilled block. Require separate authorization and stop at
+the first unexpected state.
