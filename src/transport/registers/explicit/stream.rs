@@ -5,16 +5,18 @@
 
 use super::{TransferError, in_dram, now_us, reset_stopped};
 #[cfg(feature = "explicit-input-controls")]
-use crate::explicit_frame::word::CompactTables;
+use crate::explicit_frame::word::{CompactTables, WordTables};
+#[cfg(feature = "explicit-input-controls")]
+use crate::explicit_frame::{ImagePhaseTrial, ImageStreamReport};
 use crate::{
-    Frame, ROW_BYTES, StreamKind, StreamReport, StreamRequest, StreamTrial,
+    Frame, HEIGHT, ROW_BYTES, StreamKind, StreamReport, StreamRequest, StreamTrial,
     dma_poll::PollError,
     explicit_frame::{
         COPY_STORAGE_BYTES, FusedPhase, HALF_BYTES, ROW_STREAM_BYTES, STREAM_ROWS, STREAM_SIZES,
-        encode_drive, initialize_tail,
+        encode_drive, encode_drive_active, initialize_tail,
     },
     transport::DetachedScan,
-    waveform::{DRIVE_ROW_BYTES, GrayPhase},
+    waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES},
 };
 use core::{
     cell::UnsafeCell,
@@ -292,6 +294,34 @@ impl Slot {
     }
 }
 
+#[cfg(feature = "explicit-input-controls")]
+fn verify_image_slot(
+    slot: &Slot,
+    rows_source: &[[u8; ROW_BYTES]],
+    phase_index: usize,
+) -> Result<(), TransferError> {
+    let count = rows_source.len() / 2;
+    let right = slot.right.as_deref().ok_or(TransferError::ExplicitWorker)?;
+    let phase = GrayPhase::new(phase_index).ok_or(TransferError::ExplicitEncoding)?;
+    let mut logical = [0; DRIVE_ROW_BYTES];
+    let mut expected = [0; ROW_STREAM_BYTES];
+    for (index, source) in rows_source.iter().enumerate() {
+        phase.encode(source, &mut logical);
+        initialize_tail(&mut expected);
+        encode_drive_active(&logical, &mut expected);
+        let actual = if index < count {
+            &slot.left[index * ROW_STREAM_BYTES..(index + 1) * ROW_STREAM_BYTES]
+        } else {
+            let offset = (index - count) * ROW_STREAM_BYTES;
+            &right[offset..offset + ROW_STREAM_BYTES]
+        };
+        if actual != expected {
+            return Err(TransferError::ExplicitEncoding);
+        }
+    }
+    Ok(())
+}
+
 struct Inputs<'a> {
     #[cfg(feature = "explicit-input-controls")]
     input: crate::StreamInput,
@@ -328,6 +358,137 @@ impl Inputs<'_> {
 }
 
 impl DetachedScan<'_> {
+    #[cfg(feature = "explicit-input-controls")]
+    pub(super) fn stream_image_matrix(
+        &mut self,
+        frame: Frame<'static>,
+        kernel: crate::explicit_frame::word::WordKernel,
+        arena: Half,
+        descriptors: &mut [DmaDescriptor],
+    ) -> Result<ImageStreamReport, TransferError> {
+        if arena.len() != 4 * HALF_BYTES || !kernel.positioned() {
+            return Err(TransferError::ExplicitStorage);
+        }
+        self.verify_stopped().map_err(TransferError::Stop)?;
+        let source: &'static [[u8; ROW_BYTES]] = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
+        if source.len() != HEIGHT {
+            return Err(TransferError::ExplicitStorage);
+        }
+        let rows = 16;
+        let blocks = HEIGHT / rows;
+        if HEIGHT % rows != 0 || rows / 2 * ROW_STREAM_BYTES > HALF_BYTES {
+            return Err(TransferError::ExplicitStorage);
+        }
+        static mut TABLES: WordTables = WordTables::EMPTY;
+        // SAFETY: explicit_inner permanently claims this one-shot experiment
+        // before any access. Only PRO initializes the tables per phase; no
+        // worker is started for this path and no references cross cores.
+        let tables_ptr = core::ptr::addr_of_mut!(TABLES);
+        let (a, b) = arena.split_at_mut(2 * HALF_BYTES);
+        let (al, ar) = a.split_at_mut(HALF_BYTES);
+        let (bl, br) = b.split_at_mut(HALF_BYTES);
+        let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
+        let mut phases = [ImagePhaseTrial::default(); PHASES - 1];
+        for (phase_index, trial) in phases.iter_mut().enumerate() {
+            let phase = FusedPhase::new(phase_index).ok_or(TransferError::ExplicitEncoding)?;
+            // SAFETY: exclusive one-shot table initialization for this phase.
+            unsafe { (*tables_ptr).prepare(&phase) };
+            // SAFETY: table stays immutable until the next per-phase
+            // preparation, after all references for this phase are dropped.
+            let tables_ref: &'static WordTables = unsafe { &*tables_ptr.cast_const() };
+            for slot in slots.iter_mut() {
+                slot.initialize()?;
+            }
+            let validation_start = now_us();
+            for index in 0..blocks {
+                let block = crate::explicit_frame::SourceRows::Words(
+                    &source[index * rows..(index + 1) * rows],
+                    kernel,
+                    tables_ref,
+                );
+                let slot = &mut slots[index % 2];
+                slot.fill(&phase, block, &[], StreamKind::SingleOverlap)?;
+                verify_image_slot(slot, &source[index * rows..(index + 1) * rows], phase_index)?;
+            }
+            let validation_us = elapsed(validation_start)?;
+            let start = now_us();
+            let fill_start = now_us();
+            let first =
+                crate::explicit_frame::SourceRows::Words(&source[..rows], kernel, tables_ref);
+            slots[0].fill(&phase, first, &[], StreamKind::SingleOverlap)?;
+            let initial_fill_us = elapsed(fill_start)?;
+            let mut last_stop = None;
+            let mut report = ImagePhaseTrial {
+                phase: phase_index,
+                rows_total: HEIGHT,
+                rows_per_block: rows,
+                blocks,
+                initial_fill_us,
+                validation_us,
+                ..Default::default()
+            };
+            for index in 0..blocks {
+                let slot = index % 2;
+                let start_guard = now_us();
+                self.verify_stopped().map_err(TransferError::Stop)?;
+                reset_stopped();
+                let descriptor = slots[slot].prepare(rows, descriptors)?;
+                let dma_start = self.start_chain(descriptor)?.start;
+                let start_us = elapsed(start_guard)?;
+                report.start_us += start_us;
+                report.max_start_us = report.max_start_us.max(start_us);
+                if let Some(stop) = last_stop {
+                    let handoff = dma_start
+                        .checked_sub(stop)
+                        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+                    report.max_handoff_us = report.max_handoff_us.max(handoff);
+                }
+                if index + 1 < blocks {
+                    let next = crate::explicit_frame::SourceRows::Words(
+                        &source[(index + 1) * rows..(index + 2) * rows],
+                        kernel,
+                        tables_ref,
+                    );
+                    let fill_start = now_us();
+                    slots[1 - slot].fill(&phase, next, &[], StreamKind::SingleOverlap)?;
+                    let refill = elapsed(fill_start)?;
+                    report.refill_count += 1;
+                    report.refill_us += refill;
+                    report.max_refill_us = report.max_refill_us.max(refill);
+                    let regs = I2S1::regs();
+                    if regs.int_raw().read().out_total_eof().bit_is_set()
+                        && regs.state().read().tx_idle().bit_is_set()
+                    {
+                        report.already_idle_after_refill += 1;
+                    }
+                }
+                let wait_start = now_us();
+                let observed = self.finish_chain(dma_start)?;
+                report.dma_observed_us += observed;
+                report.max_dma_observed_us = report.max_dma_observed_us.max(observed);
+                let wait = elapsed(wait_start)?;
+                report.wait_us += wait;
+                report.max_wait_us = report.max_wait_us.max(wait);
+                last_stop = Some(now_us());
+            }
+            report.elapsed_us = elapsed(start)?;
+            let validation_start = now_us();
+            for index in blocks - 2..blocks {
+                verify_image_slot(
+                    &slots[index % 2],
+                    &source[index * rows..(index + 1) * rows],
+                    phase_index,
+                )?;
+            }
+            report.validation_us = report
+                .validation_us
+                .checked_add(elapsed(validation_start)?)
+                .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+            *trial = report;
+        }
+        Ok(ImageStreamReport { phases })
+    }
+
     pub(super) fn stream_matrix(
         &mut self,
         frame: Frame<'static>,
@@ -396,7 +557,6 @@ impl DetachedScan<'_> {
         let source = SourceRows::Gray(source);
         #[cfg(feature = "explicit-input-controls")]
         let (source, expanded, stage_us) = {
-            use crate::StreamInput;
             let range = input.range();
             let expanded = &expanded[range.start * ROW_STREAM_BYTES..range.end * ROW_STREAM_BYTES];
             let base = match compact {

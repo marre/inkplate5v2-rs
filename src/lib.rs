@@ -124,4 +124,6 @@ pub use power::lifecycle::uniform::{UniformLogicReport, UniformSessionReport};
 
 #[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use explicit_frame::{COMPACT_STORAGE_BYTES, StreamInput, word::WordKernel};
+pub use explicit_frame::{
+    COMPACT_STORAGE_BYTES, ImagePhaseTrial, ImageStreamReport, StreamInput, word::WordKernel,
+};
