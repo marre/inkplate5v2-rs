@@ -579,9 +579,12 @@ The older 32 Mbit workaround above does not describe the specified
 WROVER-E variants. Do not extrapolate to other modules.
 
 Build `explicit-input-controls` alone for the default and add
-`explicit-psram-80` for the separate detached comparison. Normal takes
-precedence and stays single-core F80mS40m. The bootloader prints its
-own 40 MHz flash setting before the HAL runs. The [pinned HAL clock
+`explicit-psram-80` for the separate detached comparison. Adding
+`explicit-normal-control` keeps APP off and uses Normal; without it the
+shared build uses Evenodd (the Normal control is necessarily
+single-core). `explicit-psram-80` selects F80mS80m for both mappings,
+with Normal otherwise using the HAL default F80mS40m. The bootloader
+prints its own 40 MHz flash setting before the HAL runs. The [pinned HAL clock
 configuration](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/psram/esp32.rs#L957-L999)
 keeps the cache port at 80 MHz but changes the SPI flash port divider,
 dummy cycles and PSRAM drive strength with the speed profile. Compare
@@ -601,7 +604,10 @@ failure. The 40 MHz ELF still has 138,000 bytes of BSS and uses the
 first 10,240 bytes of the existing 20 KiB SRAM window for compact rows.
 
 Run one terminal command per fresh boot after both probe generations
-pass. Normal mode rejects all three commands.
+pass. Normal alone has no input-control commands; when
+`explicit-normal-control` and `explicit-input-controls` are combined,
+these commands run single-core with no worker and dual trials absent.
+`BENCH STREAM ALL` remains refused under Normal.
 
 | Command | Source for timed phase-zero expansion |
 | --- | --- |
@@ -627,7 +633,10 @@ preparation nor reference generation runs concurrently with DMA.
 ## Aligned fused word controls
 
 Use the detached `explicit-input-controls` build and optionally
-`explicit-psram-80`. Normal rejects these dual-capable commands.
+`explicit-psram-80`. With `explicit-normal-control` also enabled these
+commands run single-core, APP off, Normal mapping with the dual cases
+absent; without it they use the Evenodd dual-capable matrix. Normal
+still refuses `BENCH STREAM ALL`.
 Run only one command per boot after Idle and both PSRAM generations.
 Keep `BENCH STREAM ALL` as the unchanged full-chart workload using
 the original byte encoder. The following commands each add one
@@ -702,6 +711,32 @@ PsramCopy and SramWrite controls were unchanged. Keep fused as the
 baseline and LUT4 as the leading measured candidate; longer stress,
 jitter bounds, WDT-3.15 mitigation and any routed or powered
 qualification remain open.
+
+## APP-off Normal LUT4 baseline
+
+Commit `ecc0afc` enables the detached input/word controls under
+`explicit-normal-control` and applies optional `explicit-psram-80` to
+the Normal mapping. The [baseline record](evidence/normal-lut4-baseline/README.md)
+has both ELF hashes, all seven serial logs, the eight-phase CPU table
+and the stream matrix. All commands ran once per fresh boot with 4 MiB
+Normal, both 2,109,440-byte probe generations on `APP=false`, no
+worker, and terminal Faulted.
+
+At 40 MHz full changing PSRAM input, LUT4 needed 2157 µs per 32-row
+refill (single-overlap elapsed 48,806 µs); at 80 MHz it needed
+1525 µs (elapsed 36,172 µs). Both exceed the ~771 µs nominal 32-row
+row budget with `already_idle_after_refill` 19/19. Warm windows reach
+973 µs at 80 MHz PSRAM; a staged 32-row SRAM window or repeated
+SRAM window needs 769 µs at both profiles, only about 97–100% of the
+budget and without changing rows, staging copy or supervision margin.
+The one-time 32-row PSRAM-to-SRAM stage copy costs 1,936 µs (40) and
+1,041 µs (80). Eight-phase CPU totals for 5,760 changing rows are
+LUT4 381,831/268,072 µs versus fused direct 498,282/384,520 µs
+(40/80). APP-off single-core LUT4 therefore cannot sustain the current
+explicit row cadence; encoder cost, cadence or staging architecture
+must change, and supervision costs still need measurement, before any
+powered explicit refresh. No routed, powered, scope, analog or optical
+test was performed.
 
 ## Encoder close-out controls
 
