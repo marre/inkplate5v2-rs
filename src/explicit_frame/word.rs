@@ -2,7 +2,7 @@
 //! Detached word-store experiments. Only the active prefix is writable here.
 
 use super::{ACTIVE_BYTES, CKV, FusedPhase, ROW_BYTES, ROW_STREAM_BYTES, clock_pair};
-use crate::waveform::DRIVE_ROW_BYTES;
+use crate::{scanline::reverse_pixels, waveform::DRIVE_ROW_BYTES};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WordKernel {
@@ -15,6 +15,42 @@ pub enum WordKernel {
 pub(crate) struct WordTables {
     low: [u32; 256],
     high: [u32; 256],
+}
+
+pub(crate) struct CompactTables {
+    entries: [u32; 256],
+}
+
+impl CompactTables {
+    pub(crate) const EMPTY: Self = Self { entries: [0; 256] };
+
+    pub(crate) fn prepare(&mut self) {
+        for (i, entry) in self.entries.iter_mut().enumerate() {
+            *entry = u32::from_le_bytes(clock_pair(CKV | u16::from(reverse_pixels(i as u8))));
+        }
+    }
+}
+
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+pub(crate) fn fill_compact(
+    tables: &CompactTables,
+    source: &[u8; DRIVE_ROW_BYTES],
+    row: &mut [u8; ROW_STREAM_BYTES],
+) -> Option<()> {
+    let words = active_words(row)?;
+    for (input, dest) in source
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .rev()
+        .zip(words.as_chunks_mut::<4>().0)
+    {
+        dest[0] = tables.entries[usize::from(input[3])].to_le();
+        dest[1] = tables.entries[usize::from(input[2])].to_le();
+        dest[2] = tables.entries[usize::from(input[1])].to_le();
+        dest[3] = tables.entries[usize::from(input[0])].to_le();
+    }
+    Some(())
 }
 
 impl WordTables {
@@ -150,6 +186,95 @@ mod tests {
                     assert_eq!(actual.0, expected);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn compact_matches_scalar_for_every_quad_and_phase() {
+        let mut tables = CompactTables::EMPTY;
+        tables.prepare();
+        let mut input = [0; ROW_BYTES];
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut expected = [0; ROW_STREAM_BYTES];
+        let mut actual = Aligned([0; ROW_STREAM_BYTES]);
+        for index in 0..PHASES {
+            let reference = GrayPhase::new(index).unwrap();
+            for start in (0..=u16::MAX as usize).step_by(DRIVE_ROW_BYTES / 4) {
+                for (i, pair) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    let quad = (start + i / 4 + (i % 4) * 15713) as u16;
+                    *pair = quad.to_be_bytes();
+                }
+                reference.encode(&input, &mut logical);
+                encode_drive(&logical, &mut expected);
+                actual.0.fill(0xff);
+                initialize_tail(&mut actual.0);
+                for byte in &mut actual.0[..ACTIVE_BYTES] {
+                    *byte = !*byte;
+                }
+                fill_compact(&tables, &logical, &mut actual.0).unwrap();
+                assert_eq!(actual.0, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_all_bytes_in_every_unrolled_lane() {
+        let mut tables = CompactTables::EMPTY;
+        tables.prepare();
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut expected = [0; ROW_STREAM_BYTES];
+        let mut actual = Aligned([0; ROW_STREAM_BYTES]);
+        for phase in 0..PHASES {
+            for value in 0..=255_u8 {
+                for lane in 0..4 {
+                    for (i, byte) in logical.iter_mut().enumerate() {
+                        *byte = if i % 4 == lane {
+                            value
+                        } else {
+                            (i as u8)
+                                .wrapping_mul(73)
+                                .wrapping_add((phase as u8).wrapping_mul(29))
+                        };
+                    }
+                    encode_drive(&logical, &mut expected);
+                    actual.0.fill(0xff);
+                    initialize_tail(&mut actual.0);
+                    for byte in &mut actual.0[..ACTIVE_BYTES] {
+                        *byte = !*byte;
+                    }
+                    fill_compact(&tables, &logical, &mut actual.0).unwrap();
+                    assert_eq!(actual.0, expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_adjacent_rows_keep_boundaries_and_misaligned_rows_are_untouched() {
+        let mut tables = CompactTables::EMPTY;
+        tables.prepare();
+        let phase = FusedPhase::new(0).unwrap();
+        let inputs = [[0x23; ROW_BYTES], [0xfe; ROW_BYTES]];
+        let mut logicals = [[0; DRIVE_ROW_BYTES]; 2];
+        let mut expected = [[0; ROW_STREAM_BYTES]; 2];
+        for (index, src) in inputs.iter().enumerate() {
+            GrayPhase::new(0).unwrap().encode(src, &mut logicals[index]);
+            encode_drive(&logicals[index], &mut expected[index]);
+        }
+        assert_ne!(expected[0], expected[1]);
+        let mut output = Aligned([0; 2 * ROW_STREAM_BYTES]);
+        output.0.fill(0xff);
+        for row in output.0.as_chunks_mut::<ROW_STREAM_BYTES>().0 {
+            initialize_tail(row);
+        }
+        let source = SourceRows::CompactWords(&logicals, &tables);
+        source.encode_half(&phase, &mut output.0).unwrap();
+        assert_eq!(output.0.as_slice(), expected.as_flattened());
+        for offset in 1..4 {
+            output.0.fill(0x73);
+            let dest = &mut output.0[offset..offset + ROW_STREAM_BYTES];
+            assert!(source.slice(0..1).encode_half(&phase, dest).is_none());
+            assert!(output.0.iter().all(|b| *b == 0x73));
         }
     }
 

@@ -65,10 +65,14 @@ fn detached_command(command: &[u8]) -> bool {
         | b"BENCH COMPACT FULL"
         | b"BENCH COMPACT PSRAM"
         | b"BENCH COMPACT SRAM"
+        | b"BENCH COMPACT LUT4"
         | b"BENCH WORD DIRECT"
         | b"BENCH WORD LUT"
         | b"BENCH WORD DIRECT4"
-        | b"BENCH WORD LUT4" => true,
+        | b"BENCH WORD LUT4"
+        | b"BENCH WORD LUT4 PSRAM WINDOW"
+        | b"BENCH WORD LUT4 SRAM WINDOW"
+        | b"BENCH WORD LUT4 SRAM REPEAT" => true,
         _ => false,
     }
 }
@@ -294,7 +298,7 @@ fn main() -> ! {
     ))]
     let _ = writeln!(
         serial,
-        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4"
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4\r\nWord locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -384,6 +388,22 @@ fn main() -> ! {
                                     b"BENCH WORD LUT4" => inkplate5v2::StreamInput::Words(
                                         inkplate5v2::WordKernel::Positioned4,
                                     ),
+                                    b"BENCH WORD LUT4 PSRAM WINDOW" => {
+                                        inkplate5v2::StreamInput::WordsPsramWindow(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH WORD LUT4 SRAM WINDOW" => {
+                                        inkplate5v2::StreamInput::WordsSramWindow(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH WORD LUT4 SRAM REPEAT" => {
+                                        inkplate5v2::StreamInput::WordsSramRepeated(
+                                            inkplate5v2::WordKernel::Positioned4,
+                                        )
+                                    }
+                                    b"BENCH COMPACT LUT4" => inkplate5v2::StreamInput::CompactLut4,
                                     b"BENCH COMPACT FULL" => inkplate5v2::StreamInput::CompactFull,
                                     b"BENCH COMPACT PSRAM" => {
                                         inkplate5v2::StreamInput::CompactPsramWindow

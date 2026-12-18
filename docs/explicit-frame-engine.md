@@ -684,8 +684,8 @@ preparation; all three samples are in the [evidence record](evidence/pr70/word/R
 | 80 | +14.0% | −8.5% | −11.6% | −21.7% |
 | 40 | +10.9% | −6.3% | −9.0% | −16.8% |
 
-Direct and Direct4 were slower than fused. LUT4 was best at both
-profiles. In the 640-row, 32-row-block matrix:
+Direct alone was slower than fused. Direct4, LUT and LUT4 were faster,
+with LUT4 best at both profiles. In the 640-row, 32-row-block matrix:
 
 | Profile | Command | Single CPU µs | Dual CPU µs | Dual + DMA µs | Max refill µs | Idle/refills |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

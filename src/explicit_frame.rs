@@ -11,7 +11,7 @@ use crate::{
 #[cfg(any(test, feature = "explicit-input-controls"))]
 pub(crate) mod word;
 #[cfg(any(test, feature = "explicit-input-controls"))]
-use word::{WordKernel, WordTables};
+use word::{CompactTables, WordKernel, WordTables};
 
 const SPH: u16 = 1 << 8;
 const LE: u16 = 1 << 9;
@@ -39,28 +39,62 @@ pub enum StreamInput {
     SramWindow,
     SramRepeated,
     Words(WordKernel),
+    WordsPsramWindow(WordKernel),
+    WordsSramWindow(WordKernel),
+    WordsSramRepeated(WordKernel),
     CompactFull,
     CompactPsramWindow,
     CompactSramWindow,
+    CompactLut4,
 }
 
 #[cfg(any(test, feature = "explicit-input-controls"))]
 impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
-            Self::Full | Self::CompactFull | Self::Words(_) => 0..STREAM_ROWS,
+            Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
-            | Self::CompactSramWindow => 320..352,
-            Self::SramRepeated => 112..144,
+            | Self::CompactSramWindow
+            | Self::WordsPsramWindow(_)
+            | Self::WordsSramWindow(_) => 320..352,
+            Self::SramRepeated | Self::WordsSramRepeated(_) => 112..144,
         }
     }
 
     pub(crate) const fn compact(self) -> bool {
         matches!(
             self,
-            Self::CompactFull | Self::CompactPsramWindow | Self::CompactSramWindow
+            Self::CompactFull
+                | Self::CompactPsramWindow
+                | Self::CompactSramWindow
+                | Self::CompactLut4
+        )
+    }
+
+    pub(crate) const fn compact_lut4(self) -> bool {
+        matches!(self, Self::CompactLut4)
+    }
+
+    pub(crate) const fn kernel(self) -> Option<WordKernel> {
+        match self {
+            Self::Words(kernel)
+            | Self::WordsPsramWindow(kernel)
+            | Self::WordsSramWindow(kernel)
+            | Self::WordsSramRepeated(kernel) => Some(kernel),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn sram_staged(self) -> bool {
+        matches!(
+            self,
+            Self::SramWindow
+                | Self::SramRepeated
+                | Self::CompactSramWindow
+                | Self::WordsSramWindow(_)
+                | Self::WordsSramRepeated(_)
         )
     }
 
@@ -76,6 +110,8 @@ pub(crate) enum SourceRows<'a> {
     #[cfg(any(test, feature = "explicit-input-controls"))]
     Compact(&'a [[u8; DRIVE_ROW_BYTES]]),
     #[cfg(any(test, feature = "explicit-input-controls"))]
+    CompactWords(&'a [[u8; DRIVE_ROW_BYTES]], &'a CompactTables),
+    #[cfg(any(test, feature = "explicit-input-controls"))]
     Words(&'a [[u8; ROW_BYTES]], WordKernel, &'a WordTables),
 }
 
@@ -86,6 +122,8 @@ impl SourceRows<'_> {
             #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Compact(rows) => rows.len(),
             #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::CompactWords(rows, _) => rows.len(),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Words(rows, ..) => rows.len(),
         }
     }
@@ -95,6 +133,8 @@ impl SourceRows<'_> {
             Self::Gray(rows) => Self::Gray(&rows[range]),
             #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Compact(rows) => Self::Compact(&rows[range]),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::CompactWords(rows, tables) => Self::CompactWords(&rows[range], tables),
             #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Words(rows, kernel, tables) => Self::Words(&rows[range], kernel, tables),
         }
@@ -125,6 +165,13 @@ impl SourceRows<'_> {
             Self::Compact(rows) => {
                 for (row, dest) in rows.iter().zip(destinations) {
                     encode_drive_active(black_box(row), dest);
+                    black_box(&*dest);
+                }
+            }
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::CompactWords(rows, tables) => {
+                for (row, dest) in rows.iter().zip(destinations) {
+                    word::fill_compact(tables, black_box(row), dest)?;
                     black_box(&*dest);
                 }
             }
@@ -393,6 +440,22 @@ mod tests {
             (StreamInput::CompactFull, 0, 640),
             (StreamInput::CompactPsramWindow, 320, 32),
             (StreamInput::CompactSramWindow, 320, 32),
+            (StreamInput::CompactLut4, 0, 640),
+            (
+                StreamInput::WordsPsramWindow(WordKernel::Positioned4),
+                320,
+                32,
+            ),
+            (
+                StreamInput::WordsSramWindow(WordKernel::Positioned4),
+                320,
+                32,
+            ),
+            (
+                StreamInput::WordsSramRepeated(WordKernel::Positioned4),
+                112,
+                32,
+            ),
         ] {
             for rows in STREAM_SIZES {
                 let actual = (0..640 / rows).flat_map(|i| {

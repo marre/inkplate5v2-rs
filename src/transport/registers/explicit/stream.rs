@@ -4,6 +4,8 @@
 //! two disjoint static halves. Only the PRO core owns registers/descriptors.
 
 use super::{TransferError, in_dram, now_us, reset_stopped};
+#[cfg(feature = "explicit-input-controls")]
+use crate::explicit_frame::word::CompactTables;
 use crate::{
     Frame, ROW_BYTES, StreamKind, StreamReport, StreamRequest, StreamTrial,
     dma_poll::PollError,
@@ -349,12 +351,20 @@ impl DetachedScan<'_> {
         let phase = FusedPhase::new(0).ok_or(TransferError::ExplicitEncoding)?;
         let reference = GrayPhase::new(0).ok_or(TransferError::ExplicitEncoding)?;
         #[cfg(feature = "explicit-input-controls")]
+        static mut COMPACT_TABLES: CompactTables = CompactTables::EMPTY;
+        #[cfg(feature = "explicit-input-controls")]
         let (compact, compact_prepare_us) = if input.compact() {
             if compact_storage.len() != crate::COMPACT_STORAGE_BYTES {
                 return Err(TransferError::ExplicitStorage);
             }
             let rows = compact_storage.as_chunks_mut::<DRIVE_ROW_BYTES>().0;
             let start = now_us();
+            if input.compact_lut4() {
+                // SAFETY: explicit_inner permanently claims this one-shot
+                // experiment before any access. Only PRO initializes the
+                // table; after preparation both cores only read it.
+                unsafe { (*core::ptr::addr_of_mut!(COMPACT_TABLES)).prepare() };
+            }
             for (row, dest) in source.iter().zip(rows.iter_mut()) {
                 reference.encode(black_box(row), dest);
             }
@@ -389,43 +399,43 @@ impl DetachedScan<'_> {
             use crate::StreamInput;
             let range = input.range();
             let expanded = &expanded[range.start * ROW_STREAM_BYTES..range.end * ROW_STREAM_BYTES];
-            let selected = match compact {
+            let base = match compact {
                 Some(rows) => SourceRows::Compact(&rows[range]),
                 None => SourceRows::Gray(&source[range]),
             };
-            let (selected, stage_us) = match input {
-                StreamInput::SramWindow
-                | StreamInput::SramRepeated
-                | StreamInput::CompactSramWindow => {
-                    #[repr(align(32))]
-                    struct Window([u8; ROW_BYTES * 32]);
-                    static mut STAGED: Window = Window([0; ROW_BYTES * 32]);
-                    // SAFETY: explicit_inner permanently claims this path once
-                    // before calling stream_matrix. After this copy only shared
-                    // static references escape, including on worker timeout.
-                    let staged = unsafe { &mut *core::ptr::addr_of_mut!(STAGED.0) };
-                    let original = match selected {
-                        SourceRows::Gray(rows) => rows.as_flattened(),
-                        SourceRows::Words(..) => return Err(TransferError::ExplicitStorage),
-                        SourceRows::Compact(rows) => rows.as_flattened(),
-                    };
-                    let staged = staged
-                        .get_mut(..original.len())
-                        .ok_or(TransferError::ExplicitStorage)?;
-                    let start = now_us();
-                    staged.copy_from_slice(black_box(original));
-                    let stage_us = elapsed(start)?;
-                    if black_box(&staged[..]) != original {
-                        return Err(TransferError::ExplicitEncoding);
-                    }
-                    let frozen = match selected {
-                        SourceRows::Words(..) => return Err(TransferError::ExplicitStorage),
-                        SourceRows::Gray(_) => SourceRows::Gray(staged.as_chunks().0),
-                        SourceRows::Compact(_) => SourceRows::Compact(staged.as_chunks().0),
-                    };
-                    (frozen, stage_us)
+            let (base, stage_us) = if input.sram_staged() {
+                #[repr(align(32))]
+                struct Window([u8; ROW_BYTES * 32]);
+                static mut STAGED: Window = Window([0; ROW_BYTES * 32]);
+                // SAFETY: explicit_inner permanently claims this path once
+                // before calling stream_matrix. After this copy only shared
+                // static references escape, including on worker timeout.
+                let staged = unsafe { &mut *core::ptr::addr_of_mut!(STAGED.0) };
+                let original = match base {
+                    SourceRows::Gray(rows) => rows.as_flattened(),
+                    SourceRows::Compact(rows) => rows.as_flattened(),
+                    _ => return Err(TransferError::ExplicitStorage),
+                };
+                let staged = staged
+                    .get_mut(..original.len())
+                    .ok_or(TransferError::ExplicitStorage)?;
+                let start = now_us();
+                staged.copy_from_slice(black_box(original));
+                let stage_us = elapsed(start)?;
+                if black_box(&staged[..]) != original {
+                    return Err(TransferError::ExplicitEncoding);
                 }
-                StreamInput::Words(kernel) => {
+                let frozen = match base {
+                    SourceRows::Gray(_) => SourceRows::Gray(staged.as_chunks().0),
+                    SourceRows::Compact(_) => SourceRows::Compact(staged.as_chunks().0),
+                    _ => return Err(TransferError::ExplicitStorage),
+                };
+                (frozen, stage_us)
+            } else {
+                (base, 0)
+            };
+            let selected = match input.kernel() {
+                Some(kernel) => {
                     use crate::explicit_frame::word::WordTables;
                     static mut TABLES: WordTables = WordTables::EMPTY;
                     // SAFETY: explicit_inner permanently claims this one-shot
@@ -436,9 +446,21 @@ impl DetachedScan<'_> {
                     if kernel.positioned() {
                         tables.prepare(&phase);
                     }
-                    (SourceRows::Words(source, kernel, tables), 0)
+                    let rows = match base {
+                        SourceRows::Gray(rows) => rows,
+                        _ => return Err(TransferError::ExplicitStorage),
+                    };
+                    SourceRows::Words(rows, kernel, tables)
                 }
-                _ => (selected, 0),
+                None => match (base, compact) {
+                    (SourceRows::Compact(rows), Some(_)) if input.compact_lut4() => {
+                        // SAFETY: prepared above within the same one-shot
+                        // claim; no further writes occur after publication.
+                        let tables = unsafe { &*core::ptr::addr_of!(COMPACT_TABLES) };
+                        SourceRows::CompactWords(rows, tables)
+                    }
+                    (base, _) => base,
+                },
             };
             (selected, expanded, stage_us)
         };

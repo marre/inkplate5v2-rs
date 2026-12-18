@@ -48,10 +48,10 @@ same-boot fused-direct medians were 379,391 µs at 80 MHz and
 | 40 | Direct4 | 448685 / 448678 / 448679 | 448679 | −9.0% |
 | 40 | LUT4 | 410526 / 410520 / 410520 | 410520 | −16.8% |
 
-Direct and Direct4 were slower than the existing fused kernel. The
-positioned-table LUT and LUT4 variants were faster, with LUT4 best
-at both profiles. The baseline column median is the middle sample
-from that run; percentage changes compare medians.
+Direct alone was slower than the existing fused kernel; Direct4, LUT
+and LUT4 were faster, with LUT4 best at both profiles. The baseline
+column median is the middle sample from that run; percentage changes
+compare medians.
 
 ## Streaming matrix
 
