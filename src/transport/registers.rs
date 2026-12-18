@@ -177,6 +177,8 @@ pub(crate) enum TransferError {
     StaleDmaStatus(u32),
     #[cfg(feature = "explicit-uniform-logic")]
     PreStartEdges(crate::explicit_frame::uniform::UniformCounts),
+    #[cfg(feature = "explicit-uniform-logic")]
+    UniformDescriptor(usize),
     #[cfg(feature = "explicit-frame-demo")]
     ExplicitProfile,
     #[cfg(feature = "explicit-frame-demo")]

@@ -21,7 +21,7 @@ fn run_chain(
     scan: &mut crate::transport::DetachedScan<'_>,
     plan: UniformPlan,
     probe: &mut crate::transport::probe::PadCounters<'_>,
-) -> Result<UniformCounts, TransferError> {
+) -> Result<(UniformCounts, u64), TransferError> {
     if scan.state != TransferState::Ready || scan.routed || !scan.explicit_routed {
         return Err(TransferError::InvalidState);
     }
@@ -37,6 +37,36 @@ fn run_chain(
     logical.fill(second);
     encode_drive(&logical, &mut row_slots[1]);
     let descriptor = prepare(plan.plan(), rows, descriptors)?;
+    // Check the materialized list independently of Plan::entry, while
+    // stopped and before handing anything to DMA. Never follow a stored
+    // pointer. The second buffer is used only by the asymmetric pair.
+    let count = plan.rows();
+    let list = descriptors
+        .get(..count)
+        .ok_or(TransferError::ExplicitStorage)?;
+    let base = list.as_ptr();
+    for (i, desc) in core::hint::black_box(list).iter().enumerate() {
+        let last = i + 1 == count;
+        let next = if last {
+            core::ptr::null()
+        } else {
+            base.wrapping_add(i + 1)
+        };
+        let offset = if count == 2 && i == 1 {
+            ROW_STREAM_BYTES
+        } else {
+            0
+        };
+        if desc.next.cast_const() != next
+            || desc.buffer.cast_const() != rows.as_ptr().wrapping_add(offset)
+            || desc.size() != ROW_STREAM_BYTES
+            || desc.len() != ROW_STREAM_BYTES
+            || desc.owner() != esp_hal::dma::Owner::Dma
+            || desc.flags.suc_eof() != last
+        {
+            return Err(TransferError::UniformDescriptor(i));
+        }
+    }
     // Reset and descriptor preparation happen on routed pads. An edge
     // here could otherwise mask a missing edge in the finite chain.
     let before_start = probe.uniform_counts();
@@ -48,8 +78,8 @@ fn run_chain(
         Ok(start) => scan.finish_chain(start),
         Err(error) => Err(error),
     };
-    outcome?;
-    Ok(probe.uniform_counts())
+    let chain_us = outcome?;
+    Ok((probe.uniform_counts(), chain_us))
 }
 
 impl<'d> UniformLogicScan for ScanSlot<'d> {
@@ -96,7 +126,7 @@ impl<'d> UniformLogicScan for ScanSlot<'d> {
         &mut self,
         plan: UniformPlan,
         probe: &mut crate::transport::probe::PadCounters<'d>,
-    ) -> Result<UniformCounts, ScanError> {
+    ) -> Result<(UniformCounts, u64), ScanError> {
         let scan = self.active()?;
         if super::CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(ScanError::Explicit(TransferError::ExplicitStorage));

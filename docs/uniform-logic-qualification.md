@@ -229,7 +229,11 @@ flash with `espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-for
    Success includes verified digital cleanup. Faulted alone proves nothing.
    Record `operation_us` for the whole call including logic activation,
    chain and shutdown. It excludes serial printing and cannot establish
-   row cadence.
+   row cadence. Record `chain_us` on success or count mismatch. This is
+   CPU elapsed time from link start through checked stop. At 24 µs per
+   programmed row, compare a nominal 768 µs for 32 rows with 24 µs for
+   one row, allowing for setup, polling and stop overhead. Timing alone
+   cannot certify transmitted rows.
 3. After reviewing each pass, reset and repeat step 1 before each next
    approved command, in order, one per boot —
    `ARM UNIFORM 2`, `ARM UNIFORM 32`, `ARM UNIFORM 720`. Compare the
@@ -291,3 +295,39 @@ distinguish activity while still driven from the release interval, for
 example by sampling PCNT immediately before GPIO0 output disable after
 the stop check. Preserve unconditional detachment and the final check.
 Physical timing, panel-side clocks and analog shutdown remain unverified.
+
+## 2026-12-18 driven GPIO0 handover — stopped at 32 rows
+
+[Serial log](evidence/pr71/a3f6eaa.log) for
+`a3f6eaaa9d4739c79dc026c092820aa4682c75ca`, host collection timestamps.
+Same board, toolchain and lockfile as the previous run. Verified release
+ELF SHA-256 `51caf7ad0464bef65fe0ac81f30c3e74c6fa5b683326c541bad737188e690353`.
+Fresh boot, successful initialization and STATUS Idle before each command.
+
+| Rows requested | CL | SPH-low | LE | D0 high | D1 high | Operation µs | Result |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 336 | 320 | 1 | 320 | 0 | 604563 | Passed |
+| 2 | 672 | 640 | 2 | 320 | 320 | 604588 | Passed |
+| 32 | 336 | 320 | 1 | 0 | 320 | 605189 | Counts failure before release |
+
+The first two runs passed the driven handover and released-level checks.
+On the third run PCNT totals match one 0xaa row. The required totals were
+10752, 10240, 32, 0, 10240. This failure preceded the diagnostic release
+path. Suppression, stop and digital power recovery succeeded. All attempts
+ended Faulted as designed. No retry or 720-row command followed.
+
+The linked row-count table at 0x3ffb06b0 contains 1, 2, 32 and 720.
+Neither that table nor the whole-call time establishes how many descriptors
+DMA consumed. No panel-side waveform, analog or optical evidence was
+collected. Bias, OE, GMODE, SPV and refresh stayed outside this test.
+
+
+### Follow-up diagnostics (not yet run on device)
+
+Before start, check each prepared descriptor against the requested row
+count, contiguous successor, expected buffer, DMA owner, length, size and
+last-only EOF. `UniformDescriptor(i)` identifies a zero-based failing
+index and prevents the start. The check never follows stored pointers.
+It checks the CPU view before transfer. Keep the PCNT gate unchanged
+regardless of descriptor checks and elapsed time. The new `chain_us`
+field was unavailable on the failed run.

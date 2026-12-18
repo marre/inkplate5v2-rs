@@ -11,6 +11,8 @@ use embedded_hal::{delay::DelayNs, i2c::I2c};
 pub struct UniformLogicReport {
     pub rows: usize,
     pub counts: UniformCounts,
+    /// CPU time from link start through checked stop, excluding power cleanup.
+    pub chain_us: u64,
 }
 
 #[derive(Debug)]
@@ -37,6 +39,7 @@ pub(crate) enum Error<I, T> {
     },
     Counts {
         plan: UniformPlan,
+        chain_us: u64,
         expected: UniformCounts,
         actual: UniformCounts,
         cleanup: Cleanup<I, T>,
@@ -57,7 +60,7 @@ pub(crate) trait UniformLogicScan: ScanControl {
         &mut self,
         plan: UniformPlan,
         probe: &mut Self::Probe,
-    ) -> Result<UniformCounts, Self::Error>;
+    ) -> Result<(UniformCounts, u64), Self::Error>;
 }
 
 impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
@@ -118,7 +121,7 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let counts = match self.scan.measure_uniform_chain(plan, probe) {
+        let (counts, chain_us) = match self.scan.measure_uniform_chain(plan, probe) {
             Ok(counts) => counts,
             Err(primary) => {
                 return Err(Error::Row {
@@ -138,6 +141,7 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
         if counts != expected {
             return Err(Error::Counts {
                 plan,
+                chain_us,
                 expected,
                 actual: counts,
                 cleanup: self.cleanup(delay, now_ms),
@@ -160,7 +164,11 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
         if !cleanup.verified() {
             return Err(Error::Shutdown(cleanup));
         }
-        Ok(UniformLogicReport { rows, counts })
+        Ok(UniformLogicReport {
+            rows,
+            counts,
+            chain_us,
+        })
     }
 }
 
@@ -285,13 +293,13 @@ mod tests {
             &mut self,
             plan: UniformPlan,
             _: &mut (),
-        ) -> Result<UniformCounts, Self::Error> {
+        ) -> Result<(UniformCounts, u64), Self::Error> {
             self.measure_calls += 1;
             self.last_plan = Some(plan);
             if self.fail_measure {
                 Err(ErrorKind::Other)
             } else {
-                Ok(self.counts.unwrap_or_else(|| plan.expected_counts()))
+                Ok((self.counts.unwrap_or_else(|| plan.expected_counts()), 794))
             }
         }
     }
@@ -317,6 +325,7 @@ mod tests {
             .unwrap();
         assert!(c.scan.checked_release);
         assert_eq!(report.rows, 32);
+        assert_eq!(report.chain_us, 794);
         assert_eq!(report.counts, expected);
         assert_eq!(c.scan.configure_calls, 1);
         assert_eq!(c.scan.route_calls, 1);
@@ -351,11 +360,13 @@ mod tests {
         match c.uniform_logic(2, &mut (), &mut delay, || time.get()) {
             Err(Error::Counts {
                 plan: actual_plan,
+                chain_us,
                 expected: actual_expected,
                 actual,
                 cleanup,
             }) => {
                 assert_eq!(actual_plan, plan);
+                assert_eq!(chain_us, 794);
                 assert_eq!(actual_expected, expected);
                 assert_eq!(actual.le, expected.le - 1);
                 assert!(cleanup.verified());
@@ -367,6 +378,49 @@ mod tests {
         assert_eq!(c.state(), State::Faulted);
         assert_eq!(c.bus.out, 0xc0);
         assert_eq!(c.bus.gate, 0xfe);
+    }
+
+    #[test]
+    fn one_row_in_uniform32_fails_before_diagnostic_release() {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let observed = UniformCounts {
+            cl: 336,
+            sph_low: 320,
+            le: 1,
+            d0_high: 0,
+            d1_high: 320,
+        };
+        c.scan.counts = Some(observed);
+        let Err(Error::Counts {
+            plan: UniformPlan::Uniform32,
+            expected,
+            actual,
+            chain_us,
+            cleanup,
+        }) = c.uniform_logic(32, &mut (), &mut delay, || time.get())
+        else {
+            panic!("expected failed 32-row counts")
+        };
+        assert_eq!(
+            expected,
+            UniformCounts {
+                cl: 10752,
+                sph_low: 10240,
+                le: 32,
+                d0_high: 0,
+                d1_high: 10240
+            }
+        );
+        assert_eq!(actual, observed);
+        assert_eq!(chain_us, 794);
+        assert!(!c.scan.checked_release);
+        assert!(cleanup.verified());
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.state(), State::Faulted);
     }
 
     #[test]
