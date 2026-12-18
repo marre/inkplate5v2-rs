@@ -96,18 +96,9 @@ impl UniformPlan {
         }
     }
 
-    /// Only the routed uniform diagnostic alternates identical slots
-    /// zero and two. Leave the opposite pattern in slot one as a trap.
-    pub(crate) fn alternating(self) -> bool {
-        matches!(self, Self::Uniform32 | Self::Uniform720)
-    }
-
-    pub(crate) fn alternate_indices(self) -> impl Iterator<Item = usize> {
-        (1..if self.alternating() { self.rows() } else { 0 }).step_by(2)
-    }
-
-    /// Patterns for slots zero and one. Slot two duplicates zero for
-    /// the alternating address control.
+    /// Two distinct staged rows. Slot zero is 0x55 (D0 high, D1 low);
+    /// slot one is 0xaa (D0 low, D1 high). Uniform chains repeat slot
+    /// zero; the unused slot-one pattern exposes a wrong slot pointer.
     pub(crate) const fn patterns(self) -> (u8, u8) {
         match self {
             Self::Single | Self::TwoAsymmetric => (0x55, 0xaa),
@@ -180,20 +171,6 @@ mod tests {
         explicit_frame::{ROW_STREAM_BYTES, encode_drive},
         waveform::DRIVE_ROW_BYTES,
     };
-
-    #[test]
-    fn alternating_control_preserves_the_unused_slot() {
-        for plan in [UniformPlan::Single, UniformPlan::TwoAsymmetric] {
-            assert!(!plan.alternating());
-        }
-        for plan in [UniformPlan::Uniform32, UniformPlan::Uniform720] {
-            assert!(plan.alternating());
-            assert!(
-                plan.alternate_indices()
-                    .eq((0..plan.rows()).filter(|index| index % 2 == 1))
-            );
-        }
-    }
 
     #[test]
     fn row_counts_map_to_plans_and_patterns() {

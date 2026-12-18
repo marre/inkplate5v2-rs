@@ -82,8 +82,8 @@ rearming. While Faulted, only STATUS and RECOVER remain available.
 | --- | ---: | --- | --- |
 | `ARM UNIFORM 1` | 1 | slot 0 = 0x55; slot 1 = 0xaa unused slot trap; one descriptor, EOF only | CL=336, SPH-low=320, LE=1, D0=320, D1=0 |
 | `ARM UNIFORM 2` | 2 | two distinct staged rows: slot 0 = 0x55, slot 1 = 0xaa; descriptor 0→slot 0, 1→slot 1, EOF last only | CL=672, SPH-low=640, LE=2, D0=320, D1=320 |
-| `ARM UNIFORM 32` | 32 | 32 descriptors alternate slots 0 and 2 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
-| `ARM UNIFORM 720` | 720 | 720 descriptors alternate slots 0 and 2 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
+| `ARM UNIFORM 32` | 32 | 32 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
+| `ARM UNIFORM 720` | 720 | 720 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
 
 The unused slot-one pattern exposes a descriptor that points at the wrong
 slot in the uniform cases (D0/D1 counts change). The two-row case validates
@@ -384,7 +384,7 @@ the final read. It does not distinguish an output problem from a counter
 problem. Digital cleanup succeeded, STATUS confirmed Faulted and the
 session stopped without a retry or 720-row command.
 
-## Alternating buffer control
+## Alternating buffer control (experiment only, reverted)
 
 The passing asymmetric pair used two different source addresses.
 For a separate logic-only experiment change only the uniform buffer
@@ -395,3 +395,31 @@ list to DMA. No new allocation, descriptor length, waveform, clock,
 timeout or count change. The detached benchmark still repeats slot zero.
 Keep the same stage order and stop conditions. A pass here would not
 qualify the single-address plan.
+
+### 2026-12-18 result — changing consecutive addresses did not help
+
+[Serial log](evidence/pr71/e8e5ace.log) for
+`e8e5aced59f0e5bea84b6bff2f2f4d10a3d474b2`, host collection timestamps.
+Same board, toolchain, lockfile and local release procedure, fresh Idle
+boot for each stage. ELF SHA-256
+`6831aae8dfde7afd693c92a4483cefa91ce3e43a4eecba88fdb97487b267edf8`.
+
+| Rows | CL | SPH-low | LE | D0 high | D1 high | Chain µs | Whole operation µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 336 | 320 | 1 | 320 | 0 | 151 | 604542 |
+| 2 | 672 | 640 | 2 | 320 | 320 | 169 | 604555 |
+| 32 | 336 | 320 | 1 | 0 | 320 | 918 | 605281 |
+
+The one- and two-row controls passed. At 157, 325 and 605 µs in the
+32-row run, CL=336 and LE=1. The final count mismatch occurred before
+the release check. Suppression, stop and digital power recovery passed.
+STATUS confirmed Faulted. No retry, 720-row command, bias, OE, SPV or
+refresh followed. No analog or panel-side measurements were made.
+
+The first two descriptors in this control referenced different buffers.
+Consecutive reuse of one address is therefore unnecessary to reproduce
+the symptom. Return to the original single-address plan. The 32-row
+gate remains closed. For further isolation, compare the same 0xaa
+pattern on a two-descriptor chain with the passing asymmetric pair,
+keeping both buffer locations fixed. The present trials confound the
+pattern with the number of descriptors.
