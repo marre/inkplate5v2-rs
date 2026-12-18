@@ -108,4 +108,4 @@ pub use transport::StreamRequest;
 
 #[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use explicit_frame::{COMPACT_STORAGE_BYTES, StreamInput};
+pub use explicit_frame::{COMPACT_STORAGE_BYTES, StreamInput, word::WordKernel};

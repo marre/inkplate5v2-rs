@@ -64,7 +64,11 @@ fn detached_command(command: &[u8]) -> bool {
         | b"BENCH SRAM REPEAT"
         | b"BENCH COMPACT FULL"
         | b"BENCH COMPACT PSRAM"
-        | b"BENCH COMPACT SRAM" => true,
+        | b"BENCH COMPACT SRAM"
+        | b"BENCH WORD DIRECT"
+        | b"BENCH WORD LUT"
+        | b"BENCH WORD DIRECT4"
+        | b"BENCH WORD LUT4" => true,
         _ => false,
     }
 }
@@ -290,7 +294,7 @@ fn main() -> ! {
     ))]
     let _ = writeln!(
         serial,
-        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM"
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM\r\nWord controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -368,6 +372,18 @@ fn main() -> ! {
                                 compact_storage,
                                 #[cfg(feature = "explicit-input-controls")]
                                 input: match command {
+                                    b"BENCH WORD DIRECT" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Direct,
+                                    ),
+                                    b"BENCH WORD LUT" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Positioned,
+                                    ),
+                                    b"BENCH WORD DIRECT4" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Direct4,
+                                    ),
+                                    b"BENCH WORD LUT4" => inkplate5v2::StreamInput::Words(
+                                        inkplate5v2::WordKernel::Positioned4,
+                                    ),
                                     b"BENCH COMPACT FULL" => inkplate5v2::StreamInput::CompactFull,
                                     b"BENCH COMPACT PSRAM" => {
                                         inkplate5v2::StreamInput::CompactPsramWindow

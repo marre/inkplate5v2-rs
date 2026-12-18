@@ -8,6 +8,11 @@ use crate::{
     waveform::{DRIVE_ROW_BYTES, pair_codes},
 };
 
+#[cfg(any(test, feature = "explicit-input-controls"))]
+pub(crate) mod word;
+#[cfg(any(test, feature = "explicit-input-controls"))]
+use word::{WordKernel, WordTables};
+
 const SPH: u16 = 1 << 8;
 const LE: u16 = 1 << 9;
 const CKV: u16 = 1 << 10;
@@ -33,6 +38,7 @@ pub enum StreamInput {
     PsramWindow,
     SramWindow,
     SramRepeated,
+    Words(WordKernel),
     CompactFull,
     CompactPsramWindow,
     CompactSramWindow,
@@ -42,7 +48,7 @@ pub enum StreamInput {
 impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
-            Self::Full | Self::CompactFull => 0..STREAM_ROWS,
+            Self::Full | Self::CompactFull | Self::Words(_) => 0..STREAM_ROWS,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
@@ -69,6 +75,8 @@ pub(crate) enum SourceRows<'a> {
     Gray(&'a [[u8; ROW_BYTES]]),
     #[cfg(any(test, feature = "explicit-input-controls"))]
     Compact(&'a [[u8; DRIVE_ROW_BYTES]]),
+    #[cfg(any(test, feature = "explicit-input-controls"))]
+    Words(&'a [[u8; ROW_BYTES]], WordKernel, &'a WordTables),
 }
 
 impl SourceRows<'_> {
@@ -77,6 +85,8 @@ impl SourceRows<'_> {
             Self::Gray(rows) => rows.len(),
             #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Compact(rows) => rows.len(),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Words(rows, ..) => rows.len(),
         }
     }
 
@@ -85,17 +95,29 @@ impl SourceRows<'_> {
             Self::Gray(rows) => Self::Gray(&rows[range]),
             #[cfg(any(test, feature = "explicit-input-controls"))]
             Self::Compact(rows) => Self::Compact(&rows[range]),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Words(rows, kernel, tables) => Self::Words(&rows[range], kernel, tables),
         }
     }
 
     #[inline(always)]
-    pub(crate) fn encode_half(self, phase: &FusedPhase, output: &mut [u8]) {
+    pub(crate) fn encode_half(self, phase: &FusedPhase, output: &mut [u8]) -> Option<()> {
         use core::hint::black_box;
+        if self.len() > output.len() / ROW_STREAM_BYTES {
+            return None;
+        }
         let destinations = output.as_chunks_mut::<ROW_STREAM_BYTES>().0;
         match self {
             Self::Gray(rows) => {
                 for (row, dest) in rows.iter().zip(destinations) {
                     phase.fill_active(black_box(row), dest);
+                    black_box(&*dest);
+                }
+            }
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Words(rows, kernel, tables) => {
+                for (row, dest) in rows.iter().zip(destinations) {
+                    kernel.fill(phase, tables, black_box(row), dest)?;
                     black_box(&*dest);
                 }
             }
@@ -107,6 +129,7 @@ impl SourceRows<'_> {
                 }
             }
         }
+        Some(())
     }
 }
 
@@ -327,13 +350,15 @@ pub struct FrameTrial {
 }
 
 /// CPU-only elapsed microseconds for the same eight variable phases.
-/// Each trial rotates the traversal order; all three write fixed-tail
+/// Each trial rotates the traversal order. All modes write fixed-tail
 /// timing rows into the same internal SRAM destination.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EncoderTrial {
     pub two_stage_us: u64,
     pub fused_direct_us: u64,
     pub fused_cached_us: u64,
+    #[cfg(feature = "explicit-input-controls")]
+    pub word_us: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -409,7 +434,7 @@ mod tests {
                     }
                     let source = SourceRows::Compact(&compact).slice(start..start + rows / 2);
                     assert_eq!(source.len(), rows / 2);
-                    source.encode_half(&phase, &mut output);
+                    source.encode_half(&phase, &mut output).unwrap();
                     for (n, actual) in output.as_chunks::<ROW_STREAM_BYTES>().0.iter().enumerate() {
                         if n < rows / 2 {
                             let mut expected = [0; ROW_STREAM_BYTES];

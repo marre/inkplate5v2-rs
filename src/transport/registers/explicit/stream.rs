@@ -134,9 +134,9 @@ fn worker() {
                 let Some(job) = (unsafe { (*MAIL.job.get()).take() }) else {
                     return;
                 };
-                job.input.encode_half(&phase, &mut *job.output);
+                let encoded = job.input.encode_half(&phase, &mut *job.output);
                 // SAFETY: result slot is empty from the preceding collect.
-                unsafe { *MAIL.result.get() = Some(job.output) };
+                unsafe { *MAIL.result.get() = encoded.map(|()| job.output) };
                 MAIL.state.store(DONE, Ordering::Release);
             }
             EXIT => {
@@ -194,7 +194,9 @@ impl Slot {
                 input: right_source,
                 output: right,
             })?;
-            left_source.encode_half(phase, self.left);
+            left_source
+                .encode_half(phase, self.left)
+                .ok_or(TransferError::ExplicitStorage)?;
             let start = now_us();
             self.right = Some(collect()?);
             return elapsed(start);
@@ -217,8 +219,12 @@ impl Slot {
                 black_box(&right[..bytes]);
             }
             _ => {
-                left_source.encode_half(phase, self.left);
-                right_source.encode_half(phase, right);
+                left_source
+                    .encode_half(phase, self.left)
+                    .ok_or(TransferError::ExplicitStorage)?;
+                right_source
+                    .encode_half(phase, right)
+                    .ok_or(TransferError::ExplicitStorage)?;
             }
         }
         Ok(0)
@@ -400,6 +406,7 @@ impl DetachedScan<'_> {
                     let staged = unsafe { &mut *core::ptr::addr_of_mut!(STAGED.0) };
                     let original = match selected {
                         SourceRows::Gray(rows) => rows.as_flattened(),
+                        SourceRows::Words(..) => return Err(TransferError::ExplicitStorage),
                         SourceRows::Compact(rows) => rows.as_flattened(),
                     };
                     let staged = staged
@@ -412,10 +419,24 @@ impl DetachedScan<'_> {
                         return Err(TransferError::ExplicitEncoding);
                     }
                     let frozen = match selected {
+                        SourceRows::Words(..) => return Err(TransferError::ExplicitStorage),
                         SourceRows::Gray(_) => SourceRows::Gray(staged.as_chunks().0),
                         SourceRows::Compact(_) => SourceRows::Compact(staged.as_chunks().0),
                     };
                     (frozen, stage_us)
+                }
+                StreamInput::Words(kernel) => {
+                    use crate::explicit_frame::word::WordTables;
+                    static mut TABLES: WordTables = WordTables::EMPTY;
+                    // SAFETY: explicit_inner permanently claims this one-shot
+                    // experiment before any access. Only PRO initializes the
+                    // tables. After publication both cores only read them,
+                    // including if the worker outlives a failed trial.
+                    let tables = unsafe { &mut *core::ptr::addr_of_mut!(TABLES) };
+                    if kernel.positioned() {
+                        tables.prepare(&phase);
+                    }
+                    (SourceRows::Words(source, kernel, tables), 0)
                 }
                 _ => (selected, 0),
             };

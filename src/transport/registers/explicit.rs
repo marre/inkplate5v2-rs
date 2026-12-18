@@ -23,6 +23,9 @@ use esp_hal::{
     peripherals::I2S1,
 };
 
+#[cfg(feature = "explicit-input-controls")]
+use crate::explicit_frame::word::{WordKernel, WordTables};
+
 mod stream;
 
 const CHAIN_TIMEOUT_US: u64 = 50_000;
@@ -120,6 +123,8 @@ enum EncoderMode {
     TwoStage,
     FusedDirect,
     FusedCached,
+    #[cfg(feature = "explicit-input-controls")]
+    Words(WordKernel),
 }
 
 impl EncoderMode {
@@ -143,6 +148,7 @@ fn fill_cached(
 fn benchmark_encoder(
     frame: Frame<'_>,
     rows: &mut [u8],
+    #[cfg(feature = "explicit-input-controls")] kernel: Option<WordKernel>,
 ) -> Result<([EncoderTrial; 3], u64), TransferError> {
     let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
     let (first, rest) = rows.split_at_mut(ROW_STREAM_BYTES);
@@ -155,14 +161,43 @@ fn benchmark_encoder(
     let mut logical = [0; DRIVE_ROW_BYTES];
     let mut cache = [0; ROW_BYTES];
     let mut trials = [EncoderTrial::default(); 3];
+    #[cfg(feature = "explicit-input-controls")]
+    let mut tables = WordTables::EMPTY;
+    #[cfg(feature = "explicit-input-controls")]
+    let modes = kernel.map(|k| {
+        [
+            EncoderMode::TwoStage,
+            EncoderMode::FusedDirect,
+            EncoderMode::FusedCached,
+            EncoderMode::Words(k),
+        ]
+    });
+    #[cfg(feature = "explicit-input-controls")]
+    let order = modes.as_ref().map_or(&EncoderMode::ALL[..], |m| &m[..]);
+    #[cfg(not(feature = "explicit-input-controls"))]
+    let order = &EncoderMode::ALL;
 
     for (trial_index, trial) in trials.iter_mut().enumerate() {
-        for offset in 0..EncoderMode::ALL.len() {
-            let mode = EncoderMode::ALL[(trial_index + offset) % EncoderMode::ALL.len()];
+        for offset in 0..order.len() {
+            let mode = order[(trial_index + offset) % order.len()];
             initialize_tail(first);
             let start = now_us();
             for index in 0..PHASES - 1 {
                 match mode {
+                    #[cfg(feature = "explicit-input-controls")]
+                    EncoderMode::Words(kernel) => {
+                        let phase =
+                            FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        if kernel.positioned() {
+                            tables.prepare(&phase);
+                        }
+                        for row in source {
+                            kernel
+                                .fill(&phase, &tables, black_box(row), first)
+                                .ok_or(TransferError::ExplicitStorage)?;
+                            black_box(&*first);
+                        }
+                    }
                     EncoderMode::TwoStage => {
                         let phase = GrayPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
                         for row in source {
@@ -193,6 +228,8 @@ fn benchmark_encoder(
                 .checked_sub(start)
                 .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
             match mode {
+                #[cfg(feature = "explicit-input-controls")]
+                EncoderMode::Words(_) => trial.word_us = Some(us),
                 EncoderMode::TwoStage => trial.two_stage_us = us,
                 EncoderMode::FusedDirect => trial.fused_direct_us = us,
                 EncoderMode::FusedCached => trial.fused_cached_us = us,
@@ -207,6 +244,28 @@ fn benchmark_encoder(
     for index in 0..PHASES - 1 {
         let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
         let reference = GrayPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+        #[cfg(feature = "explicit-input-controls")]
+        if let Some(kernel) = kernel {
+            if kernel.positioned() {
+                tables.prepare(&phase);
+            }
+            // Exercise every Gray4 quad on device, independently of chart
+            // coverage. Reuse the cached encoder's scratch before timing DMA.
+            for base in (0..=u16::MAX as usize).step_by(DRIVE_ROW_BYTES) {
+                for (i, pair) in cache.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    *pair = ((base + i) as u16).to_be_bytes();
+                }
+                reference.encode(&cache, &mut logical);
+                encode_drive(&logical, second);
+                first[..DRIVE_ROW_BYTES * 4].fill(0xff);
+                kernel
+                    .fill(&phase, &tables, &cache, first)
+                    .ok_or(TransferError::ExplicitStorage)?;
+                if first != second {
+                    return Err(TransferError::ExplicitEncoding);
+                }
+            }
+        }
         for row in source {
             reference.encode(row, &mut logical);
             encode_drive(&logical, second);
@@ -217,6 +276,20 @@ fn benchmark_encoder(
             phase.fill_active(row, first);
             if first != second {
                 return Err(TransferError::ExplicitEncoding);
+            }
+            #[cfg(feature = "explicit-input-controls")]
+            if let Some(kernel) = kernel {
+                // Invert the previous correct active bytes so a skipped
+                // store cannot pass by inheriting the direct encoder output.
+                for b in &mut first[..DRIVE_ROW_BYTES * 4] {
+                    *b = !*b;
+                }
+                kernel
+                    .fill(&phase, &tables, row, first)
+                    .ok_or(TransferError::ExplicitStorage)?;
+                if first != second {
+                    return Err(TransferError::ExplicitEncoding);
+                }
             }
             fill_cached(&phase, row, &mut cache, first);
             if first != second {
@@ -260,7 +333,17 @@ impl DetachedScan<'_> {
         let (_, descriptors) =
             dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
         let rows = &mut arena[..STAGED_BYTES];
-        let (encoder_trials, reference_validation_us) = benchmark_encoder(frame, rows)?;
+        #[cfg(feature = "explicit-input-controls")]
+        let kernel = stream.as_ref().and_then(|request| match request.input {
+            crate::StreamInput::Words(kernel) => Some(kernel),
+            _ => None,
+        });
+        let (encoder_trials, reference_validation_us) = benchmark_encoder(
+            frame,
+            rows,
+            #[cfg(feature = "explicit-input-controls")]
+            kernel,
+        )?;
         configure()?;
         let regs = I2S1::regs();
         let mut report = ExplicitFrameReport {

@@ -623,3 +623,40 @@ For the full input, add preparation to expansion for the unhidden cost
 of one phase. Validation prewarms the windows. The repeated windows
 exclude the cost of staging successive distinct blocks. Neither
 preparation nor reference generation runs concurrently with DMA.
+
+## Aligned fused word controls
+
+Use the detached `explicit-input-controls` build and optionally
+`explicit-psram-80`. Normal rejects these dual-capable commands.
+Run only one command per boot after Idle and both PSRAM generations.
+Keep `BENCH STREAM ALL` as the unchanged full-chart workload using
+the original byte encoder. The following commands each add one
+candidate to the CPU comparison and select it for all Gray4 producer
+trials in the same 21-case matrix.
+
+| Command | Lookup result | FIFO pairs per iteration |
+| --- | --- | ---: |
+| BENCH WORD DIRECT | Two positioned byte contributions, assemble clock pair | 1 |
+| BENCH WORD LUT | Two positioned 32-bit contributions, combine with OR | 1 |
+| BENCH WORD DIRECT4 | Same byte contributions as DIRECT | 4 |
+| BENCH WORD LUT4 | Same word contributions as LUT | 4 |
+
+All candidates emit aligned little-endian u32 stores over exactly the
+1,280 active bytes. They preserve the high-half-first FIFO order and
+reverse both the pair traversal and the four destinations within an
+unrolled group. A partial aligned view fails before any store. The
+fixed 256-byte tail is initialized independently. The 2 KiB positioned
+tables are set up per timed phase on PRO. For streaming, PRO prepares
+phase zero once outside the timed blocks and publishes the immutable
+internal tables with each job. APP has no additional table allocation.
+Static storage remains claimed on any failure.
+
+Each of the three CPU trials rotates the starting mode and includes
+all 5,760 variable rows per mode. `word_us` includes the candidate's
+table preparation. Before DMA, compare each candidate with the scalar
+reference on all chart rows and all 65,536 Gray4 quads per variable
+phase. Invert the active output before the chart check to catch skipped
+stores. On the host, also check all four unrolled positions, every
+phase including parking, adjacent rows and unaligned rejection.
+The stream runs phase zero against the original expanded reference.
+No changes to powered operation or clock configuration.
