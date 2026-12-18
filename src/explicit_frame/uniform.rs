@@ -245,6 +245,10 @@ pub struct ProgressSample {
     pub us: u32,
     pub counts: UniformCounts,
     pub lanes: u8,
+    /// Sequential reads following the PCNT snapshot. Never a stop predicate.
+    pub state: u32,
+    pub int_raw: u32,
+    pub outlink_dscr: u32,
 }
 
 pub const PROGRESS_SAMPLES: usize = 16;
@@ -581,11 +585,19 @@ mod tests {
             progress.record_pad((index % 0x20) as u8);
             progress.push_sample(ProgressSample {
                 us: index as u32,
+                state: (index % 2) as u32,
+                int_raw: if index == 3 { 0x82a } else { 0x2a },
+                outlink_dscr: 0x3ffb89e8 + 12 * index as u32,
                 ..Default::default()
             });
         }
         assert_eq!(progress.pads.samples, (PROGRESS_SAMPLES + 4) as u32);
         assert_eq!(progress.samples[0].unwrap().us, 0);
+        let sample = progress.samples[3].unwrap();
+        assert_eq!(
+            (sample.us, sample.state, sample.int_raw, sample.outlink_dscr),
+            (3, 1, 0x82a, 0x3ffb8a0c)
+        );
         assert_eq!(
             progress.samples[PROGRESS_SAMPLES - 1].unwrap().us,
             (PROGRESS_SAMPLES - 1) as u32

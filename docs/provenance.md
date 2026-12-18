@@ -196,3 +196,32 @@ probe on classic ESP32 with the same pinned HAL/PAC. No new register writes.
 Timing reference is [ED052TC4 P-511(A77)-003 V2](https://www.laskakit.cz/user/related_files/ed052tc4_final_ver_2.pdf)
 pages 9–13, SHA-256
 `174e719c258bc90d93ea52e641e264a4ad43283558c796f6da6f06902e32552b`.
+
+## TX_IDLE semantics and explicit progress contract
+
+Original Apache-2.0 code and documentation derived from the classic
+[ESP32 TRM v5.9 chapter 22](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+(registers 22.15, 22.21, 22.24, 22.28, 22.35 and section 22.6.2), the
+pinned esp-hal revision `7d89defe15b838fd0171f168c84c5d684748b65a` and its
+[PR #6641](https://github.com/esp-rs/esp-hal/pull/6641), Espressif
+I80-over-I2S sources at ESP-IDF v4.4.8
+(`components/esp_lcd/src/esp_lcd_panel_io_i2s.c`) and v5.4.2
+(`components/esp_lcd/i80/esp_lcd_panel_io_i2s.c`), LovyanGFX commit
+`c920d79e8f0ad66e2b06499573e11d5b132eb375` (`Bus_Parallel8.inl`), the
+MIT Inkplate MicroPython `epd_i2s.c` at `7496fca…` and the Soldered
+Arduino `UtilI2S.cpp` at `6bdf5d5…`. These files were behavior references
+only; no vendor source, register sequences or waveform data were copied.
+The routed and detached hardware records are original measurements on
+one board (evidence/explicit-cycle/README.md).
+
+## One-shot explicit report storage and stack watermark
+
+Original Apache-2.0 code. One-shot `ExplicitFrameReport`, `StreamReport`
+and `ImageStreamReport` storage is placed in statics guarded by the
+existing terminal `CLAIMED` flag and exposed as shared references only on
+success; no external code is used. The detached demo's main-stack marker
+uses the pinned HAL's `xtensa_lx` stack-pointer and interrupt-free
+helpers with linker stack bounds; `tests/stack_watermark.rs` covers the
+scan logic. The cycle-path nominal 1 µs guards use the same pinned
+`xtensa_lx::timer::delay` helper as the HAL I2S implementation and the
+existing SPH guard.

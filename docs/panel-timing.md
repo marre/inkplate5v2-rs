@@ -80,3 +80,11 @@ The EOF-driven SPH release above applies to the 8-bit fallback only.
   −7.4 V point, source rails near ground before VGL shutdown and VGL
   below VCOM during decay. The software dwell cannot certify these.
   No bias or OE authorization follows from a digital pass.
+
+On 2026-12-18 the 2120 µs link-slot schedule completed 58 detached
+frames / 319 blocks with max lateness 11 µs, minimum producer margin
+41 µs and max handoff 168 µs under the existing 20 µs late / 10 µs spin
+bounds and checked stop. The cycle path uses synchronous CPU-cycle
+nominal 1 µs guards for its reset/TX_START holds. This is detached
+software scheduling evidence only; fixed physical TX edges, handover
+seams, panel exposure and the XSTL hold conflict remain unverified.

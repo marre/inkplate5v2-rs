@@ -838,3 +838,34 @@ instrument-free logic-only sessions passed exact totals on 2026-12-18
 (no powered/scope/optical qualification). Detached `0x89` benchmark logs
 (`f216b5e`), profile rationale and termination audit are also recorded
 there.
+
+## TX_IDLE resolution, detached completion and stack budget
+
+On 2026-12-18 the routed logic-only uniform probe on `417be7c` (ELF
+`331720c8…`) recorded 1/2/32/720-row passes with exact non-wrapping PCNT
+totals. All 16 in-flight 720-row samples had STATE=1 (TX_IDLE) and
+INT_RAW=0x82a (total EOF clear) while CL, gated CL, LE, data and
+OUTLINK_DSCR advanced at the expected cadence; INT_RAW became 0x1182a
+only at linked-list completion. Source comparison (TRM v5.9, pinned HAL
+`7d89def` PR #6641, Espressif I80 LCD over I2S, LovyanGFX and the vendor
+Inkplate references) and residual `OUT_TOTAL_EOF`/descriptor behaviour
+are recorded in [the transport contract](i2s-transport.md#tx_idle-semantics-and-explicit-progress-contract-2026-12-18).
+The early-TX_IDLE fault guard was replaced by an OUTLINK_DSCR progress
+watchdog that accepts any descriptor transition (including clearing to
+0 near list exhaustion) and faults only after 500 µs unchanged while
+total EOF is clear; existing producer, chain and session deadlines were
+unchanged. The fixed 2120 µs slot takes the documented 20 µs launch
+lateness through a pure host-tested wait contract, and only the detached
+cycle path uses synchronous cycle-count nominal 1 µs guards.
+
+After operator-authorized isolated attempts (recorded in the
+[evidence README](evidence/explicit-cycle/README.md#detached-cycle-after-the-progress-contract))
+the full 58-frame detached cycle passed on `b4d437a` (ELF `b2982a40…`):
+frames 58, blocks 319, max_refill_us 1790, max_late_us 11, min_margin_us
+41, max_handoff_us 168, uniform range 18075–18365 µs, image range
+66071–66525 µs, elapsed 1,570,818 µs, final Faulted, no panel power or
+routing. Main-stack high-water measured 6,444 / 47,344 bytes (40,900
+free). One-shot explicit reports and benchmark tables were moved to
+static storage; the outer wrapper frame fell from 18,816 to 1,520 bytes,
+`main` from 4,912 to 1,040 bytes and `.stack` from 53,584 to 47,344
+bytes. Physical timing, scope, rails and optical behavior remain open.

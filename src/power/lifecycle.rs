@@ -421,8 +421,10 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
         stream: Option<crate::StreamRequest<'_, '_>>,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
-    ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>>
-    {
+    ) -> Result<
+        &'static crate::ExplicitFrameReport,
+        ExplicitError<I::Error, crate::transport::ScanError>,
+    > {
         if self.state != State::Idle {
             return Err(ExplicitError::InvalidState);
         }

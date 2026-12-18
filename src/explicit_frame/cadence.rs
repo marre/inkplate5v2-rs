@@ -109,9 +109,14 @@ pub(crate) const BLOCK_ROWS: usize = 24;
 pub(crate) const SLOT_US: u64 = 2120;
 pub(crate) const BLOCK_US: u64 = 1911;
 pub(crate) const UNIFORM_US: u64 = 17280;
+/// Documented allowed lateness for a link submission, including setup.
+pub(crate) const LAUNCH_LATE_US: u64 = 20;
+/// Allowed overshoot of the bounded spin once preparation is complete.
+pub(crate) const SPIN_LATE_US: u64 = 10;
 
 #[derive(Debug, Default)]
 pub struct CycleReport {
+    pub prefill_complete_us: Option<u64>,
     pub frames: usize,
     pub blocks: usize,
     pub max_refill_us: u64,
@@ -134,6 +139,32 @@ pub(crate) enum TimingFault {
     Clock,
 }
 
+/// Prepare either already satisfies the slot target and may launch within
+/// the allowed lateness, or needs a bounded spin to the target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LaunchWait {
+    Ready,
+    Spin,
+}
+
+pub(crate) fn launch_wait(ready_us: u64, target_us: u64) -> Result<LaunchWait, TimingFault> {
+    if ready_us > target_us.saturating_add(LAUNCH_LATE_US) {
+        Err(TimingFault::Handoff)
+    } else if ready_us >= target_us {
+        Ok(LaunchWait::Ready)
+    } else {
+        Ok(LaunchWait::Spin)
+    }
+}
+
+pub(crate) fn spin_result(elapsed_us: u64, target_us: u64) -> Result<(), TimingFault> {
+    if elapsed_us < target_us || elapsed_us > target_us.saturating_add(SPIN_LATE_US) {
+        Err(TimingFault::Handoff)
+    } else {
+        Ok(())
+    }
+}
+
 /// Validate the last link timestamp against the original frame epoch
 /// and the previous stop. Reject clock discontinuities independently.
 pub(crate) fn launch_offsets(
@@ -145,20 +176,86 @@ pub(crate) fn launch_offsets(
     let since = now.checked_sub(first).ok_or(TimingFault::Clock)?;
     let gap = now.checked_sub(stop).ok_or(TimingFault::Clock)?;
     let late = since.checked_sub(target).ok_or(TimingFault::Handoff)?;
-    if late > 20 || gap > 250 {
+    if late > LAUNCH_LATE_US || gap > 250 {
         return Err(TimingFault::Handoff);
     }
     Ok((late, gap))
 }
 
-/// Conservative producer budget starts at link start, before TX starts.
-/// Never grant FIFO drain time or a late polling interval as refill credit.
-pub(crate) fn margin(us: u64, eof: bool, idle: bool) -> Result<u64, TimingFault> {
-    if us >= BLOCK_US {
-        Err(TimingFault::ProducerLate)
-    } else if eof || idle {
-        Err(TimingFault::UnexpectedEnd)
-    } else {
+/// Largest scheduled descriptor is the shared pacing filler (3560 bytes),
+/// 55.625 us at the 32 Mword/s profile. Require a descriptor-pointer advance
+/// within 500 us (about six paced row periods) while OUT_TOTAL_EOF is clear
+/// before treating a block as stalled.
+pub(crate) const PROGRESS_STALL_US: u64 = 500;
+
+/// Use the same progress observation window on the first cleaning chain
+/// and on the first image block. Other cleaning frames retain their
+/// original completion checks.
+pub(crate) fn observe_launch(prefill: bool, frame: usize, block: usize, blocks: usize) -> bool {
+    (prefill && frame == 0 && block == 0) || block.checked_add(1).is_some_and(|next| next < blocks)
+}
+
+/// Observe a prefilled block for its bounded progress window. Propagate
+/// sample faults; reject a clock that does not monotonically advance.
+pub(crate) fn observe_prefill<E>(
+    mut sample: impl FnMut() -> Result<u64, E>,
+    clock_error: E,
+) -> Result<(), E> {
+    let mut previous = 0;
+    for _ in 0..100_000 {
+        let now = sample()?;
+        if now < previous {
+            return Err(clock_error);
+        }
+        if now >= 1826 {
+            return Ok(());
+        }
+        previous = now;
+    }
+    Err(clock_error)
+}
+
+/// Tracks forward progress of an active block during the observation
+/// window. TX_IDLE is a live status that can stay set during normal
+/// transmission with TX_STOP_EN clear (docs/i2s-transport.md); it is
+/// deliberately not a completion or fault predicate here. OUTLINK_DSCR
+/// can read 0 near list exhaustion before OUT_TOTAL_EOF is set, so any
+/// change of the descriptor pointer counts as forward progress.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ProgressWatch {
+    descriptor: u32,
+    last_progress_us: u64,
+}
+
+impl ProgressWatch {
+    pub(crate) const fn new(descriptor: u32) -> Self {
+        Self {
+            descriptor,
+            last_progress_us: 0,
+        }
+    }
+
+    /// Preserve the producer budget, reject early terminal EOF and
+    /// descriptor-pointer stalls. Return the remaining producer margin.
+    pub(crate) fn observe(
+        &mut self,
+        us: u64,
+        total_eof: bool,
+        descriptor: u32,
+    ) -> Result<u64, TimingFault> {
+        if us >= BLOCK_US {
+            return Err(TimingFault::ProducerLate);
+        }
+        if total_eof {
+            return Err(TimingFault::UnexpectedEnd);
+        }
+        if descriptor != self.descriptor {
+            self.descriptor = descriptor;
+            self.last_progress_us = us;
+        }
+        if us.saturating_sub(self.last_progress_us) >= PROGRESS_STALL_US {
+            return Err(TimingFault::Stall);
+        }
         Ok(BLOCK_US - us)
     }
 }
@@ -209,16 +306,97 @@ mod tests {
     }
 
     #[test]
-    fn production_budget_and_fault_boundaries() {
+    fn launch_wait_uses_the_documented_late_and_spin_envelopes() {
+        assert_eq!(launch_wait(2119, 2120), Ok(LaunchWait::Spin));
+        assert_eq!(launch_wait(2120, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2122, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2140, 2120), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(2141, 2120), Err(Handoff));
+        assert_eq!(spin_result(2119, 2120), Err(Handoff));
+        assert_eq!(spin_result(2120, 2120), Ok(()));
+        assert_eq!(spin_result(2130, 2120), Ok(()));
+        assert_eq!(spin_result(2131, 2120), Err(Handoff));
+        assert_eq!(launch_wait(u64::MAX, u64::MAX), Ok(LaunchWait::Ready));
+        assert_eq!(launch_wait(u64::MAX, 0), Err(Handoff));
+        assert_eq!(spin_result(u64::MAX, u64::MAX), Ok(()));
+    }
+
+    #[test]
+    fn control_samples_uniform_without_changing_producer_schedule() {
+        for frame in 0..48 {
+            assert_eq!(observe_launch(true, frame, 0, 1), frame == 0);
+            assert!(!observe_launch(false, frame, 0, 1));
+        }
+        assert!(observe_launch(true, 48, 0, 30));
+        for frame in 48..57 {
+            for block in 0..30 {
+                assert_eq!(observe_launch(false, frame, block, 30), block != 29);
+            }
+        }
+        assert!(!observe_launch(false, 57, 0, 1));
+    }
+
+    #[test]
+    fn prefill_stops_at_first_fault_and_rejects_bad_clocks() {
+        let mut samples = [Ok(10), Ok(1796), Err(UnexpectedEnd), Ok(1826)].into_iter();
+        assert_eq!(
+            observe_prefill(|| samples.next().unwrap(), Clock),
+            Err(UnexpectedEnd)
+        );
+        assert_eq!(samples.next(), Some(Ok(1826)));
+        assert_eq!(observe_prefill(|| Ok(5), Clock), Err(Clock));
+        let mut times = [1796, 1795].into_iter();
+        assert_eq!(
+            observe_prefill(|| Ok(times.next().unwrap()), Clock),
+            Err(Clock)
+        );
+        let mut times = [1796, 1825, 1826].into_iter();
+        assert_eq!(observe_prefill(|| Ok(times.next().unwrap()), Clock), Ok(()));
+        assert_eq!(times.next(), None);
+    }
+
+    #[test]
+    fn progress_watch_distinguishes_transient_idle_from_stalled_progress() {
+        let mut watch = ProgressWatch::new(0x3ffb_8a00);
+        // Hardware-observed pattern: OUT_TOTAL_EOF clear while OUTLINK_DSCR
+        // advances and TX_IDLE may stay set. Only progress is evaluated.
+        assert_eq!(watch.observe(293, false, 0x3ffb_8a54), Ok(BLOCK_US - 293));
+        assert_eq!(watch.observe(554, false, 0x3ffb_8aa8), Ok(BLOCK_US - 554));
+        // The same descriptor for 499 us since progress is tolerated; at the
+        // 500 us bound without an advance the block is stalled even if the
+        // stale pointer is nonzero.
+        assert_eq!(watch.observe(1053, false, 0x3ffb_8aa8), Ok(BLOCK_US - 1053));
+        assert_eq!(watch.observe(1054, false, 0x3ffb_8aa8), Err(Stall));
+        // A fresh descriptor transition restores forward progress.
+        assert_eq!(watch.observe(1054, false, 0x3ffb_8afc), Ok(BLOCK_US - 1054));
+        // Hardware-observed near-end transition: the descriptor pointer
+        // can clear to 0 before OUT_TOTAL_EOF sets while the final filler
+        // drains. That transition is progress; an unchanged 0 is not.
+        let mut ending = ProgressWatch::new(0x3ffb_9a60);
+        assert_eq!(ending.observe(1857, false, 0), Ok(BLOCK_US - 1857));
+        let mut stalled_end = ProgressWatch::new(0x3ffb_9a60);
+        assert_eq!(stalled_end.observe(100, false, 0), Ok(BLOCK_US - 100));
+        assert_eq!(stalled_end.observe(600, false, 0), Err(Stall));
+        // Zero reads from the launch state do not count until they change.
+        let mut zero = ProgressWatch::new(0);
+        assert_eq!(zero.observe(499, false, 0), Ok(BLOCK_US - 499));
+        assert_eq!(zero.observe(500, false, 0), Err(Stall));
+        assert_eq!(zero.observe(500, false, 0x3ffb_8a00), Ok(BLOCK_US - 500));
+    }
+
+    #[test]
+    fn production_budget_and_terminal_event_fault_boundaries() {
         let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS).unwrap();
         assert_eq!(cadence.extra_bytes(), 3560);
         assert_eq!(cadence.frame_nanos(BLOCK_ROWS), Some(BLOCK_US * 1000));
         assert_eq!(cadence.frame_nanos(720), Some(57_330_000));
-        assert_eq!(margin(1910, false, false), Ok(1));
-        assert_eq!(margin(1911, false, false), Err(ProducerLate));
-        assert_eq!(margin(u64::MAX, false, false), Err(ProducerLate));
-        assert_eq!(margin(100, true, false), Err(UnexpectedEnd));
-        assert_eq!(margin(100, false, true), Err(UnexpectedEnd));
+        let mut watch = ProgressWatch::new(100);
+        assert_eq!(watch.observe(10, false, 100), Ok(BLOCK_US - 10));
+        assert_eq!(watch.observe(1910, false, 112), Ok(1));
+        assert_eq!(watch.observe(1911, false, 112), Err(ProducerLate));
+        assert_eq!(watch.observe(u64::MAX, false, 112), Err(ProducerLate));
+        let mut terminal = ProgressWatch::new(100);
+        assert_eq!(terminal.observe(100, true, 112), Err(UnexpectedEnd));
         for (image, us) in [(true, 1911), (false, 17280)] {
             assert_eq!(completion(us - 2, image), Err(Short));
             assert_eq!(completion(us, image), Ok(()));

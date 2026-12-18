@@ -306,7 +306,7 @@ impl ScanSlot<'_> {
         frame: crate::Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
         boundary: impl FnMut() -> bool,
-    ) -> Result<crate::ExplicitFrameReport, ScanError> {
+    ) -> Result<&'static crate::ExplicitFrameReport, ScanError> {
         self.active()?
             .detached_explicit_frames(frame, stream, boundary)
             .map_err(ScanError::Transfer)

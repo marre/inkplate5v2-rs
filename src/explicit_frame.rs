@@ -54,6 +54,7 @@ pub enum StreamInput {
     WordsImage(WordKernel),
     WordsImagePaced(WordKernel),
     DetachedCycle,
+    DetachedPrefill,
     WordsPsramWindow(WordKernel),
     WordsSramWindow(WordKernel),
     WordsSramRepeated(WordKernel),
@@ -68,7 +69,10 @@ impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
             Self::Full | Self::CompactFull | Self::CompactLut4 | Self::Words(_) => 0..STREAM_ROWS,
-            Self::WordsImage(_) | Self::WordsImagePaced(_) | Self::DetachedCycle => 0..HEIGHT,
+            Self::WordsImage(_)
+            | Self::WordsImagePaced(_)
+            | Self::DetachedCycle
+            | Self::DetachedPrefill => 0..HEIGHT,
             Self::PsramWindow
             | Self::SramWindow
             | Self::CompactPsramWindow
@@ -255,10 +259,42 @@ pub struct ImagePhaseTrial {
 }
 
 #[cfg(feature = "explicit-input-controls")]
+impl ImagePhaseTrial {
+    pub(crate) const EMPTY: Self = Self {
+        phase: 0,
+        rows_total: 0,
+        rows_per_block: 0,
+        blocks: 0,
+        elapsed_us: 0,
+        initial_fill_us: 0,
+        refill_count: 0,
+        refill_us: 0,
+        max_refill_us: 0,
+        start_us: 0,
+        max_start_us: 0,
+        max_handoff_us: 0,
+        wait_us: 0,
+        max_wait_us: 0,
+        dma_observed_us: 0,
+        max_dma_observed_us: 0,
+        already_idle_after_refill: 0,
+        validation_us: 0,
+    };
+}
+
+#[cfg(feature = "explicit-input-controls")]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ImageStreamReport {
     pub extra_pairs: u32,
     pub phases: [ImagePhaseTrial; crate::waveform::PHASES - 1],
+}
+
+#[cfg(feature = "explicit-input-controls")]
+impl ImageStreamReport {
+    pub(crate) const EMPTY: Self = Self {
+        extra_pairs: 0,
+        phases: [ImagePhaseTrial::EMPTY; crate::waveform::PHASES - 1],
+    };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -324,6 +360,20 @@ pub struct StreamReport {
     pub copy_prepare_us: u64,
     pub dual_requested: bool,
     pub trials: [Option<StreamTrial>; 21],
+}
+
+impl StreamReport {
+    pub(crate) const EMPTY: Self = Self {
+        #[cfg(feature = "explicit-input-controls")]
+        input: StreamInput::Full,
+        #[cfg(feature = "explicit-input-controls")]
+        stage_us: 0,
+        #[cfg(feature = "explicit-input-controls")]
+        compact_prepare_us: 0,
+        copy_prepare_us: 0,
+        dual_requested: false,
+        trials: [None; 21],
+    };
 }
 
 pub(crate) const fn clock_matches(value: u32) -> bool {
@@ -474,10 +524,10 @@ pub struct ExplicitFrameReport {
     pub sample_rate_conf: u32,
     pub fifo_conf: u32,
     #[cfg(feature = "explicit-input-controls")]
-    pub image_stream: Option<ImageStreamReport>,
+    pub image_stream: Option<&'static ImageStreamReport>,
     #[cfg(feature = "explicit-input-controls")]
     pub cycle: Option<cadence::CycleReport>,
-    pub stream: Option<StreamReport>,
+    pub stream: Option<&'static StreamReport>,
 }
 
 #[cfg(test)]

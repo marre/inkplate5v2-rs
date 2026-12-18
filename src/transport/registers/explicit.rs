@@ -2,7 +2,7 @@
 
 //! Terminal detached finite-chain experiment. No panel GPIO operations.
 
-use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped};
+use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped_with};
 use crate::{
     EncoderTrial, ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
@@ -54,10 +54,38 @@ impl CycleStatus {
     }
 }
 
+/// Nominal 1 us synchronous guard for the detached cycle's explicit path.
+fn delay_one_microsecond() {
+    let cycles = (esp_hal::clock::cpu_clock().as_hz() / 1_000_000).max(1);
+    esp_hal::xtensa_lx::timer::delay(cycles);
+}
+
+fn reset_stopped() {
+    reset_stopped_with(|| Delay::new().delay_micros(1));
+}
+
+fn reset_stopped_cycles() {
+    reset_stopped_with(delay_one_microsecond);
+}
+
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
 // attempt never returns a reference, even if stop cannot be established.
 static CLAIMED: AtomicU32 = AtomicU32::new(0);
+// One-shot diagnostic report storage; CLAIMED guarantees no second write
+// while a returned reference exists.
+static mut REPORT: core::mem::MaybeUninit<ExplicitFrameReport> = core::mem::MaybeUninit::uninit();
+
+fn store_report(report: ExplicitFrameReport) -> &'static ExplicitFrameReport {
+    // SAFETY: explicit_inner acquires CLAIMED before calling this function
+    // and never releases it, so this is the only initialization and the
+    // report is immutable after the returned reference escapes.
+    unsafe {
+        let slot = &mut *core::ptr::addr_of_mut!(REPORT);
+        slot.write(report);
+        &*core::ptr::addr_of!(REPORT).cast::<ExplicitFrameReport>()
+    }
+}
 
 fn configure() -> Result<(), TransferError> {
     let regs = I2S1::regs();
@@ -183,6 +211,7 @@ fn fill_cached(
 // CPU-only, same PSRAM image, phase order and internal DMA destination.
 // Time LUT setup and row conversion, not the independent validation pass.
 // Rotate modes across three trials to reduce order/cache-warmth bias.
+#[inline(never)]
 fn benchmark_encoder(
     frame: Frame<'_>,
     rows: &mut [u8],
@@ -200,7 +229,11 @@ fn benchmark_encoder(
     let mut cache = [0; ROW_BYTES];
     let mut trials = [EncoderTrial::default(); 3];
     #[cfg(feature = "explicit-input-controls")]
-    let mut tables = WordTables::EMPTY;
+    static mut TABLES: WordTables = WordTables::EMPTY;
+    // SAFETY: explicit_inner permanently claims this one-shot path; only
+    // PRO initializes and reads this table, and no worker runs here.
+    #[cfg(feature = "explicit-input-controls")]
+    let tables = unsafe { &mut *core::ptr::addr_of_mut!(TABLES) };
     #[cfg(feature = "explicit-input-controls")]
     let modes = kernel.map(|k| {
         [
@@ -231,7 +264,7 @@ fn benchmark_encoder(
                         }
                         for row in source {
                             kernel
-                                .fill(&phase, &tables, black_box(row), first)
+                                .fill(&phase, tables, black_box(row), first)
                                 .ok_or(TransferError::ExplicitStorage)?;
                             black_box(&*first);
                         }
@@ -297,7 +330,7 @@ fn benchmark_encoder(
                 encode_drive(&logical, second);
                 first[..DRIVE_ROW_BYTES * 4].fill(0xff);
                 kernel
-                    .fill(&phase, &tables, &cache, first)
+                    .fill(&phase, tables, &cache, first)
                     .ok_or(TransferError::ExplicitStorage)?;
                 if first != second {
                     return Err(TransferError::ExplicitEncoding);
@@ -323,7 +356,7 @@ fn benchmark_encoder(
                     *b = !*b;
                 }
                 kernel
-                    .fill(&phase, &tables, row, first)
+                    .fill(&phase, tables, row, first)
                     .ok_or(TransferError::ExplicitStorage)?;
                 if first != second {
                     return Err(TransferError::ExplicitEncoding);
@@ -347,7 +380,7 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
         boundary: impl FnMut() -> bool,
-    ) -> Result<ExplicitFrameReport, FailedTransfer> {
+    ) -> Result<&'static ExplicitFrameReport, FailedTransfer> {
         let result = self.explicit_inner(frame, stream, boundary);
         result.map_err(|primary| Failure {
             primary,
@@ -360,7 +393,7 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
         boundary: impl FnMut() -> bool,
-    ) -> Result<ExplicitFrameReport, TransferError> {
+    ) -> Result<&'static ExplicitFrameReport, TransferError> {
         if self.state != TransferState::Ready
             || self.routed
             || self.explicit_routed
@@ -377,16 +410,16 @@ impl DetachedScan<'_> {
         let _ = boundary;
         let (arena, descriptors) = claim_storage();
         #[cfg(feature = "explicit-input-controls")]
-        if stream
-            .as_ref()
-            .is_some_and(|s| s.input == crate::StreamInput::DetachedCycle)
+        if let Some(
+            mode @ (crate::StreamInput::DetachedCycle | crate::StreamInput::DetachedPrefill),
+        ) = stream.as_ref().map(|s| s.input)
         {
             if !cfg!(feature = "explicit-normal-control") {
                 return Err(TransferError::InvalidState);
             }
             configure()?;
             let regs = I2S1::regs();
-            return Ok(ExplicitFrameReport {
+            return Ok(store_report(ExplicitFrameReport {
                 trials: Default::default(),
                 fused_rows: 0,
                 fused_encode_us: 0,
@@ -397,8 +430,14 @@ impl DetachedScan<'_> {
                 fifo_conf: regs.fifo_conf().read().bits(),
                 image_stream: None,
                 stream: None,
-                cycle: Some(self.detached_cycle(frame, arena, descriptors, boundary)?),
-            });
+                cycle: Some(self.detached_cycle(
+                    frame,
+                    arena,
+                    descriptors,
+                    boundary,
+                    mode == crate::StreamInput::DetachedPrefill,
+                )?),
+            }));
         }
         let rows = &mut arena[..STAGED_BYTES];
         #[cfg(feature = "explicit-input-controls")]
@@ -492,7 +531,7 @@ impl DetachedScan<'_> {
                 report.stream = Some(self.stream_matrix(frame, request, arena, descriptors)?);
             }
         }
-        Ok(report)
+        Ok(store_report(report))
     }
 
     fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
@@ -508,6 +547,21 @@ impl DetachedScan<'_> {
         &mut self,
         descriptor: usize,
         check: impl FnOnce(u64) -> Result<(), TransferError>,
+    ) -> Result<ChainStart, TransferError> {
+        self.start_checked_with(
+            descriptor,
+            || Ok(now_us()),
+            check,
+            || Delay::new().delay_micros(1),
+        )
+    }
+
+    fn start_checked_with(
+        &mut self,
+        descriptor: usize,
+        before_start: impl FnOnce() -> Result<u64, TransferError>,
+        check: impl FnOnce(u64) -> Result<(), TransferError>,
+        delay_one_us: impl Fn(),
     ) -> Result<ChainStart, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
@@ -525,7 +579,7 @@ impl DetachedScan<'_> {
         if raw.out_total_eof().bit_is_set() || raw.out_dscr_err().bit_is_set() {
             return Err(TransferError::StaleDmaStatus(raw.bits()));
         }
-        let start = now_us();
+        let start = before_start()?;
         // Catch a late handoff during register setup before granting DMA
         // access. An interrupt after this sample can still delay TX.
         check(start)?;
@@ -548,10 +602,10 @@ impl DetachedScan<'_> {
         )
         .map_err(TransferError::Poll)?;
         let fifo_ready_us = elapsed_u32(start)?;
-        Delay::new().delay_micros(1);
+        delay_one_us();
         regs.conf().modify(|_, w| w.tx_start().set_bit());
         let tx_started_us = elapsed_u32(start)?;
-        Delay::new().delay_micros(1);
+        delay_one_us();
         Ok(ChainStart {
             start,
             fifo_ready_us,

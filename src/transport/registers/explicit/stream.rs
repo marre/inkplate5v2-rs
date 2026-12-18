@@ -47,6 +47,10 @@ static mut TIMING_BUFFER: TimingBuffer = TimingBuffer([0; MAX_TIMING_BYTES]);
 type Half = &'static mut [u8];
 type SourceRows = crate::explicit_frame::SourceRows<'static>;
 
+static mut STREAM_REPORT: StreamReport = StreamReport::EMPTY;
+#[cfg(feature = "explicit-input-controls")]
+static mut IMAGE_STREAM_REPORT: ImageStreamReport = ImageStreamReport::EMPTY;
+
 struct Job {
     input: SourceRows,
     output: Half,
@@ -430,7 +434,7 @@ impl DetachedScan<'_> {
         arena: Half,
         descriptors: &mut [DmaDescriptor],
         paced: Option<ImageCadence>,
-    ) -> Result<ImageStreamReport, TransferError> {
+    ) -> Result<&'static ImageStreamReport, TransferError> {
         if arena.len() != 4 * HALF_BYTES || !kernel.positioned() {
             return Err(TransferError::ExplicitStorage);
         }
@@ -455,6 +459,12 @@ impl DetachedScan<'_> {
             return Err(TransferError::ExplicitStorage);
         }
         static mut TABLES: WordTables = WordTables::EMPTY;
+        // SAFETY: explicit_inner permanently claims this one-shot path before
+        // entry and only PRO writes this report. No reference escapes on error.
+        let out: &'static mut ImageStreamReport =
+            unsafe { &mut *core::ptr::addr_of_mut!(IMAGE_STREAM_REPORT) };
+        out.extra_pairs = paced.map_or(0, ImageCadence::extra_pairs);
+        out.phases = [ImagePhaseTrial::EMPTY; PHASES - 1];
         // SAFETY: explicit_inner permanently claims this one-shot experiment
         // before any access. Only PRO initializes the tables per phase; no
         // worker is started for this path and no references cross cores.
@@ -463,8 +473,7 @@ impl DetachedScan<'_> {
         let (al, ar) = a.split_at_mut(HALF_BYTES);
         let (bl, br) = b.split_at_mut(HALF_BYTES);
         let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
-        let mut phases = [ImagePhaseTrial::default(); PHASES - 1];
-        for (phase_index, trial) in phases.iter_mut().enumerate() {
+        for (phase_index, trial) in out.phases.iter_mut().enumerate() {
             let phase = FusedPhase::new(phase_index).ok_or(TransferError::ExplicitEncoding)?;
             // SAFETY: exclusive one-shot table initialization for this phase.
             unsafe { (*tables_ptr).prepare(&phase) };
@@ -493,7 +502,7 @@ impl DetachedScan<'_> {
             slots[0].fill(&phase, first, &[], StreamKind::SingleOverlap)?;
             let initial_fill_us = elapsed(fill_start)?;
             let mut last_stop = None;
-            let mut report = ImagePhaseTrial {
+            let mut phase_report = ImagePhaseTrial {
                 phase: phase_index,
                 rows_total: HEIGHT,
                 rows_per_block: rows,
@@ -514,13 +523,13 @@ impl DetachedScan<'_> {
                 };
                 let dma_start = self.start_chain(descriptor)?.start;
                 let start_us = elapsed(start_guard)?;
-                report.start_us += start_us;
-                report.max_start_us = report.max_start_us.max(start_us);
+                phase_report.start_us += start_us;
+                phase_report.max_start_us = phase_report.max_start_us.max(start_us);
                 if let Some(stop) = last_stop {
                     let handoff = dma_start
                         .checked_sub(stop)
                         .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
-                    report.max_handoff_us = report.max_handoff_us.max(handoff);
+                    phase_report.max_handoff_us = phase_report.max_handoff_us.max(handoff);
                 }
                 if index + 1 < blocks {
                     let next = crate::explicit_frame::SourceRows::Words(
@@ -531,26 +540,26 @@ impl DetachedScan<'_> {
                     let fill_start = now_us();
                     slots[1 - slot].fill(&phase, next, &[], StreamKind::SingleOverlap)?;
                     let refill = elapsed(fill_start)?;
-                    report.refill_count += 1;
-                    report.refill_us += refill;
-                    report.max_refill_us = report.max_refill_us.max(refill);
+                    phase_report.refill_count += 1;
+                    phase_report.refill_us += refill;
+                    phase_report.max_refill_us = phase_report.max_refill_us.max(refill);
                     let regs = I2S1::regs();
                     if regs.int_raw().read().out_total_eof().bit_is_set()
                         && regs.state().read().tx_idle().bit_is_set()
                     {
-                        report.already_idle_after_refill += 1;
+                        phase_report.already_idle_after_refill += 1;
                     }
                 }
                 let wait_start = now_us();
                 let observed = self.finish_chain(dma_start)?;
-                report.dma_observed_us += observed;
-                report.max_dma_observed_us = report.max_dma_observed_us.max(observed);
+                phase_report.dma_observed_us += observed;
+                phase_report.max_dma_observed_us = phase_report.max_dma_observed_us.max(observed);
                 let wait = elapsed(wait_start)?;
-                report.wait_us += wait;
-                report.max_wait_us = report.max_wait_us.max(wait);
+                phase_report.wait_us += wait;
+                phase_report.max_wait_us = phase_report.max_wait_us.max(wait);
                 last_stop = Some(now_us());
             }
-            report.elapsed_us = elapsed(start)?;
+            phase_report.elapsed_us = elapsed(start)?;
             let validation_start = now_us();
             for index in blocks - 2..blocks {
                 verify_image_slot(
@@ -559,16 +568,13 @@ impl DetachedScan<'_> {
                     phase_index,
                 )?;
             }
-            report.validation_us = report
+            phase_report.validation_us = phase_report
                 .validation_us
                 .checked_add(elapsed(validation_start)?)
                 .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
-            *trial = report;
+            *trial = phase_report;
         }
-        Ok(ImageStreamReport {
-            extra_pairs: paced.map_or(0, ImageCadence::extra_pairs),
-            phases,
-        })
+        Ok(&*out)
     }
 
     pub(super) fn stream_matrix(
@@ -577,7 +583,7 @@ impl DetachedScan<'_> {
         request: StreamRequest<'_, '_>,
         arena: Half,
         descriptors: &mut [DmaDescriptor],
-    ) -> Result<StreamReport, TransferError> {
+    ) -> Result<&'static StreamReport, TransferError> {
         let StreamRequest {
             #[cfg(feature = "explicit-input-controls")]
             input,
@@ -713,17 +719,19 @@ impl DetachedScan<'_> {
             expanded,
             phase,
         };
-        let mut report = StreamReport {
-            copy_prepare_us,
-            #[cfg(feature = "explicit-input-controls")]
-            input,
-            #[cfg(feature = "explicit-input-controls")]
-            stage_us,
-            #[cfg(feature = "explicit-input-controls")]
-            compact_prepare_us,
-            dual_requested: worker.is_some(),
-            trials: [None; 21],
-        };
+        // SAFETY: explicit_inner permanently claims this one-shot path before
+        // entry and only PRO writes this report. No reference escapes on error.
+        let report: &'static mut StreamReport =
+            unsafe { &mut *core::ptr::addr_of_mut!(STREAM_REPORT) };
+        report.copy_prepare_us = copy_prepare_us;
+        #[cfg(feature = "explicit-input-controls")]
+        {
+            report.input = input;
+            report.stage_us = stage_us;
+            report.compact_prepare_us = compact_prepare_us;
+        }
+        report.dual_requested = worker.is_some();
+        report.trials = [None; 21];
         let (a, b) = arena.split_at_mut(2 * HALF_BYTES);
         let (al, ar) = a.split_at_mut(HALF_BYTES);
         let (bl, br) = b.split_at_mut(HALF_BYTES);
@@ -758,7 +766,7 @@ impl DetachedScan<'_> {
             // storage, even if APP is still completing an outstanding job.
             result?;
         }
-        Ok(report)
+        Ok(&*report)
     }
 
     fn stream_trial(

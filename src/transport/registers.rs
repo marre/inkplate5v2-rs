@@ -226,19 +226,24 @@ fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
 }
 
-/// Reset only after DMA quiescence has been established. The time guard ensures
+/// Reset only after DMA quiescence has been established. The guard ensures
 /// TX_RESET is held for more than a module-clock period.
 #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
-fn reset_stopped() {
+fn reset_stopped_with(guard: impl FnOnce()) {
     let regs = I2S1::regs();
     regs.conf().modify(|_, w| w.tx_fifo_reset().set_bit());
     regs.conf().modify(|_, w| w.tx_fifo_reset().clear_bit());
     regs.lc_conf().modify(|_, w| w.out_rst().set_bit());
     regs.lc_conf().modify(|_, w| w.out_rst().clear_bit());
     regs.conf().modify(|_, w| w.tx_reset().set_bit());
-    esp_hal::delay::Delay::new().delay_micros(1);
+    guard();
     regs.conf().modify(|_, w| w.tx_reset().clear_bit());
     fence(Ordering::SeqCst);
+}
+
+#[cfg_attr(feature = "iram-transport", esp_hal::ram)]
+fn reset_stopped() {
+    reset_stopped_with(|| esp_hal::delay::Delay::new().delay_micros(1));
 }
 
 #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
