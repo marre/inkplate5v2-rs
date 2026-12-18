@@ -330,6 +330,26 @@ mod tests {
     }
 
     #[test]
+    fn dma_deadline_spans_32_bit_microsecond_rollover() {
+        for start in [u64::from(u32::MAX) - 10, 5_000_000_000, u64::MAX - 5000] {
+            for (delta, expected) in [(4999, Ok(())), (5000, Err(PollError::Timeout))] {
+                let ready = Cell::new(false);
+                assert_eq!(
+                    wait(
+                        5000,
+                        || if ready.get() { start + delta } else { start },
+                        || {
+                            ready.set(true);
+                            Ok(true)
+                        }
+                    ),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
     fn regressing_clock_is_not_success() {
         let mut values = [10, 9].into_iter();
         assert_eq!(
