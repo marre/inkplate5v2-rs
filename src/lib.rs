@@ -106,6 +106,16 @@ pub use explicit_frame::{
 #[doc(hidden)]
 pub use transport::StreamRequest;
 
+#[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::UniformLogicFailure;
+#[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::uniform::UniformCounts;
+#[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use power::lifecycle::uniform::UniformLogicReport;
+
 #[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use explicit_frame::{COMPACT_STORAGE_BYTES, StreamInput, word::WordKernel};

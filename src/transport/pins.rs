@@ -21,6 +21,18 @@ const DATA: [OutputSignal; 8] = [
     OutputSignal::I2S1O_DATA_7,
 ];
 
+#[cfg(feature = "explicit-uniform-logic")]
+const EXPLICIT_DATA: [OutputSignal; 8] = [
+    OutputSignal::I2S1O_DATA_8,
+    OutputSignal::I2S1O_DATA_9,
+    OutputSignal::I2S1O_DATA_10,
+    OutputSignal::I2S1O_DATA_11,
+    OutputSignal::I2S1O_DATA_12,
+    OutputSignal::I2S1O_DATA_13,
+    OutputSignal::I2S1O_DATA_14,
+    OutputSignal::I2S1O_DATA_15,
+];
+
 fn detach(pin: &mut Flex<'_>, route: OutputSignal) {
     // Disable the output before switching its matrix route. The GPIO
     // latch is preloaded low, and the pad stays high impedance afterwards.
@@ -70,6 +82,47 @@ impl Pins<'_> {
         }
     }
 
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn route_explicit(&mut self) {
+        // Install every route while its output driver remains disabled.
+        for (pad, signal) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            pad.set_low();
+            signal.connect_to(pad);
+        }
+        let lanes = [
+            (&mut self.sph, OutputSignal::I2S1O_DATA_16),
+            (&mut self.le, OutputSignal::I2S1O_DATA_17),
+            (&mut self.ckv, OutputSignal::I2S1O_DATA_18),
+            (&mut self.cl, OutputSignal::I2S1O_DATA_19),
+        ];
+        for (pad, signal) in lanes {
+            pad.set_low();
+            signal.connect_to(pad);
+        }
+        for (pad, _) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            pad.set_output_enable(true);
+        }
+        for (pad, _) in [
+            (&mut self.sph, OutputSignal::I2S1O_DATA_16),
+            (&mut self.le, OutputSignal::I2S1O_DATA_17),
+            (&mut self.ckv, OutputSignal::I2S1O_DATA_18),
+            (&mut self.cl, OutputSignal::I2S1O_DATA_19),
+        ] {
+            pad.set_output_enable(true);
+        }
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    fn detach_explicit(&mut self) {
+        detach(&mut self.cl, OutputSignal::I2S1O_DATA_19);
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        detach(&mut self.le, OutputSignal::I2S1O_DATA_17);
+        detach(&mut self.ckv, OutputSignal::I2S1O_DATA_18);
+        for (pad, signal) in self.data.iter_mut().zip(EXPLICIT_DATA) {
+            detach(pad, signal);
+        }
+    }
+
     #[inline(always)]
     pub(super) fn begin_row(&mut self) {
         self.sph.set_low();
@@ -100,6 +153,7 @@ impl DetachedScan<'_> {
         if cfg!(feature = "explicit-frame-demo")
             || self.state != TransferState::Ready
             || self.routed
+            || self.explicit_routed
         {
             return Err(RouteError::InvalidState);
         }
@@ -122,22 +176,51 @@ impl DetachedScan<'_> {
         let prior = self.state;
         self.state = TransferState::Faulted;
         let stopped = self.stop();
-        self.pins.detach_all();
+        if self.explicit_routed {
+            self.pins.detach_explicit();
+        } else {
+            self.pins.detach_all();
+        }
         self.routed = false;
+        self.explicit_routed = false;
         stopped.map_err(RouteError::Stop)?;
-        if matches!(
-            prior,
-            TransferState::Ready | TransferState::Staged | TransferState::Completed
-        ) {
+        if !cfg!(feature = "explicit-uniform-logic")
+            && matches!(
+                prior,
+                TransferState::Ready | TransferState::Staged | TransferState::Completed
+            )
+        {
             self.state = TransferState::Ready;
         }
+        Ok(())
+    }
+
+    /// Route all twelve explicit word lanes only after the controller has
+    /// verified logic/clock-gate activation and while bias/OE remain off.
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn route_explicit_idle(&mut self) -> Result<(), RouteError> {
+        if self.state != TransferState::Ready
+            || self.routed
+            || self.explicit_routed
+            || self.dma_pending
+        {
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        self.stop().map_err(RouteError::Stop)?;
+        self.pins.route_explicit();
+        self.explicit_routed = true;
+        self.state = TransferState::Ready;
         Ok(())
     }
 
     /// Direct portion of vertical timing. SPV belongs to the power/I2C
     /// owner, so its steps must be dispatched by the future frame engine.
     pub(crate) fn direct_step(&mut self, step: timing::Step) -> Result<(), RouteError> {
-        if !matches!(self.state, TransferState::Ready | TransferState::Completed) || !self.routed {
+        if !matches!(self.state, TransferState::Ready | TransferState::Completed)
+            || !self.routed
+            || self.explicit_routed
+        {
             return Err(RouteError::InvalidState);
         }
         match step {

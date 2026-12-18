@@ -133,3 +133,18 @@ no EPDPi or vendor C/C++ code imported. Descriptor layout and allocation
 use the pinned esp-hal public unstable DmaDescriptor and DMA allocation
 macros at 7d89defe15b838fd0171f168c84c5d684748b65a; no HAL patch.
 See docs/explicit-frame-engine.md for evidence and unvalidated assumptions.
+
+## Explicit uniform logic-only qualification
+
+Original Apache-2.0 code in src/explicit_frame/uniform.rs,
+src/transport/registers/explicit/uniform.rs and
+src/power/lifecycle/uniform.rs plus examples/uniform_logic.rs. Reuses the
+private explicit finite-chain transport, existing checked logic-only
+activation and PCNT/GPIO ownership; no EPDPi or vendor implementation
+imported. Timing findings and the operator procedure are recorded in
+docs/uniform-logic-qualification.md. The ED052TC4 v2.0 timing review uses
+the public E Ink specification pages 6-13 (pin assignments, AC
+characteristics, power sequence) as requirements only; no third-party
+source code or table data is copied. The XSTL hold-width discrepancy and
+all routed/powered behavior remain unvalidated until independently
+reviewed and operator-authorized.

@@ -3,6 +3,8 @@
 //! Demo-only pad pulse counters. No pin stealing, no output routing.
 
 use super::{ScanError, ScanSlot};
+#[cfg(feature = "explicit-uniform-logic")]
+use crate::explicit_frame::uniform::UniformCounts;
 use crate::{
     power::lifecycle::diagnostic::{DiagnosticScan, PadCounts, TimingSample},
     scanline::DMA_ROW_BYTES,
@@ -120,6 +122,25 @@ impl<'d> PadCounters<'d> {
             },
             d0_high: self.d0_high.value(),
             d1_high: self.d1_high.value(),
+        }
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn begin_uniform_capture(&self) {
+        self.begin_row();
+    }
+
+    #[cfg(feature = "explicit-uniform-logic")]
+    pub(crate) fn end_uniform_capture(&self) -> UniformCounts {
+        for unit in self.units() {
+            unit.pause();
+        }
+        UniformCounts {
+            cl: self.cl.value() as u16,
+            sph_low: self.sph_low.value() as u16,
+            le: self.le.value() as u16,
+            d0_high: self.d0_high.value() as u16,
+            d1_high: self.d1_high.value() as u16,
         }
     }
 }

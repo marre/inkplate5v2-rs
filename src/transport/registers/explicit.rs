@@ -27,6 +27,8 @@ use esp_hal::{
 use crate::explicit_frame::word::{WordKernel, WordTables};
 
 mod stream;
+#[cfg(feature = "explicit-uniform-logic")]
+mod uniform;
 
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
@@ -76,6 +78,15 @@ fn configure() -> Result<(), TransferError> {
         return Err(TransferError::ExplicitProfile);
     }
     Ok(())
+}
+
+fn claim_storage() -> (&'static mut [u8], &'static mut [DmaDescriptor]) {
+    // HAL macro allocations are singleton static internal memory. The
+    // caller must hold CLAIMED and never expose them after uncertain stop.
+    let (_, _, arena, _) = dma_buffers_chunk_size!(0, STREAM_BYTES, ROW_STREAM_BYTES);
+    let (_, descriptors) =
+        dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+    (arena, descriptors)
 }
 
 fn in_dram(address: usize, bytes: usize) -> bool {
@@ -321,7 +332,11 @@ impl DetachedScan<'_> {
         frame: Frame<'static>,
         stream: Option<StreamRequest<'_, '_>>,
     ) -> Result<ExplicitFrameReport, TransferError> {
-        if self.state != TransferState::Ready || self.routed || self.dma_pending {
+        if self.state != TransferState::Ready
+            || self.routed
+            || self.explicit_routed
+            || self.dma_pending
+        {
             return Err(TransferError::InvalidState);
         }
         self.state = TransferState::Faulted;
@@ -329,9 +344,7 @@ impl DetachedScan<'_> {
         if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(TransferError::ExplicitStorage);
         }
-        let (_, _, arena, _) = dma_buffers_chunk_size!(0, STREAM_BYTES, ROW_STREAM_BYTES);
-        let (_, descriptors) =
-            dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+        let (arena, descriptors) = claim_storage();
         let rows = &mut arena[..STAGED_BYTES];
         #[cfg(feature = "explicit-input-controls")]
         let kernel = stream.as_ref().and_then(|request| match request.input {

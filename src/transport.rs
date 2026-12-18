@@ -92,6 +92,7 @@ pub(crate) struct DetachedScan<'d> {
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
     routed: bool,
+    explicit_routed: bool,
     #[cfg(feature = "transport-profile")]
     row_profile: crate::TransportBreakdown,
 }
@@ -134,6 +135,7 @@ impl<'d> PendingScan<'d> {
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
             routed: false,
+            explicit_routed: false,
             #[cfg(feature = "transport-profile")]
             row_profile: crate::TransportBreakdown::default(),
         })
@@ -165,6 +167,8 @@ mod pins;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScanError {
     Configuration(registers::ConfigError),
+    #[cfg(feature = "explicit-uniform-logic")]
+    Explicit(registers::TransferError),
     Capacity(DmaCapacityError),
     NotPrepared,
     Route(pins::RouteError),

@@ -739,3 +739,14 @@ compact as an experiment; no 1.76 MiB pipeline or concurrent-
 preparation benchmark is added under the close-out criterion.
 Local fmt, Clippy and host tests passed; new-source CI and independent
 review remain pending. No routed or powered test was performed.
+
+## Logic-only uniform qualification follow-up
+
+The separate [uniform logic-only qualification](uniform-logic-qualification.md)
+prepares a single-core, explicitly armed test path for 1/2/32/720-row
+finite chains with PCNT counts, descriptor boundary checks, checked
+inactive bias/OE, terminal Faulted shutdown and an operator scope plan
+including route-release behavior. It also records the ED052TC4 v2.0
+XSTL/SPH hold-time discrepancy rather than assuming the validated
+336/320/1 pulse counts are electrically equivalent. No routed test is
+authorized by that preparation.

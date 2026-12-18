@@ -372,6 +372,8 @@ pub(crate) mod refresh;
 
 #[cfg(any(test, feature = "demo"))]
 pub(crate) mod diagnostic;
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+pub(crate) mod uniform;
 
 #[cfg(test)]
 mod tests;

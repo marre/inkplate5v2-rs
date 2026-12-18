@@ -22,6 +22,7 @@ explicit-frame-demo = ["demo"]
 explicit-psram-80 = ["explicit-frame-demo"]
 explicit-input-controls = ["explicit-frame-demo"]
 explicit-normal-control = ["explicit-frame-demo"]
+explicit-uniform-logic = ["explicit-frame-demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]
 lean-transport = ["iram-transport"]
@@ -36,6 +37,10 @@ esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = 
 [[example]]
 name = "demo"
 required-features = ["demo"]
+
+[[example]]
+name = "uniform_logic"
+required-features = ["explicit-uniform-logic"]
 
 # Match the hardware-validated release build during timing equivalence testing.
 # Downstream applications choose their own profiles and must validate timing.

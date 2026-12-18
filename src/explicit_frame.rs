@@ -12,6 +12,8 @@ use crate::{
 pub(crate) mod word;
 #[cfg(any(test, feature = "explicit-input-controls"))]
 use word::{CompactTables, WordKernel, WordTables};
+#[cfg(any(test, feature = "explicit-uniform-logic"))]
+pub(crate) mod uniform;
 
 const SPH: u16 = 1 << 8;
 const LE: u16 = 1 << 9;
@@ -356,6 +358,7 @@ impl FusedPhase {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Plan {
+    Single,
     Asymmetric,
     Uniform32,
     Uniform720,
@@ -366,14 +369,16 @@ impl Plan {
 
     pub(crate) const fn rows(self) -> usize {
         match self {
+            Self::Single => 1,
             Self::Asymmetric => 2,
             Self::Uniform32 => 32,
             Self::Uniform720 => HEIGHT,
         }
     }
 
-    /// The asymmetric chain uses two distinct staged rows; all uniform
-    /// descriptors point to slot zero. Last descriptor has no successor.
+    /// The asymmetric chain uses two distinct staged rows; all single-row
+    /// and uniform descriptors point to slot zero. Last descriptor has no
+    /// successor.
     pub(crate) fn entry(self, index: usize) -> Option<(usize, Option<usize>)> {
         if index >= self.rows() {
             return None;
@@ -531,6 +536,9 @@ mod tests {
         assert!(!clock_matches(0x0010_4005));
         assert_eq!(ROW_STREAM_BYTES, 1536);
         assert_eq!(Plan::ALL.map(Plan::rows), [2, 32, 720]);
+        assert_eq!(Plan::Single.rows(), 1);
+        assert_eq!(Plan::Single.entry(0), Some((0, None)));
+        assert_eq!(Plan::Single.entry(1), None);
         for plan in Plan::ALL {
             for i in 0..plan.rows() {
                 let (slot, next) = plan.entry(i).unwrap();
