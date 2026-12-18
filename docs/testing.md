@@ -135,3 +135,28 @@ Operator reported `CPU-only row benchmark (us): Some([[524008, 515968, 718218, 4
 | Reversal LUT pack | 321578.3 |
 
 Direct unrolling saves 95384 us (18.20%) in the setup-inclusive encoder workload; grouped unrolling instead costs 194210.7 us (37.06%). Reversal LUT saves 32968.7 us (9.30%) in the separate packing workload. The exact instruction-level reason for grouped regression is not established. Prefer direct unrolling, then separate LUT packing evaluation in production. CPU-only results do not establish live refresh savings or optical/physical equivalence. No automatic selection or production change in this benchmark.
+
+## Partial power and long uptime
+
+[Soldered #297](https://github.com/SolderedElectronics/Inkplate-Arduino-library/issues/297)
+reports a 5 V2 partial state and a later **10 V2** reproduction requiring
+VIN removal. Different recovery outcomes preclude diagnosing a permanent
+wedge from a single sample. Treat 0xa0 as raw PG, including when ENABLE
+is zero and the pin low. Never accept it as ready or discharged. Keep
+polling only inside the existing ramp/discharge budgets. Startup timeout
+retains the last sampled PG, discharge timeout retains PG, ENABLE and
+combined pin state. None means no complete sample. INT1/2 fault reads
+can acknowledge status. Do not retry reads for logging after a bus error
+or wake a sleeping device for diagnostics.
+
+After a fault keep the controller latched. Verified digital containment
+permits operator assessment for explicit recovery and fresh initialization.
+Persistent partial power through discharge timeout or uncertain shutdown
+requires operator isolation of all supplies including USB and battery
+before further attempts. A reset or later low PGOOD cannot clear that gate.
+
+[Soldered ESPHome #5](https://github.com/SolderedElectronics/Soldered-Inkplate-ESPHome/pull/5)
+reports a truncated microsecond deadline. Exercise the shared DMA wait
+across 2^32 µs, above it and near u64 exhaustion. Regression fails closed.
+Require separate authorized soak evidence across 71.6 minutes and beyond
+the reported failure window. These are behavioral regression inputs only.

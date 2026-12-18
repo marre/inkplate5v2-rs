@@ -34,7 +34,7 @@ pub(crate) enum Error<E> {
     Pull(pgood::Error<E>),
     Fault { int1: u8, int2: u8 },
     RailsLost { pg: u8, enable: u8 },
-    Timeout,
+    Timeout { last_pg: Option<u8> },
     ClockRegressed,
 }
 
@@ -92,10 +92,10 @@ fn transition<I: I2c>(
     Ok(())
 }
 
-fn check_deadline<E>(start: u64, now: u64) -> Result<(), Error<E>> {
+fn check_deadline<E>(start: u64, now: u64, last_pg: Option<u8>) -> Result<(), Error<E>> {
     match now.checked_sub(start) {
         None => Err(Error::ClockRegressed),
-        Some(ms) if ms >= STARTUP_MS => Err(Error::Timeout),
+        Some(ms) if ms >= STARTUP_MS => Err(Error::Timeout { last_pg }),
         Some(_) => Ok(()),
     }
 }
@@ -163,13 +163,15 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
     let start = now_ms();
     transition(bus, mode, requested, false)?;
 
+    let mut last_pg = None;
     for _ in 0..STARTUP_MS {
-        check_deadline(start, now_ms())?;
+        check_deadline(start, now_ms(), last_pg)?;
         let before = snapshot(bus, requested)?;
         let pg = read(bus, PG)?;
+        last_pg = Some(pg);
         faults(bus)?;
         let after = snapshot(bus, requested)?;
-        check_deadline(start, now_ms())?;
+        check_deadline(start, now_ms(), last_pg)?;
         if pg == READY_PG && (before.port0.input & after.port0.input & PGOOD != 0) {
             delay.delay_ms(1);
             let settled = snapshot(bus, requested)?;
@@ -184,16 +186,16 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
                 });
             }
             faults(bus)?;
-            check_deadline(start, now_ms())?;
+            check_deadline(start, now_ms(), last_pg)?;
             transition(bus, requested, requested | VCOM, true)?;
             delay.delay_ms(1);
             verify_bias(bus)?;
-            check_deadline(start, now_ms())?;
+            check_deadline(start, now_ms(), last_pg)?;
             return Ok(());
         }
         delay.delay_ms(1);
     }
-    Err(Error::Timeout)
+    Err(Error::Timeout { last_pg })
 }
 
 #[cfg(test)]

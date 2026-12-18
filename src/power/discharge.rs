@@ -39,7 +39,7 @@ pub(crate) enum Error<E> {
     UntrustedControl,
     Pull(pgood::Error<E>),
     ClockRegressed,
-    Timeout,
+    Timeout { last: Option<RailStatus> },
     RailsNotInactive(RailStatus),
     LogicWrite(E),
     LogicOffUnverified(RailStatus),
@@ -99,21 +99,23 @@ pub(crate) fn wait<I: I2c, D: DelayNs>(
     mut now_ms: impl FnMut() -> u64,
 ) -> Result<RailStatus, Error<I::Error>> {
     let start = now_ms();
+    let mut last = None;
     for _ in 0..(BUDGET_MS / u64::from(POLL_MS)) {
         // Also provides the minimum wake-to-I2C guard on the first sample.
         delay.delay_ms(POLL_MS);
         if elapsed(start, now_ms())? >= BUDGET_MS {
-            return Err(Error::Timeout);
+            return Err(Error::Timeout { last });
         }
         let status = sample(bus)?;
+        last = Some(status);
         if elapsed(start, now_ms())? >= BUDGET_MS {
-            return Err(Error::Timeout);
+            return Err(Error::Timeout { last });
         }
         if status.inactive_candidate() {
             return Ok(status);
         }
     }
-    Err(Error::Timeout)
+    Err(Error::Timeout { last })
 }
 
 /// Keep the panel logic supply present for the validated baseline's
@@ -291,7 +293,16 @@ mod tests {
     fn polling_is_bounded_even_if_clock_stalls() {
         let mut bus = Bus::new();
         bus.enable = 0xff;
-        assert_eq!(wait(&mut bus, &mut Delay, || 0), Err(Error::Timeout));
+        assert_eq!(
+            wait(&mut bus, &mut Delay, || 0),
+            Err(Error::Timeout {
+                last: Some(RailStatus {
+                    enable: 0xff,
+                    pg: 0,
+                    pin_high: false
+                })
+            })
+        );
         assert_eq!(bus.pmic_reads, 1000);
     }
 
@@ -301,7 +312,13 @@ mod tests {
         let mut times = [0, 5, BUDGET_MS].into_iter();
         assert_eq!(
             wait(&mut bus, &mut Delay, || times.next().unwrap()),
-            Err(Error::Timeout)
+            Err(Error::Timeout {
+                last: Some(RailStatus {
+                    enable: V3P3,
+                    pg: 0,
+                    pin_high: false
+                })
+            })
         );
         assert_eq!(bus.pmic_reads, 2);
     }

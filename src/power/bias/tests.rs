@@ -157,7 +157,12 @@ fn either_missing_power_good_indicator_times_out_before_vcom() {
         let mut bus = Bus::new();
         bus.pin_ready = pin_ready;
         bus.pg_ready = !pin_ready;
-        assert_eq!(run(&mut bus), Err(Error::Timeout));
+        assert_eq!(
+            run(&mut bus),
+            Err(Error::Timeout {
+                last_pg: Some(if pin_ready { 0 } else { READY_PG })
+            })
+        );
         assert_eq!(bus.count, 2);
         assert_eq!(bus.out & VCOM, 0);
     }
@@ -194,7 +199,10 @@ fn stalled_clock_cannot_poll_forever() {
     let mut bus = Bus::new();
     bus.pg_ready = false;
     let time = Cell::new(0);
-    assert_eq!(ramp(&mut bus, &mut Delay(&time), || 0), Err(Error::Timeout));
+    assert_eq!(
+        ramp(&mut bus, &mut Delay(&time), || 0),
+        Err(Error::Timeout { last_pg: Some(0) })
+    );
     assert_eq!(time.get(), STARTUP_MS);
 }
 
