@@ -146,8 +146,20 @@ docs/uniform-logic-qualification.md. The ED052TC4 v2.0 timing review uses
 the public E Ink specification pages 6-13 (pin assignments, AC
 characteristics, power sequence) as requirements only; no third-party
 source code or table data is copied. The operator-authorized routed trials
-provide limited digital evidence. The 32-row mismatch, XSTL hold-width
-discrepancy and powered qualification remain open.
+provide limited digital evidence. The 2026-12-18 routed diagnostic/control
+work resolved the 32-row count plateau by clearing CONF1 `TX_STOP_EN`
+(`EXPLICIT_CONF1 = 0x89`), an original change based on the repository's
+explicit profile and classic ESP32 TRM v5.9 register 22.28 requirements;
+no EPDPi or vendor source was imported. The XSTL hold-width discrepancy,
+physical timing and powered qualification remain open.
+
+Chain progress diagnostics (`Progress`, `ProgressSample`, `PadTally`,
+`I2sProgress`) stored on the caller-owned `PadCounters` and printed by the
+qualification example, plus the host-tested `EXPLICIT_CONF1` constant, are
+original Apache-2.0 code derived from the repository's explicit profile,
+pinned HAL PAC register reads and observed hardware behavior. They are
+read-only diagnostics and do not replace PCNT checks, scope timing or
+powered validation.
 
 The explicit GPIO enable correction is original code based on the
 [ESP32 TRM v5.9 chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=147),

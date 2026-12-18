@@ -114,6 +114,12 @@ pub use board::UniformLogicFailure;
 pub use explicit_frame::uniform::UniformCounts;
 #[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
 #[doc(hidden)]
+pub use explicit_frame::uniform::{
+    I2sProgress as UniformI2sProgress, PadTally as UniformPadTally, Progress as UniformProgress,
+    ProgressSample as UniformProgressSample,
+};
+#[cfg(all(feature = "explicit-uniform-logic", target_arch = "xtensa"))]
+#[doc(hidden)]
 pub use power::lifecycle::uniform::UniformLogicReport;
 
 #[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]

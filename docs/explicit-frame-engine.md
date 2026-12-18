@@ -743,12 +743,20 @@ review remain pending. No routed or powered test was performed.
 ## Logic-only uniform qualification follow-up
 
 The separate [uniform logic-only qualification](uniform-logic-qualification.md)
-documents a single-core, explicitly armed test path for 1/2/32/720-row
+documents a single-core, explicitly armed test path for 1/2/3/4/8/16/32/720-row
 finite chains with PCNT counts, descriptor boundary checks, checked
 inactive bias/OE, terminal Faulted shutdown and an operator scope plan
 including route-release behavior. It also records the ED052TC4 v2.0
 XSTL/SPH hold-time discrepancy rather than assuming the validated
-336/320/1 pulse counts are electrically equivalent. In PR #71 the routed one-row and
-asymmetric two-row tests passed. The 32-row run counted only one row.
-The detached benchmarks above cannot establish routed output. The
-720-row and powered stages remain closed.
+336/320/1 pulse counts are electrically equivalent. In PR #71 the routed
+explicit 16-bit profile originally set CONF1 `0x189` (`TX_STOP_EN` set);
+a diagnostic/control build showed that with multiple descriptors and
+`TX_STOP_EN` set the parallel output froze after row 0 while the DMA
+still consumed the chain. Clearing `TX_STOP_EN` (`EXPLICIT_CONF1 = 0x89`)
+restored exact counts for staged instrument-free 1–720-row chains. The
+native 8-bit profile retains auto-stop. All explicit 16-bit builds,
+including the detached frame/stream benchmarks, now use CONF1 `0x89`;
+earlier detached timings above were measured with `0x189` and are not
+re-measured here. Detached timing-only logs do not establish row output.
+The XSTL hold discrepancy, physical timing and powered stages remain
+open.

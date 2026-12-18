@@ -1,9 +1,23 @@
 # Explicit uniform logic-only qualification
 
-**Blocked at 32 rows on 2026-12-18.** One row and all two-row controls
-passed on the attached ESP32 v3.1 board after the GPIO0 handover change.
-The 32-row test consistently counted one row before release. Leave 720
-rows and powered stages closed. This document grants no authorization.
+**Logic-only counts pass for 1, 2, 3, 4, 8, 16, 32 and 720 rows on
+2026-12-18; physical qualification remains open.** Earlier trials on the
+attached ESP32 v3.1 board counted one row for multi-row explicit chains.
+The `I2S_CONF1_REG` `TX_STOP_EN` auto-stop bit in the explicit 16-bit
+profile froze the parallel output after row 0 while the DMA still
+consumed the remaining descriptors at the programmed cadence. Clearing
+`TX_STOP_EN` (CONF1 `0x189` → `0x89`) restored exact expected counts for
+all staged chains; the native 8-bit transport and profile are unchanged.
+See [Root cause and resolution](#2026-12-18-root-cause-and-resolution).
+
+This is instrument-free functional evidence only. Powered refresh, bias,
+OE, GMODE, SPV, analog rail measurements, scope timing, the ED052TC4
+XSTL hold-time discrepancy and optical equivalence remain unverified and
+unauthorized. The 720-row PCNT residue cannot exclude whole wraps. This
+document grants no authorization.
+
+The earlier `blocked`/`unresolved` notes below describe the builds that
+were tested before this resolution.
 
 | Evidence | Observation |
 | --- | --- |
@@ -14,12 +28,16 @@ rows and powered stages closed. This document grants no authorization.
 | [e8e5ace](evidence/pr71/e8e5ace.log) | Alternating two addresses gave the same result. Reverted in ec3e333. |
 | [a9fa15a](evidence/pr71/a9fa15a.log) | Both asymmetric and identical two-row payloads passed with consecutive addresses. |
 | [46b92c6](evidence/pr71/46b92c6.log) | Two identical rows also passed with a shared buffer. |
+| [f5bfe86 3 rows](evidence/pr71/f5bfe86-3.log), [32 rows](evidence/pr71/f5bfe86-32.log) | `TX_STOP_EN=1` diagnostic build: one-row counts again; 32-row chain reached its EOF descriptor while 145 CPU pad samples saw no lane transitions. |
+| [a89372b 3 rows](evidence/pr71/a89372b-3.log), [32 rows](evidence/pr71/a89372b-32.log) | Control with CONF1 `0x89`: exact counts restored, pad transitions observed, staged 1–720 checks passed. |
+| [af6d141 1–720 rows](evidence/pr71/af6d141-32.log) | Exact final candidate: all staged fresh-boot checks and repeats passed with exact expected counts. |
 
-All sessions ended with verified digital cleanup. The single-address
-firmware rebuilt at ec3e333 matched the 86e8c59 ELF hash. The latest
-flashed firmware was 46b92c6. The discrepancy between transfer time
-and observed counts remains unexplained. No external instruments were
-available to distinguish output behavior from counter behavior.
+All sessions listed above ended with verified digital cleanup. The
+earlier 32-row discrepancy is resolved as described below; the final
+staged sequence on the lean candidate used ELF SHA-256
+`af6d141c070a4bfe204f40347f76082866e36f986f6284650b0752708f99e1e5`.
+No external instruments were available; counts and CPU sampling cannot
+establish physical timing or optical behavior.
 
 This is a separate, single-core follow-up to the detached explicit-frame
 experiments. It never enables bias, OE, GMODE or SPV and never starts a
@@ -87,6 +105,12 @@ drivers disabled, then enables the drivers. On completion or any error it
 suppresses display controls, stops DMA and detaches every pad before
 checked recovery/shutdown. All outcomes leave `State::Faulted`.
 
+The explicit 16-bit profile writes CONF1 `0x89` (`EXPLICIT_CONF1`:
+TX_PCM_CONF=1, TX_PCM_BYPASS=1, RX_PCM_BYPASS=1, `TX_STOP_EN` clear).
+Finite chains stop with the checked total-EOF/TX-idle/stop/TX_START
+sequence below. The native 8-bit profile keeps `TX_STOP_EN` set. See
+[Root cause and resolution](#2026-12-18-root-cause-and-resolution).
+
 ## Commands and test paths
 
 One command per fresh boot/reset; after any attempt the controller is
@@ -99,6 +123,10 @@ rearming. While Faulted, only STATUS and RECOVER remain available.
 | `ARM UNIFORM 2` | 2 | two distinct staged rows: slot 0 = 0x55, slot 1 = 0xaa; descriptor 0→slot 0, 1→slot 1, EOF last only | CL=672, SPH-low=640, LE=2, D0=320, D1=320 |
 | `ARM UNIFORM 2 AA` | 2 | diagnostic pair only, both slots 0xaa, same 0→1 order and EOF as asymmetric pair | CL=672, SPH-low=640, LE=2, D0=0, D1=640 |
 | `ARM UNIFORM 2 REPEAT` | 2 | both descriptors → slot 0 = 0xaa, slot 1 = 0x55 unused trap, EOF last only | CL=672, SPH-low=640, LE=2, D0=0, D1=640 |
+| `ARM UNIFORM 3` | 3 | 3 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 trap; EOF last only | CL=1008, SPH-low=960, LE=3, D0=0, D1=960 |
+| `ARM UNIFORM 4` | 4 | 4 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 trap; EOF last only | CL=1344, SPH-low=1280, LE=4, D0=0, D1=1280 |
+| `ARM UNIFORM 8` | 8 | 8 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 trap; EOF last only | CL=2688, SPH-low=2560, LE=8, D0=0, D1=2560 |
+| `ARM UNIFORM 16` | 16 | 16 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 trap; EOF last only | CL=5376, SPH-low=5120, LE=16, D0=0, D1=5120 |
 | `ARM UNIFORM 32` | 32 | 32 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
 | `ARM UNIFORM 720` | 720 | 720 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
 
@@ -156,6 +184,42 @@ without clearing between checks:
 | After reset and descriptor preparation, before start | All zero | `PreStartEdges`, no chain |
 | After successful finite stop | Command table | `Counts` |
 | After cleanup, before probe disconnect | Unchanged since stop | `Handover { before_chain: false, … }` with cleanup result |
+
+### Chain diagnostics in current builds
+
+The example prints `Chain progress: Progress { … }` after every armed
+call from the caller-owned `PadCounters`. It is read-only diagnostics,
+not part of the count acceptance gate, and contains:
+
+- `samples`: up to 16 `ProgressSample { us, counts, lanes }` entries at
+  the existing deadline-check polls (every 256 polling iterations), with
+  all five PCNT counts and an instantaneous CPU lane sample. Times are
+  CPU observations relative to link start. `lanes` bit order is
+  0=CL (GPIO0), 1=SPH (GPIO33), 2=LE (GPIO2), 3=D0 (GPIO4), 4=D1 (GPIO5);
+  only those five lanes have input buffers enabled. For 1–2 rows the chain
+  usually completes before the first 256-poll check, so only the
+  completion sample is present.
+- `pads`: cumulative `PadTally { saw_high, saw_low, last, transitions,
+  samples }` updated by CPU GPIO input-register reads on every polling
+  iteration. It records which levels were observed and consecutive-sample
+  mask changes. It is CPU sampling, not an edge counter: it can show a
+  frozen output and rule out a pure PCNT plateau, but cannot prove lane
+  ordering, setup/hold or absence of short glitches.
+- `fifo_ready_us`, `tx_started_us`, `complete_us`, `chain_us`: CPU
+  elapsed stamps. `chain_us` includes diagnostic polling/sampling
+  overhead and is not a physical row-cadence measurement. `complete_us`
+  is when total EOF and TX idle were first observed; `chain_us` is after
+  the checked stop.
+- `end_i2s`: raw read-only snapshot after the chain:
+  `I2sProgress { out_link, outlink_dscr, outlink_dscr_bf0,
+  outlink_dscr_bf1, out_eof_des, out_eof_bfr_des, int_raw, state, conf,
+  lc_conf }`. Values are diagnostics only; for example `state=1` is
+  TX_IDLE and `int_raw=0x1182a` includes out_done, out_eof, out_total_eof
+  and tx_rempty.
+- `end`: final counts and CPU lane sample.
+
+UART output occurs only after the chain and cleanup; no in-chain output
+is added. PCNT reads do not pause or reset the counters.
 
 ### Driven clock and released GPIO0
 
@@ -242,20 +306,24 @@ flash with `espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-for
    `Initialize: Ok(()); state=Idle` and the command menu. Confirm
    `STATUS` returns `State: Idle`. Leave bias, OE, GMODE and SPV inactive.
 2. Enter only `ARM UNIFORM 1`. Require an **Ok** report with the requested
-   row count and all five table values, followed by `state=Faulted`.
-   Success includes verified digital cleanup. Faulted alone proves nothing.
-   Record `operation_us` for the whole call including logic activation,
-   chain and shutdown. It excludes serial printing and cannot establish
-   row cadence. Record `chain_us` on success or count mismatch. This is
-   CPU elapsed time from link start through checked stop. At 24 µs per
-   programmed row, compare a nominal 768 µs for 32 rows with 24 µs for
-   one row, allowing for setup, polling and stop overhead. Timing alone
-   cannot certify transmitted rows.
+   row count and all five table values, followed by `state=Faulted` and a
+   `Chain progress` line. Success includes verified digital cleanup.
+   Faulted alone proves nothing. Record `operation_us` for the whole call
+   including logic activation, chain and shutdown. It excludes serial
+   printing and cannot establish row cadence. Record `chain_us` on success
+   or count mismatch. This is CPU elapsed time from link start through
+   checked stop including observation overhead. At 24 µs per programmed
+   row, compare broadly with 24 µs for one row, 768 µs for 32 and
+   17,280 µs for 720, allowing for setup, polling and stop overhead.
+   Timing alone cannot certify transmitted rows.
 3. After reviewing each pass, reset and repeat step 1 before each next
    approved command, in order, one per boot —
-   `ARM UNIFORM 2`, `ARM UNIFORM 32`, `ARM UNIFORM 720`. Compare the
-   720-row residues even if every shorter run passed. For repeatability,
-   compare independent approved passes of the same stage and ELF.
+   `ARM UNIFORM 2`, `ARM UNIFORM 32`, `ARM UNIFORM 720`. Optional
+   intermediate chain-length controls `ARM UNIFORM 2 AA`,
+   `ARM UNIFORM 2 REPEAT`, `ARM UNIFORM 3`, `4`, `8` and `16` use the same
+   fresh-boot rule. Compare the 720-row residues even if every shorter
+   run passed. For repeatability, compare independent approved passes of
+   the same stage and ELF.
 4. Stop at functional evidence. These totals cannot establish row order,
    all lane values, clock timing, handover edges, panel-side setup/hold,
    analog rail levels or optical exposure. Keep physical qualification open.
@@ -372,20 +440,15 @@ Keep the strict 10752/10240/32/0/10240 gate. Suppression, stop and digital
 recovery passed (final latches 0xc0/0xfe). STATUS confirmed Faulted.
 No reset, retry, 720-row command or powered test followed.
 
-### 32-row progress samples
+### Historical 32-row progress samples (5e69421/86e8c59 builds)
 
-On a count mismatch, inspect `progress.samples`. The 32-row path records
-up to three tuples of (elapsed µs from link start, CL, LE), one at the
-first completion-wait deadline check in each interval 0–299, 300–599 and
-600–999 µs. A missing sample means no observation in that interval.
-Sequential PCNT reads can straddle edges. They do not pause or reset
-the counters. No UART output occurs during the chain.
-
-Compare the samples with the final totals to distinguish early activity
-followed by a plateau from late activity or an apparent counter drop.
-The additional reads can perturb polling time. Keep the existing timeout,
-counts, shutdown checks and stop conditions. A new supervised run needs
-explicit authorization and fresh qualification from one row.
+Those builds recorded up to three tuples of (elapsed µs from link start,
+CL, LE), one at the first completion-wait deadline check in each interval
+0–299, 300–599 and 600–999 µs, and the tuples were embedded in the count
+error. A missing sample meant no observation in that interval. Keep that
+format when reading the historical logs; current builds use the
+`Chain progress` diagnostics described under
+[Chain diagnostics in current builds](#chain-diagnostics-in-current-builds).
 
 ## 2026-12-18 progress samples — first row then no further counts
 
@@ -514,3 +577,134 @@ is a short intermediate chain with the same pattern and repeated slot,
 keeping the count checks and finite EOF requirement. This build did not
 exercise 32 or 720 rows. No bias, OE, SPV, refresh, analog or optical
 measurement was requested.
+
+## 2026-12-18 root cause and resolution
+
+### Diagnostic build (`TX_STOP_EN=1`)
+
+The blocker was isolated on the attached ESP32 v3.1 board with a
+diagnostic build of HEAD `d4a2fe6` plus CPU pad sampling, read-only I2S
+status snapshots and timing stamps. Same release build command, offline
+lockfile `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`
+and ESP32 v3.1 board; ELF SHA-256
+`f5bfe86e5d7f1d8eca7941acb1f2920a2ceaec6aa09aadde3b09886efad268cf`.
+Fresh Idle boot for each command:
+
+- [3-row log](evidence/pr71/f5bfe86-3.log): `ARM UNIFORM 3` failed
+  `Counts`, `chain_us=268`, expected `1008/960/3/0/960`, actual
+  `336/320/1/0/320`. The end snapshot placed `out_eof_des` at the final
+  (index 2) EOF descriptor with `state=1` (TX_IDLE) and
+  `int_raw=0x1182a` (out_done, out_eof, out_total_eof, tx_rempty set).
+- [32-row log](evidence/pr71/f5bfe86-32.log): `ARM UNIFORM 32` failed
+  `Counts`, `chain_us=902`, `complete_us=834`, actual
+  `336/320/1/0/320` versus `10752/10240/32/0/10240`. All 145 CPU pad
+  tally samples stayed at SPH high and the other four monitored lanes low
+  (`saw_high=2`, `saw_low=29`, `transitions=0`) across the ~834 µs chain,
+  while in-flight count samples stayed at one row and `out_eof_des`
+  reached the final (index 31) EOF descriptor. The DMA consumed the full
+  chain duration, but the five monitored output lanes never changed after
+  row 0. The heavy diagnostic poll stamps inflated CPU elapsed in this
+  build; they are not physical timing measurements.
+
+### Control build (`TX_STOP_EN=0`)
+
+A control changed only CONF1 from `0x189` to `0x89` (clear `TX_STOP_EN`,
+the auto-stop bit described by the ESP32 TRM v5.9 register 22.28 as
+stopping BCK/WS transmission when TX FIFO is empty), keeping the heavy
+diagnostics. ELF SHA-256
+`a89372b9acef9be06459e76152cc9c4b37e78e13b0b927c6a38681e7a55d2d09`.
+Fresh-boot runs `1`, `2`, `2 AA`, `2 REPEAT`, `3`, `4`, `8`, `16`, `32`
+and `720` all returned Ok with exact expected counts
+([1](evidence/pr71/a89372b-1.log),
+[2](evidence/pr71/a89372b-2.log),
+[2 AA](evidence/pr71/a89372b-2-aa.log),
+[2 REPEAT](evidence/pr71/a89372b-2-repeat.log),
+[3](evidence/pr71/a89372b-3.log),
+[4](evidence/pr71/a89372b-4.log),
+[8](evidence/pr71/a89372b-8.log),
+[16](evidence/pr71/a89372b-16.log),
+[32](evidence/pr71/a89372b-32.log),
+[720](evidence/pr71/a89372b-720.log)). The 3-row run recorded
+`chain_us=268` and an active lane sample `0x11` (CL and D1 high); the
+32-row run recorded `chain_us=903`, 145 pad samples, 89 transitions,
+`saw_high=23`, `saw_low=31`, and progressive counts `1357 → … → 10752`;
+the 720-row run recorded `chain_us=17470` and modulo totals
+`45312/33792/720/0/33792`. No descriptors, payloads, clocks, row timing,
+drain checks or stop checks changed between the diagnostic build and
+control.
+
+### Final candidate and staged results
+
+The final candidate removes the heavy timing reads from the poll loop:
+it keeps a cheap per-poll CPU pad tally, deadline-check samples of all
+five counts plus a lane sample (up to 16), timing stamps and an
+end-of-chain read-only I2S snapshot, stored on the caller-owned
+`PadCounters`. It adds host-testable `EXPLICIT_CONF1 = 0x89` and a test
+requiring `TX_STOP_EN` clear with the documented bits set. The native
+8-bit profile and transport are unchanged.
+
+Environment: attached ESP32 v3.1, 40 MHz crystal, 4 MB flash, `/dev/ttyUSB0`,
+espflash 4.7.0; rustc `+esp` 1.100.0-nightly (860c29730 2026-11-16)
+commit `860c29730837cf4d09ed05567438603730388d2a`; cargo
+1.100.0-nightly (3acc79c0c 2026-11-05); esp-hal revision `7d89def`;
+stable host rustc 1.100.1; Cargo.lock SHA-256
+`dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`;
+source HEAD `d4a2fe6` plus source-diff SHA-256
+`b4e464dac3df244f27e5884a258c77f93874fb92b64139a8632be2e4d87e3c00`
+(`git diff -- src examples`). Built with the release command above;
+verified ELF SHA-256
+`af6d141c070a4bfe204f40347f76082866e36f986f6284650b0752708f99e1e5`.
+
+Each command ran on a fresh boot with `Initialize: Ok(()); state=Idle`;
+every attempt reported `state=Faulted`. An Ok report includes the
+unchanged-count handover check after cleanup and verified digital
+shutdown.
+
+| Command | Rows | CL | SPH-low | LE | D0 high | D1 high | chain µs | complete µs | operation µs | Log |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `ARM UNIFORM 1` | 1 | 336 | 320 | 1 | 320 | 0 | 225 | 152 | 604671 | [af6d141-1](evidence/pr71/af6d141-1.log) |
+| `ARM UNIFORM 1` repeat | 1 | 336 | 320 | 1 | 320 | 0 | 225 | 152 | 604670 | [af6d141-1-repeat](evidence/pr71/af6d141-1-repeat.log) |
+| `ARM UNIFORM 2` | 2 | 672 | 640 | 2 | 320 | 320 | 224 | 151 | 604670 | [af6d141-2](evidence/pr71/af6d141-2.log) |
+| `ARM UNIFORM 2 AA` | 2 | 672 | 640 | 2 | 0 | 640 | 225 | 152 | 604663 | [af6d141-2-aa](evidence/pr71/af6d141-2-aa.log) |
+| `ARM UNIFORM 2 REPEAT` | 2 | 672 | 640 | 2 | 0 | 640 | 226 | 153 | 604711 | [af6d141-2-repeat](evidence/pr71/af6d141-2-repeat.log) |
+| `ARM UNIFORM 3` | 3 | 1008 | 960 | 3 | 0 | 960 | 225 | 153 | 604687 | [af6d141-3](evidence/pr71/af6d141-3.log) |
+| `ARM UNIFORM 4` | 4 | 1344 | 1280 | 4 | 0 | 1280 | 248 | 176 | 604710 | [af6d141-4](evidence/pr71/af6d141-4.log) |
+| `ARM UNIFORM 8` | 8 | 2688 | 2560 | 8 | 0 | 2560 | 345 | 272 | 604807 | [af6d141-8](evidence/pr71/af6d141-8.log) |
+| `ARM UNIFORM 16` | 16 | 5376 | 5120 | 16 | 0 | 5120 | 537 | 464 | 604994 | [af6d141-16](evidence/pr71/af6d141-16.log) |
+| `ARM UNIFORM 32` | 32 | 10752 | 10240 | 32 | 0 | 10240 | 925 | 852 | 605381 | [af6d141-32](evidence/pr71/af6d141-32.log) |
+| `ARM UNIFORM 32` repeat | 32 | 10752 | 10240 | 32 | 0 | 10240 | 924 | 851 | 605377 | [af6d141-32-repeat](evidence/pr71/af6d141-32-repeat.log) |
+| `ARM UNIFORM 720` | 720 | 45312 | 33792 | 720 | 0 | 33792 | 17478 | 17406 | 622398 | [af6d141-720](evidence/pr71/af6d141-720.log) |
+
+720-row counts are modulo 65536 as above. The 4–720-row CPU pad tallies
+observed `saw_high=0x17` (CL, SPH, LE, D1; D0 consistently low for 0xaa),
+`saw_low=0x1f`, and increasing transitions (14 for 4 rows, 69 for 8,
+148 for 16, 362 and 361 for the two 32-row runs, 9664 for 720). The
+3-row run had four CPU samples and two transitions (`saw_high=0x17`,
+`saw_low=0x1d`; SPH-low was not caught by those four CPU samples even
+though PCNT measured all 960 SPH-low clocks). One- and two-row chains
+complete before the first 256-poll check except the completion sample, so
+their single pad-tally sample is not evidence of output activity; their
+counts match. The 32-row samples rose progressively (for example
+3496 CL at 279 µs, 6244 at 491 µs, 10752 at 817 µs), and the 720-row
+first 16 samples rose to 37474 CL at 2728 µs before wrap. End snapshots
+reported `state=1` (TX_IDLE), `int_raw=0x1182a`, and `out_eof_des` at the
+final descriptor; these registers are read-only diagnostics, not proof
+of physical edges. `chain_us` includes diagnostic polling/sampling
+overhead and is longer than earlier un-instrumented values (compare
+889 µs for 32 rows in 5e69421); do not use it as a row-cadence
+measurement.
+
+Limits remain unchanged: counts and CPU sampling do not establish row
+order, all lane values, clock timing, handover edges, panel-side
+setup/hold, rail voltage or optical exposure. No scope or logic analyzer
+was available. The XSTL/SPH 320-versus-240-cycle discrepancy and the
+finite 24 µs cadence interpretation remain unresolved; the trailing
+SPH-only guard words after the last LE carry no CL edges, so PCNT counts
+cannot prove their physical emission. With `TX_STOP_EN` clear the
+explicit transmitter is no longer auto-stopped on FIFO empty; successful
+finish still requires total EOF and TX idle before requesting link stop,
+clearing TX_START, and checking idle/TX_START readback. Bias, OE, GMODE,
+SPV, PWRUP and VCOM remained inactive; no refresh was requested. Powered
+refresh and the physical 720-row question remain outside this test and
+require separate authorization as documented.
+

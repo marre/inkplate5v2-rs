@@ -33,7 +33,7 @@ impl ClockRelease {
 
 /// Sixteen-bit PCNT-visible edge totals. The classic ESP32 counter wraps
 /// modulo 65536; the 720-row values are compared modulo that width.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct UniformCounts {
     pub cl: u16,
     pub sph_low: u16,
@@ -42,12 +42,95 @@ pub struct UniformCounts {
     pub d1_high: u16,
 }
 
+/// CPU-observed levels of the five input-enabled routed lanes.
+/// Bit order: 0 = CL, 1 = SPH, 2 = LE, 3 = D0, 4 = D1.
+pub const TAP_LANE_MASK: u8 = 0x1f;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PadTally {
+    pub saw_high: u8,
+    pub saw_low: u8,
+    pub last: u8,
+    pub transitions: u32,
+    pub samples: u32,
+}
+
+impl PadTally {
+    pub(crate) fn record(&mut self, lanes: u8) {
+        let lanes = lanes & TAP_LANE_MASK;
+        self.saw_high |= lanes;
+        self.saw_low |= !lanes & TAP_LANE_MASK;
+        if self.samples != 0 && lanes != self.last {
+            self.transitions = self.transitions.saturating_add(1);
+        }
+        self.last = lanes;
+        self.samples = self.samples.saturating_add(1);
+    }
+}
+
+/// Read-only I2S DMA status captured alongside a counter sample.
+/// Values are raw registers; interpretation is limited to diagnostics.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct I2sProgress {
+    pub out_link: u32,
+    pub outlink_dscr: u32,
+    pub outlink_dscr_bf0: u32,
+    pub outlink_dscr_bf1: u32,
+    pub out_eof_des: u32,
+    pub out_eof_bfr_des: u32,
+    pub int_raw: u32,
+    pub state: u32,
+    pub conf: u32,
+    pub lc_conf: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProgressSample {
+    pub us: u32,
+    pub counts: UniformCounts,
+    pub lanes: u8,
+}
+
+pub const PROGRESS_SAMPLES: usize = 16;
+
+/// Chain progress gathered without pausing counters or touching packets.
+/// Pad tallies are CPU samples, not edge counters. Times are relative
+/// to the link start and include poll overhead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub samples: [Option<ProgressSample>; PROGRESS_SAMPLES],
+    pub pads: PadTally,
+    pub fifo_ready_us: u32,
+    pub tx_started_us: u32,
+    pub complete_us: u32,
+    pub chain_us: u32,
+    pub end_i2s: I2sProgress,
+    pub end: Option<ProgressSample>,
+}
+
+impl Progress {
+    pub(crate) fn record_pad(&mut self, lanes: u8) {
+        self.pads.record(lanes);
+    }
+
+    pub(crate) fn wants_sample(&self) -> bool {
+        self.samples.iter().any(|slot| slot.is_none())
+    }
+
+    pub(crate) fn push_sample(&mut self, sample: ProgressSample) {
+        if let Some(slot) = self.samples.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some(sample);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum UniformPlan {
     Single,
     TwoAsymmetric,
     TwoUniform,
     TwoRepeated,
+    Chain(usize),
     Uniform32,
     Uniform720,
 }
@@ -63,11 +146,15 @@ impl UniformCounts {
 }
 
 impl UniformPlan {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Single,
         Self::TwoAsymmetric,
         Self::TwoUniform,
         Self::TwoRepeated,
+        Self::Chain(3),
+        Self::Chain(4),
+        Self::Chain(8),
+        Self::Chain(16),
         Self::Uniform32,
         Self::Uniform720,
     ];
@@ -76,6 +163,7 @@ impl UniformPlan {
         match rows {
             1 => Some(Self::Single),
             2 => Some(Self::TwoAsymmetric),
+            3 | 4 | 8 | 16 => Some(Self::Chain(rows)),
             32 => Some(Self::Uniform32),
             720 => Some(Self::Uniform720),
             _ => None,
@@ -86,6 +174,7 @@ impl UniformPlan {
         match self {
             Self::Single => 1,
             Self::TwoAsymmetric | Self::TwoUniform | Self::TwoRepeated => 2,
+            Self::Chain(rows) => rows,
             Self::Uniform32 => 32,
             Self::Uniform720 => 720,
         }
@@ -96,6 +185,7 @@ impl UniformPlan {
             Self::Single => Plan::Single,
             Self::TwoAsymmetric | Self::TwoUniform => Plan::Asymmetric,
             Self::TwoRepeated => Plan::RepeatPair,
+            Self::Chain(rows) => Plan::Chain(rows),
             Self::Uniform32 => Plan::Uniform32,
             Self::Uniform720 => Plan::Uniform720,
         }
@@ -107,7 +197,7 @@ impl UniformPlan {
         match self {
             Self::Single | Self::TwoAsymmetric => (0x55, 0xaa),
             Self::TwoUniform => (0xaa, 0xaa),
-            Self::TwoRepeated | Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
+            Self::TwoRepeated | Self::Chain(_) | Self::Uniform32 | Self::Uniform720 => (0xaa, 0x55),
         }
     }
 
@@ -116,9 +206,11 @@ impl UniformPlan {
         let (d0_high, d1_high) = match self {
             Self::Single => (320, 0),
             Self::TwoAsymmetric => (320, 320),
-            Self::TwoUniform | Self::TwoRepeated | Self::Uniform32 | Self::Uniform720 => {
-                (0, (rows * 320) as u16)
-            }
+            Self::TwoUniform
+            | Self::TwoRepeated
+            | Self::Chain(_)
+            | Self::Uniform32
+            | Self::Uniform720 => (0, (rows * 320) as u16),
         };
         UniformCounts {
             cl: (rows * 336) as u16,
@@ -219,6 +311,10 @@ mod tests {
         for (rows, plan) in [
             (1, UniformPlan::Single),
             (2, UniformPlan::TwoAsymmetric),
+            (3, UniformPlan::Chain(3)),
+            (4, UniformPlan::Chain(4)),
+            (8, UniformPlan::Chain(8)),
+            (16, UniformPlan::Chain(16)),
             (32, UniformPlan::Uniform32),
             (720, UniformPlan::Uniform720),
         ] {
@@ -226,15 +322,58 @@ mod tests {
             assert_eq!(plan.rows(), rows);
             assert_eq!(plan.plan().rows(), rows);
             assert_eq!(plan.plan().entry(rows), None);
+            if rows > 2 {
+                assert_eq!(plan.patterns(), (0xaa, 0x55));
+                for i in 0..rows {
+                    let (slot, next) = plan.plan().entry(i).unwrap();
+                    assert_eq!(slot, 0);
+                    assert_eq!(next, (i + 1 < rows).then_some(i + 1));
+                }
+            }
         }
         assert_eq!(UniformPlan::from_rows(0), None);
-        assert_eq!(UniformPlan::from_rows(3), None);
+        assert_eq!(UniformPlan::from_rows(5), None);
+        assert_eq!(UniformPlan::from_rows(15), None);
         assert_eq!(UniformPlan::from_rows(719), None);
         assert_eq!(UniformPlan::from_rows(721), None);
         assert_eq!(UniformPlan::Single.patterns(), (0x55, 0xaa));
         assert_eq!(UniformPlan::TwoAsymmetric.patterns(), (0x55, 0xaa));
         assert_eq!(UniformPlan::Uniform32.patterns(), (0xaa, 0x55));
         assert_eq!(UniformPlan::Uniform720.patterns(), (0xaa, 0x55));
+    }
+
+    #[test]
+    fn pad_tally_records_both_levels_transitions_and_caps_mask() {
+        let mut tally = PadTally::default();
+        tally.record(0x15);
+        assert_eq!((tally.saw_high, tally.saw_low), (0x15, 0x0a));
+        assert_eq!(tally.transitions, 0);
+        tally.record(0x0a);
+        assert_eq!((tally.saw_high, tally.saw_low), (0x1f, 0x1f));
+        assert_eq!(tally.transitions, 1);
+        tally.record(0xff);
+        assert_eq!(tally.last, 0x1f);
+        assert_eq!(tally.transitions, 2);
+        assert_eq!(tally.samples, 3);
+    }
+
+    #[test]
+    fn progress_keeps_first_sixteen_samples_and_records_pads() {
+        let mut progress = Progress::default();
+        for index in 0..PROGRESS_SAMPLES + 4 {
+            progress.record_pad((index % 0x20) as u8);
+            progress.push_sample(ProgressSample {
+                us: index as u32,
+                ..Default::default()
+            });
+        }
+        assert_eq!(progress.pads.samples, (PROGRESS_SAMPLES + 4) as u32);
+        assert_eq!(progress.samples[0].unwrap().us, 0);
+        assert_eq!(
+            progress.samples[PROGRESS_SAMPLES - 1].unwrap().us,
+            (PROGRESS_SAMPLES - 1) as u32
+        );
+        assert!(progress.samples.iter().all(|slot| slot.is_some()));
     }
 
     fn count_row(pattern: u8) -> (u16, u16, u16, u16, u16) {
@@ -294,7 +433,10 @@ mod tests {
                     ra.3 + rb.3,
                     ra.4 + rb.4,
                 ),
-                UniformPlan::TwoRepeated | UniformPlan::Uniform32 | UniformPlan::Uniform720 => (
+                UniformPlan::TwoRepeated
+                | UniformPlan::Chain(_)
+                | UniformPlan::Uniform32
+                | UniformPlan::Uniform720 => (
                     (ra.0 as usize * rows) as u16,
                     (ra.1 as usize * rows) as u16,
                     (ra.2 as usize * rows) as u16,

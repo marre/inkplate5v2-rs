@@ -81,7 +81,7 @@ fn main() -> ! {
     );
     let _ = writeln!(
         serial,
-        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720"
+        "Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 3 | ARM UNIFORM 4 | ARM UNIFORM 8 | ARM UNIFORM 16 | ARM UNIFORM 32 | ARM UNIFORM 720"
     );
     let _ = writeln!(
         serial,
@@ -126,6 +126,10 @@ fn main() -> ! {
                                         | b"ARM UNIFORM 2"
                                         | b"ARM UNIFORM 2 AA"
                                         | b"ARM UNIFORM 2 REPEAT"
+                                        | b"ARM UNIFORM 3"
+                                        | b"ARM UNIFORM 4"
+                                        | b"ARM UNIFORM 8"
+                                        | b"ARM UNIFORM 16"
                                         | b"ARM UNIFORM 32"
                                         | b"ARM UNIFORM 720"
                                 ) =>
@@ -136,6 +140,10 @@ fn main() -> ! {
                                 b"ARM UNIFORM 2"
                                 | b"ARM UNIFORM 2 AA"
                                 | b"ARM UNIFORM 2 REPEAT" => 2,
+                                b"ARM UNIFORM 3" => 3,
+                                b"ARM UNIFORM 4" => 4,
+                                b"ARM UNIFORM 8" => 8,
+                                b"ARM UNIFORM 16" => 16,
                                 b"ARM UNIFORM 32" => 32,
                                 _ => 720,
                             };
@@ -160,6 +168,9 @@ fn main() -> ! {
                                 "Uniform logic: {result:?}; state={:?}; operation_us={elapsed_us}",
                                 board.state()
                             );
+                            if let Some(progress) = counters.uniform_progress() {
+                                let _ = writeln!(serial, "Chain progress: {progress:?}");
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

@@ -43,14 +43,17 @@ fn configure() -> Result<(), TransferError> {
     {
         return Err(TransferError::ExplicitProfile);
     }
-    // Same local 16-bit fields as PR #69's measured detached profile.
+    // Explicit 16-bit LCD profile, same local fields as the measured
+    // detached profile except CONF1 clears TX_STOP_EN for finite chains
+    // (see EXPLICIT_CONF1 and docs/uniform-logic-qualification.md).
     // SAFETY: the caller owns stopped I2S1 and its DMA/clock guards;
     // all output routes are disconnected. No shared clock access.
     unsafe {
         regs.conf2().write(|w| w.bits(0x20));
         regs.sample_rate_conf().write(|w| w.bits(0x0041_0041));
         regs.fifo_conf().write(|w| w.bits(0x0019_3820));
-        regs.conf1().write(|w| w.bits(0x189));
+        regs.conf1()
+            .write(|w| w.bits(crate::explicit_frame::EXPLICIT_CONF1));
         regs.conf_chan().write(|w| w.bits(9));
         regs.timing().write(|w| w.bits(0));
     }
@@ -65,7 +68,7 @@ fn configure() -> Result<(), TransferError> {
         || regs.conf2().read().bits() != 0x20
         || regs.sample_rate_conf().read().bits() != 0x0041_0041
         || regs.fifo_conf().read().bits() != 0x0019_3820
-        || regs.conf1().read().bits() != 0x189
+        || regs.conf1().read().bits() != crate::explicit_frame::EXPLICIT_CONF1
         || regs.conf_chan().read().bits() != 9
         || regs.timing().read().bits() != 0
         || !conf.tx_mono().bit_is_set()
@@ -405,11 +408,11 @@ impl DetachedScan<'_> {
     }
 
     fn execute_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
-        let start = self.start_chain(descriptor)?;
+        let start = self.start_chain(descriptor)?.start;
         self.finish_chain(start)
     }
 
-    fn start_chain(&mut self, descriptor: usize) -> Result<u64, TransferError> {
+    fn start_chain(&mut self, descriptor: usize) -> Result<ChainStart, TransferError> {
         let regs = I2S1::regs();
         let pending = regs.int_raw().read().bits();
         // SAFETY: only called after prepare on the HAL singleton internal
@@ -445,31 +448,40 @@ impl DetachedScan<'_> {
             || {},
         )
         .map_err(TransferError::Poll)?;
+        let fifo_ready_us = elapsed_u32(start)?;
         Delay::new().delay_micros(1);
         regs.conf().modify(|_, w| w.tx_start().set_bit());
+        let tx_started_us = elapsed_u32(start)?;
         Delay::new().delay_micros(1);
-        Ok(start)
+        Ok(ChainStart {
+            start,
+            fifo_ready_us,
+            tx_started_us,
+        })
     }
 
     fn finish_chain(&mut self, start: u64) -> Result<u64, TransferError> {
-        self.finish_chain_observed(start, || {})
+        self.finish_chain_observed(start, |_| {})
+            .map(|(_, chain_us)| chain_us)
     }
 
     fn finish_chain_observed(
         &mut self,
         start: u64,
-        mut observe: impl FnMut(),
-    ) -> Result<u64, TransferError> {
+        mut observe: impl FnMut(Option<u64>),
+    ) -> Result<(u64, u64), TransferError> {
         let regs = I2S1::regs();
+        let observe = core::cell::RefCell::new(observe);
         wait_edge(
             start,
             CHAIN_TIMEOUT_US,
             || {
-                observe();
-                // Include any probe overhead in the original deadline.
-                now_us()
+                let now = now_us();
+                observe.borrow_mut()(Some(now.saturating_sub(start)));
+                now
             },
             || {
+                observe.borrow_mut()(None);
                 let raw = regs.int_raw().read();
                 completed(
                     raw.out_total_eof().bit_is_set(),
@@ -480,6 +492,9 @@ impl DetachedScan<'_> {
             || {},
         )
         .map_err(TransferError::Poll)?;
+        let complete_us = now_us()
+            .checked_sub(start)
+            .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(CHAIN_TIMEOUT_US, now_us, || {
@@ -492,8 +507,23 @@ impl DetachedScan<'_> {
         .map_err(TransferError::Poll)?;
         fence(Ordering::SeqCst);
         self.dma_pending = false;
-        now_us()
+        let chain_us = now_us()
             .checked_sub(start)
-            .ok_or(TransferError::Poll(PollError::ClockRegressed))
+            .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+        Ok((complete_us, chain_us))
     }
+}
+
+/// CPU-observed startup stages of one finite chain. Diagnostics only.
+pub(super) struct ChainStart {
+    pub(super) start: u64,
+    pub(super) fifo_ready_us: u32,
+    pub(super) tx_started_us: u32,
+}
+
+fn elapsed_u32(start: u64) -> Result<u32, TransferError> {
+    let us = now_us()
+        .checked_sub(start)
+        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+    Ok(us.min(u64::from(u32::MAX)) as u32)
 }

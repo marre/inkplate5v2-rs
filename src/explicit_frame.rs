@@ -15,6 +15,14 @@ use word::{CompactTables, WordKernel, WordTables};
 #[cfg(any(test, feature = "explicit-uniform-logic"))]
 pub(crate) mod uniform;
 
+/// Explicit 16-bit LCD CONF1 profile: TX_PCM_CONF=1, TX_PCM_BYPASS=1,
+/// RX_PCM_BYPASS=1. TX_STOP_EN (bit 8) stays clear: with it set, a
+/// multi-descriptor TX chain froze the parallel output after row 0
+/// while the DMA still consumed the remaining descriptors. Finite
+/// explicit chains stop with the checked link/TX_STOP sequence.
+pub(crate) const EXPLICIT_CONF1: u32 = 0x89;
+pub(crate) const EXPLICIT_TX_STOP_EN: u32 = 1 << 8;
+
 const SPH: u16 = 1 << 8;
 const LE: u16 = 1 << 9;
 const CKV: u16 = 1 << 10;
@@ -361,6 +369,7 @@ pub(crate) enum Plan {
     Single,
     Asymmetric,
     RepeatPair,
+    Chain(usize),
     Uniform32,
     Uniform720,
 }
@@ -372,6 +381,7 @@ impl Plan {
         match self {
             Self::Single => 1,
             Self::Asymmetric | Self::RepeatPair => 2,
+            Self::Chain(rows) => rows,
             Self::Uniform32 => 32,
             Self::Uniform720 => HEIGHT,
         }
@@ -435,6 +445,13 @@ mod tests {
         scanline::pack_gray_row,
         waveform::{GrayPhase, PHASES},
     };
+
+    #[test]
+    fn explicit_profile_disables_tx_auto_stop_for_multi_descriptor_chains() {
+        assert_eq!(EXPLICIT_CONF1, (1 << 0) | (1 << 3) | (1 << 7));
+        assert_eq!(EXPLICIT_TX_STOP_EN, 1 << 8);
+        assert_eq!(EXPLICIT_CONF1 & EXPLICIT_TX_STOP_EN, 0);
+    }
 
     #[test]
     fn source_windows_keep_every_block_contiguous_and_in_order() {

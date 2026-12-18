@@ -21,10 +21,14 @@ Use independent expected values, protocol traces or documented reference vectors
 ## Device validation gates
 
 The separate [explicit uniform logic-only qualification](uniform-logic-qualification.md)
-separates instrument-free 1/2/32/720-row functional checks from physical
-scope qualification. Each requires explicit authorization. A functional
-pass leaves the physical gate open. The experiment remains
-logic-only; bias, OE, SPV and refresh are not authorized there.
+separates instrument-free 1/2/3/4/8/16/32/720-row functional checks from
+physical scope qualification. Each requires explicit authorization. A
+functional pass leaves the physical gate open. On 2026-12-18 the final
+PR #71 candidate passed staged instrument-free 1–720-row counts after
+clearing the explicit 16-bit profile's `TX_STOP_EN`; this does not
+authorize bias/powered testing or establish physical timing. The
+experiment remains logic-only; bias, OE, SPV and refresh are not
+authorized there.
 
 Local builds and supervised device tests may proceed after local review
 and relevant local checks. CI and independent Codex review are merge

@@ -15,30 +15,6 @@ pub struct UniformLogicReport {
     pub chain_us: u64,
 }
 
-/// Sparse PCNT observations for a failed 32-row probe. Times are CPU
-/// observations relative to link start, not physical row boundaries.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Progress {
-    pub samples: [Option<(u32, u16, u16)>; 3],
-}
-
-impl Progress {
-    pub(crate) fn observe(&mut self, us: u64, read: impl FnOnce() -> (u16, u16)) {
-        // Leave missed windows empty. Never label one late read as
-        // multiple observations. Only sample at existing deadline polls.
-        let index = match us {
-            0..=299 => 0,
-            300..=599 => 1,
-            600..=999 => 2,
-            _ => return,
-        };
-        if self.samples[index].is_none() {
-            let (cl, le) = read();
-            self.samples[index] = Some((us as u32, cl, le));
-        }
-    }
-}
-
 #[derive(Debug)]
 pub(crate) enum Error<I, T> {
     Start(OperationError<I, T>),
@@ -64,7 +40,6 @@ pub(crate) enum Error<I, T> {
     Counts {
         plan: UniformPlan,
         chain_us: u64,
-        progress: Progress,
         expected: UniformCounts,
         actual: UniformCounts,
         cleanup: Cleanup<I, T>,
@@ -85,7 +60,7 @@ pub(crate) trait UniformLogicScan: ScanControl {
         &mut self,
         plan: UniformPlan,
         probe: &mut Self::Probe,
-    ) -> Result<(UniformCounts, u64, Progress), Self::Error>;
+    ) -> Result<(UniformCounts, u64), Self::Error>;
 }
 
 impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
@@ -162,7 +137,7 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        let (counts, chain_us, progress) = match self.scan.measure_uniform_chain(plan, probe) {
+        let (counts, chain_us) = match self.scan.measure_uniform_chain(plan, probe) {
             Ok(counts) => counts,
             Err(primary) => {
                 return Err(Error::Row {
@@ -183,7 +158,6 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
             return Err(Error::Counts {
                 plan,
                 chain_us,
-                progress,
                 expected,
                 actual: counts,
                 cleanup: self.cleanup(delay, now_ms),
@@ -335,21 +309,13 @@ mod tests {
             &mut self,
             plan: UniformPlan,
             _: &mut (),
-        ) -> Result<(UniformCounts, u64, Progress), Self::Error> {
+        ) -> Result<(UniformCounts, u64), Self::Error> {
             self.measure_calls += 1;
             self.last_plan = Some(plan);
             if self.fail_measure {
                 Err(ErrorKind::Other)
             } else {
-                let mut progress = Progress::default();
-                if plan == UniformPlan::Uniform32 {
-                    progress.observe(475, || (336, 1));
-                }
-                Ok((
-                    self.counts.unwrap_or_else(|| plan.expected_counts()),
-                    794,
-                    progress,
-                ))
+                Ok((self.counts.unwrap_or_else(|| plan.expected_counts()), 794))
             }
         }
     }
@@ -434,7 +400,6 @@ mod tests {
         match c.uniform_logic(2, &mut (), &mut delay, || time.get()) {
             Err(Error::Counts {
                 plan: actual_plan,
-                progress: _,
                 chain_us,
                 expected: actual_expected,
                 actual,
@@ -456,19 +421,6 @@ mod tests {
     }
 
     #[test]
-    fn progress_reads_once_per_window_without_backfilling_missed_samples() {
-        let mut progress = Progress::default();
-        progress.observe(299, || (123, 1));
-        progress.observe(600, || (456, 2));
-        progress.observe(999, || panic!("duplicate read"));
-        progress.observe(1000, || panic!("late read"));
-        assert_eq!(
-            progress.samples,
-            [Some((299, 123, 1)), None, Some((600, 456, 2))]
-        );
-    }
-
-    #[test]
     fn one_row_in_uniform32_fails_before_diagnostic_release() {
         let event = Cell::new(None);
         let time = Cell::new(0);
@@ -485,7 +437,6 @@ mod tests {
         c.scan.counts = Some(observed);
         let Err(Error::Counts {
             plan: UniformPlan::Uniform32,
-            progress,
             expected,
             actual,
             chain_us,
@@ -504,7 +455,6 @@ mod tests {
                 d1_high: 10240
             }
         );
-        assert_eq!(progress.samples, [None, Some((475, 336, 1)), None]);
         assert_eq!(actual, observed);
         assert_eq!(chain_us, 794);
         assert!(!c.scan.checked_release);
@@ -640,8 +590,8 @@ mod tests {
         let mut delay = Delay(&time);
         assert!(c.initialize(&mut delay, || time.get()).is_ok());
         assert!(matches!(
-            c.uniform_logic(3, &mut (), &mut delay, || time.get()),
-            Err(Error::InvalidRows(3))
+            c.uniform_logic(5, &mut (), &mut delay, || time.get()),
+            Err(Error::InvalidRows(5))
         ));
         assert_eq!(c.scan.configure_calls, 0);
         assert_eq!(c.scan.route_calls, 0);
