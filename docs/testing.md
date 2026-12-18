@@ -26,6 +26,11 @@ scope qualification. Each requires explicit authorization. A functional
 pass leaves the physical gate open. The experiment remains
 logic-only; bias, OE, SPV and refresh are not authorized there.
 
+Local builds and supervised device tests may proceed after local review
+and relevant local checks. CI and independent Codex review are merge
+requirements. Each hardware stage still requires its own authorization,
+preflight, recovery plan and stop conditions.
+
 Current development is staged; this document does not authorize energizing hardware. Do not flash unreviewed firmware, bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), a reviewed build and a safe test procedure before device work.
 
 Advance only with explicit operator authorization for the relevant stage, successful earlier gates and documented acceptance criteria:

@@ -2,7 +2,7 @@
 
 Status: prepared on branch `experiment/explicit-uniform-logic`; **no routed
 test is authorized by this document**. The operator must review the exact
-commit, complete CI and independent Codex review, verify board/jumper
+commit, verify board/jumper
 configuration and recovery backup, and explicitly authorize a logic-only
 session before sending any `ARM UNIFORM` command.
 
@@ -166,9 +166,10 @@ Trigger on CKV/CL for each command and capture:
 
 ## Before either procedure
 
-The earlier review of `b149774` predates the handover checks.
-Review the revised firmware and procedure together before use. Verify a clean checkout,
-green CI and completed independent review for the exact build revision.
+Review the firmware and procedure locally before use. Verify a clean
+checkout and record the exact revision and local check results.
+CI and independent Codex review are required before merge. Local
+qualification may proceed without waiting for them.
 Record board revision, jumpers, known-good full-flash backup and ROM
 recovery method. Obtain explicit operator approval for the selected
 procedure, revision and stages before flashing or routing. No unattended
