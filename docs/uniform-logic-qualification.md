@@ -1,7 +1,8 @@
 # Explicit uniform logic-only qualification
 
-**Logic-only counts pass for 1, 2, 3, 4, 8, 16, 32 and 720 rows on
-2026-12-18; physical qualification remains open.** Earlier trials on the
+**Logic-only counts pass for 1, 2, 3, 4, 8, 16, 32 and 720 rows, and
+bounded 2/8/49-chain 720-row sessions, on 2026-12-18; physical
+qualification remains open.** Earlier trials on the
 attached ESP32 v3.1 board counted one row for multi-row explicit chains.
 The `I2S_CONF1_REG` `TX_STOP_EN` auto-stop bit in the explicit 16-bit
 profile froze the parallel output after row 0 while the DMA still
@@ -851,13 +852,13 @@ require separate authorization as documented.
   is part of the unchanged-count check. Digital release checks cannot
   prove absence of high-impedance glitches or analog behavior.
 
-## Bounded multi-frame session test (prepared; separate authorization required)
+## Bounded multi-frame session test
 
-The current working-tree candidate extends the qualification example
-with three bounded session commands inside the same opt-in
-`explicit-uniform-logic` firmware. **No device run of the new session
-commands has been performed or authorized yet; this section prepares
-the test.**
+The qualification firmware provides three bounded session commands inside
+the same opt-in `explicit-uniform-logic` firmware. They were run on the
+attached board under explicit operator authorization on 2026-12-18 with
+instrument-free logic-only evidence; no powered refresh, scope, analog or
+optical qualification is claimed.
 
 ### Session design
 
@@ -914,7 +915,46 @@ Expected session totals (exact, non-wrapping):
 | `ARM SESSION 8` | 8 | 1935360 | 1843200 | 5760 | 921600 | 921600 |
 | `ARM SESSION 49` | 49 | 11854080 | 11289600 | 35280 | 5299200 | 5529600 |
 
-### Operator procedure (seek explicit authorization before running)
+### 2026-12-18 instrument-free session result
+
+Operator-authorized fresh-boot runs on the same ESP32 v3.1 board,
+40 MHz crystal, 4 MB flash; `/dev/ttyUSB0`, espflash 4.7.0; rustc `+esp`
+1.100.0-nightly (860c29730 2026-11-16), esp-hal `7d89def`, Cargo.lock
+SHA-256 `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`.
+Source commit `b0389d2`; verified ELF SHA-256
+`aac55a88ed76599dfe69f661c4e6ed257dc9338b01c17e41513d31f9ac7630cb`.
+Each command ran once per fresh boot with `Initialize: Ok(()); state=Idle`
+and was repeated on an independent fresh boot. Every session returned
+Ok with `state=Faulted`; Ok includes per-frame fresh EOF, final EOF
+descriptor check, checked stop, residue and exact count checks, inactive
+control verification after each frame, final unchanged-count handover and
+verified digital shutdown. Bias, OE, GMODE, SPV, PWRUP and VCOM stayed
+inactive; no refresh was requested.
+
+| Command | Pass | Frames | exact CL / SPH-low / LE / D0 / D1 | chain µs | chain min/max µs | prepare µs | stop µs | setup µs | verify µs | shutdown µs | max gap µs | exact updates | pad transitions / samples | operation µs | Log |
+| --- | ---: | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | --- |
+| `ARM SESSION 2` | 1 | 2 | 483840 / 460800 / 1440 / 230400 / 230400 | 34823 | 17348 / 17475 | 1496 | 72 | 28000 | 6000 | 573000 | 280 | 213 | 6672 / 53753 | 643531 | [log](evidence/pr71/aac55a8-session2.log) |
+| `ARM SESSION 2` | 2 | 2 | 483840 / 460800 / 1440 / 230400 / 230400 | 34823 | 17348 / 17475 | 1496 | 72 | 28000 | 6000 | 573000 | 280 | 213 | 6668 / 53753 | 643531 | [log](evidence/pr71/aac55a8-session2-repeat.log) |
+| `ARM SESSION 8` | 1 | 8 | 1935360 / 1843200 / 5760 / 921600 / 921600 | 138917 | 17348 / 17476 | 5234 | 97 | 28000 | 23000 | 573000 | 281 | 855 | 26087 / 215765 | 768721 | [log](evidence/pr71/aac55a8-session8.log) |
+| `ARM SESSION 8` | 2 | 8 | 1935360 / 1843200 / 5760 / 921600 / 921600 | 138918 | 17348 / 17476 | 5235 | 97 | 28000 | 23000 | 573000 | 281 | 855 | 27089 / 215765 | 768722 | [log](evidence/pr71/aac55a8-session8-repeat.log) |
+| `ARM SESSION 49` | 1 | 49 | 11854080 / 11289600 / 35280 / 5299200 / 5529600 | 850208 | 17348 / 17474 | 30879 | 261 | 28000 | 141000 | 573000 | 279 | 5242 | 167458 / 1322855 | 1624271 | [log](evidence/pr71/aac55a8-session49.log) |
+| `ARM SESSION 49` | 2 | 49 | 11854080 / 11289600 / 35280 / 5299200 / 5529600 | 850205 | 17348 / 17474 | 30872 | 260 | 28000 | 141000 | 573000 | 279 | 5242 | 160263 / 1322857 | 1624263 | [log](evidence/pr71/aac55a8-session49-repeat.log) |
+
+All exact totals matched the expected table and the two independent
+passes of each stage match. Snapshot gaps stayed well below the 1000 µs
+proof bound (max 281 µs), so the exact accumulator stayed valid. Pad
+tallies show all five lanes observed both high and low (`saw_high=31`,
+`saw_low=31`) with many transitions; CPU pad sampling remains a coarse
+sample, not an edge counter. `chains_us`/`prepare_us`/`stop_us` are
+CPU-observed buckets including polling/sampling overhead; `setup_us`,
+`verify_us` and `shutdown_us` come from the millisecond-resolution
+monotonic clock converted to µs. The device was left Faulted after the
+last repeat. No scope, logic analyzer, analog rails, panel-side clocks
+or optical result were collected; the XSTL 320-versus-240-cycle
+discrepancy, clockless guard-tail emission and powered stages remain
+open.
+
+### Operator procedure (re-run under fresh authorization)
 
 Record board revision, jumpers, known-good full-flash backup and ROM
 recovery, obtain explicit operator approval for this session procedure,

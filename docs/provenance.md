@@ -174,8 +174,9 @@ semantics reuse the existing explicit chain and pinned HAL/TRM references.
 The exact-accumulation proof is a bounded software snapshot strategy based
 on the configured 16 MHz CL profile and the existing monotonic poll
 deadline, not an independent physical counter. No EPDPi or vendor source is
-imported. The session hardware procedure is prepared for separate operator
-authorization and has not been device-run; no hardware readiness is claimed.
+imported. The session hardware procedure was operator-authorized and ran
+instrument-free on one board with exact count matches on 2026-12-18; this
+is functional logic-only evidence, not physical/optical qualification.
 Detached `0x89` benchmark logs are original code measurements on one board;
 earlier `0x189` PR #70 timings remain DMA/timing diagnostics only.
 

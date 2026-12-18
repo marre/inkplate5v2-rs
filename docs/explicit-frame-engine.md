@@ -761,7 +761,8 @@ re-measured here. Detached timing-only logs do not establish row output.
 The XSTL hold discrepancy, physical timing and powered stages remain
 open. A bounded 2/8/49-chain uniform session sequence, EOF-descriptor
 readback, exact bounded PCNT accumulation and operator procedure are
-prepared in the qualification document for separate authorization; no
-session device run has been made. Detached `0x89` benchmark logs
+documented in the qualification document; operator-authorized
+instrument-free logic-only sessions passed exact totals on 2026-12-18
+(no powered/scope/optical qualification). Detached `0x89` benchmark logs
 (`f216b5e`), profile rationale and termination audit are also recorded
 there.

@@ -92,13 +92,30 @@ requested.
     `copy_prepare_us=203140`. [Log](f216b5e-stream-single.log).
   These are detached timing-only measurements with pads disconnected, not
   routed output/physical/optical evidence and not an APP-off Normal baseline.
-- Prepared but **not device-run or authorized**: bounded multi-frame
-  `ARM SESSION 2`, `ARM SESSION 8`, `ARM SESSION 49` logic-only session
-  procedure, exact non-wrapping PCNT accumulation, EOF-descriptor readback
-  and storage reuse guard. See the qualification document section and
-  expected totals. Working-tree session candidate ELF
+- Bounded multi-frame logic-only sessions ran under explicit operator
+  authorization on 2026-12-18 from source commit `b0389d2`, ELF
   `aac55a88ed76599dfe69f661c4e6ed257dc9338b01c17e41513d31f9ac7630cb`
-  built and host/target checked; no session hardware result is claimed.
+  (archived Cargo.lock `dfc1ea57…`). Each command ran on a fresh boot
+  and was repeated independently; all returned Ok and finished Faulted
+  with verified digital cleanup, inactive bias/OE/GMODE/SPV/PWRUP/VCOM.
+  Exact totals matched the expected table and independent passes match:
+
+  | Command | Pass | Frames | exact CL / SPH-low / LE / D0 / D1 | chain µs | max gap µs | exact updates | Log |
+  | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
+  | `ARM SESSION 2` | 1 | 2 | 483840 / 460800 / 1440 / 230400 / 230400 | 34823 | 280 | 213 | [aac55a8-session2](aac55a8-session2.log) |
+  | `ARM SESSION 2` | 2 | 2 | 483840 / 460800 / 1440 / 230400 / 230400 | 34823 | 280 | 213 | [repeat](aac55a8-session2-repeat.log) |
+  | `ARM SESSION 8` | 1 | 8 | 1935360 / 1843200 / 5760 / 921600 / 921600 | 138917 | 281 | 855 | [aac55a8-session8](aac55a8-session8.log) |
+  | `ARM SESSION 8` | 2 | 8 | 1935360 / 1843200 / 5760 / 921600 / 921600 | 138918 | 281 | 855 | [repeat](aac55a8-session8-repeat.log) |
+  | `ARM SESSION 49` | 1 | 49 | 11854080 / 11289600 / 35280 / 5299200 / 5529600 | 850208 | 279 | 5242 | [aac55a8-session49](aac55a8-session49.log) |
+  | `ARM SESSION 49` | 2 | 49 | 11854080 / 11289600 / 35280 / 5299200 / 5529600 | 850205 | 279 | 5242 | [repeat](aac55a8-session49-repeat.log) |
+
+  Full timing buckets (prepare/stop/setup/verify/shutdown, pad tallies)
+  and session design are in the
+  [qualification document](../../uniform-logic-qualification.md#bounded-multi-frame-session-test).
+  Results are instrument-free functional evidence only; no scope,
+  analog, panel-side timing or optical result was collected. The device
+  was left Faulted after the final repeat. A re-run on a new revision or
+  stage requires fresh explicit operator authorization.
 
 ## Verification
 

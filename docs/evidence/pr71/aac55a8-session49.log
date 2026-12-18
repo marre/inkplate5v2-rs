@@ -1,0 +1,37 @@
+[2026-12-18T17:41:38Z INFO ] Serial port: '/dev/ttyUSB0'
+[2026-12-18T17:41:38Z INFO ] Connecting...
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01db8h (  7608) map
+I (75) esp_image: segment 1: paddr=00011de0 vaddr=3ffb0000 size=00970h (  2416) load
+I (81) esp_image: segment 2: paddr=00012758 vaddr=40080000 size=01658h (  5720) load
+I (90) esp_image: segment 3: paddr=00013db8 vaddr=00000000 size=0c260h ( 49760) 
+I (112) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=16584h ( 91524) map
+I (146) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 explicit uniform logic qualification: no automatic refresh
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 3 | ARM UNIFORM 4 | ARM UNIFORM 8 | ARM UNIFORM 16 | ARM UNIFORM 32 | ARM UNIFORM 720 | ARM SESSION 2 | ARM SESSION 8 | ARM SESSION 49
+Logic-only rows; bias/OE/GMODE/SPV never requested. One arm per boot; reset required.
+
+[2026-12-18T17:41:46Z collected, ARM SESSION 49]
+Uniform session start: chains=49
+Uniform session: Ok(UniformSessionReport { frames: 49, exact: UniformExactCounts { cl: 11854080, sph_low: 11289600, le: 35280, d0_high: 5299200, d1_high: 5529600 }, chains_us: 850208, chain_us_min: 17348, chain_us_max: 17474, prepare_us: 30879, stop_us: 261, setup_us: 28000, verify_us: 141000, shutdown_us: 573000, max_gap_us: 279, exact_updates: 5242, pads: PadTally { saw_high: 31, saw_low: 31, last: 2, transitions: 167458, samples: 1322855 } }); state=Faulted; operation_us=1624271
+Chain progress: Progress { samples: [Some(ProgressSample { us: 169, counts: UniformCounts { cl: 2339, sph_low: 2240, le: 6, d0_high: 2240, d1_high: 2240 }, lanes: 6 }), Some(ProgressSample { us: 333, counts: UniformCounts { cl: 4626, sph_low: 4421, le: 13, d0_high: 4427, d1_high: 4430 }, lanes: 24 }), Some(ProgressSample { us: 497, counts: UniformCounts { cl: 6905, sph_low: 6588, le: 20, d0_high: 6594, d1_high: 6597 }, lanes: 25 }), Some(ProgressSample { us: 661, counts: UniformCounts { cl: 9186, sph_low: 8757, le: 27, d0_high: 8763, d1_high: 8766 }, lanes: 24 }), Some(ProgressSample { us: 826, counts: UniformCounts { cl: 11467, sph_low: 10926, le: 34, d0_high: 10932, d1_high: 10935 }, lanes: 24 }), Some(ProgressSample { us: 990, counts: UniformCounts { cl: 13776, sph_low: 13120, le: 41, d0_high: 13120, d1_high: 13120 }, lanes: 25 }), Some(ProgressSample { us: 1154, counts: UniformCounts { cl: 16093, sph_low: 15344, le: 47, d0_high: 15350, d1_high: 15353 }, lanes: 2 }), Some(ProgressSample { us: 1319, counts: UniformCounts { cl: 18387, sph_low: 17526, le: 54, d0_high: 17532, d1_high: 17535 }, lanes: 25 }), Some(ProgressSample { us: 1484, counts: UniformCounts { cl: 20682, sph_low: 19709, le: 61, d0_high: 19715, d1_high: 19719 }, lanes: 25 }), Some(ProgressSample { us: 1649, counts: UniformCounts { cl: 22979, sph_low: 21894, le: 68, d0_high: 21900, d1_high: 21903 }, lanes: 24 }), Some(ProgressSample { us: 1814, counts: UniformCounts { cl: 25268, sph_low: 24071, le: 75, d0_high: 24077, d1_high: 24080 }, lanes: 25 }), Some(ProgressSample { us: 1979, counts: UniformCounts { cl: 27567, sph_low: 26258, le: 82, d0_high: 26264, d1_high: 26268 }, lanes: 25 }), Some(ProgressSample { us: 2144, counts: UniformCounts { cl: 29904, sph_low: 28480, le: 88, d0_high: 28480, d1_high: 28480 }, lanes: 24 }), Some(ProgressSample { us: 2309, counts: UniformCounts { cl: 32200, sph_low: 30683, le: 95, d0_high: 30689, d1_high: 30692 }, lanes: 2 }), Some(ProgressSample { us: 2474, counts: UniformCounts { cl: 34494, sph_low: 32865, le: 102, d0_high: 32871, d1_high: 32874 }, lanes: 25 }), Some(ProgressSample { us: 2639, counts: UniformCounts { cl: 36788, sph_low: 35047, le: 109, d0_high: 35053, d1_high: 35057 }, lanes: 24 })], pads: PadTally { saw_high: 31, saw_low: 31, last: 2, transitions: 3447, samples: 27002 }, fifo_ready_us: 2, tx_started_us: 5, complete_us: 17344, chain_us: 17348, exact: Some(UniformExactCounts { cl: 241920, sph_low: 230400, le: 720, d0_high: 230400, d1_high: 230400 }), exact_max_gap_us: 169, exact_updates: 107, end_i2s: I2sProgress { out_link: 724504, outlink_dscr: 0, outlink_dscr_bf0: 1073426380, outlink_dscr_bf1: 3220910816, out_eof_des: 1073426380, out_eof_bfr_des: 1073426368, int_raw: 71722, state: 1, conf: 49920, lc_conf: 2560 }, end: Some(ProgressSample { us: 17348, counts: UniformCounts { cl: 45312, sph_low: 33792, le: 720, d0_high: 33792, d1_high: 33792 }, lanes: 2 }) }
