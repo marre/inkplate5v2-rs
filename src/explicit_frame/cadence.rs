@@ -51,7 +51,7 @@ impl ImageCadence {
     /// the sample count is not an exact number of nanoseconds.
     pub(crate) const fn row_nanos(self) -> Option<u64> {
         let scaled = self.row_samples() * 125;
-        if scaled % 4 != 0 {
+        if !scaled.is_multiple_of(4) {
             None
         } else {
             Some(scaled / 4)
@@ -139,7 +139,7 @@ mod tests {
         let count = paced_count(rows).unwrap();
         assert_eq!(count, 32);
         assert_eq!(paced_entry(rows, count), None);
-        assert_eq!(paced_entry(rows, 0).unwrap().timing, false);
+        assert!(!paced_entry(rows, 0).unwrap().timing);
         for index in 0..count {
             let entry = paced_entry(rows, index).unwrap();
             assert_eq!(entry.timing, index % 2 == 1);

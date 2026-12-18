@@ -450,7 +450,8 @@ impl DetachedScan<'_> {
         };
         let rows = if paced.is_some() { 24 } else { 16 };
         let blocks = HEIGHT / rows;
-        if HEIGHT % rows != 0 || rows % 2 != 0 || rows / 2 * ROW_STREAM_BYTES > HALF_BYTES {
+        if HEIGHT % rows != 0 || !rows.is_multiple_of(2) || rows / 2 * ROW_STREAM_BYTES > HALF_BYTES
+        {
             return Err(TransferError::ExplicitStorage);
         }
         static mut TABLES: WordTables = WordTables::EMPTY;
