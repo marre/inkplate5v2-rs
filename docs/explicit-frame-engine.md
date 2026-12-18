@@ -723,18 +723,28 @@ Normal, both 2,109,440-byte probe generations on `APP=false`, no
 worker, and terminal Faulted.
 
 At 40 MHz full changing PSRAM input, LUT4 needed 2157 µs per 32-row
-refill (single-overlap elapsed 48,806 µs); at 80 MHz it needed
-1525 µs (elapsed 36,172 µs). Both exceed the ~771 µs nominal 32-row
-row budget with `already_idle_after_refill` 19/19. Warm windows reach
-973 µs at 80 MHz PSRAM; a staged 32-row SRAM window or repeated
-SRAM window needs 769 µs at both profiles, only about 97–100% of the
-budget and without changing rows, staging copy or supervision margin.
-The one-time 32-row PSRAM-to-SRAM stage copy costs 1,936 µs (40) and
-1,041 µs (80). Eight-phase CPU totals for 5,760 changing rows are
-LUT4 381,831/268,072 µs versus fused direct 498,282/384,520 µs
-(40/80). APP-off single-core LUT4 therefore cannot sustain the current
-explicit row cadence; encoder cost, cadence or staging architecture
-must change, and supervision costs still need measurement, before any
+refill (single-overlap elapsed 48,806 µs for 640 rows); at 80 MHz it
+needed 1525 µs (36,172 µs). Uniform frames use the prefilled 720-row
+chain (17,345 µs, near the 18–20 ms target) and do not run LUT4; the
+image target is initially near 60–65 ms per frame (~83–90 µs/row,
+about 2,667–2,889 µs per 32 rows). Against that budget the 40 MHz
+full-PSRAM refill is ~76% (about 24% headroom), 80 MHz ~54%, warm
+80 MHz PSRAM window ~34%, and staged/repeated SRAM ~27%. All block
+sizes stay near 76–79% at 40 MHz. The measured finite blocks leave
+DMA idle after 19/19 refills; an explicit image schedule must pace
+rows deterministically rather than relying on those accidental gaps.
+
+Scaling the measured phase-zero 640-row overlap to 720 rows projects
+~54.9 ms/frame at 40 MHz and ~40.7 ms at 80 MHz, inside 60–65 ms with
+only ~5–10 ms whole-frame margin at 40 MHz before setup/settle and
+supervision. Eight-phase CPU totals for 5,760 changing rows are LUT4
+381,831/268,072 µs (~47.7/~33.5 ms per 720-row phase) versus fused
+direct 498,282/384,520 µs (40/80). The one-time 32-row PSRAM-to-SRAM
+stage copy costs 1,936 µs (40) and 1,041 µs (80); staging every block
+would consume ~95% of the 40 MHz budget and is unnecessary with direct
+PSRAM encoding. The eight-phase stream, full 720-row changing blocks,
+deterministic cadence, supervision cost, exact SRAM/stack budget and
+all-phase frame setup remain to be measured in integration before any
 powered explicit refresh. No routed, powered, scope, analog or optical
 test was performed.
 

@@ -72,30 +72,55 @@ Other matrix controls at 32 rows:
   [80 SRAM window](2f72bfe-normal80-lut4-sram-window.log),
   [80 SRAM repeat](2f72bfe-normal80-lut4-sram-repeat.log).
 
-## Headroom finding
+## Image-cadence headroom
 
-APP-off single-core LUT4 does not sustain the 16 MHz-class explicit
-row cadence with real changing input:
+Uniform frames use a prefilled 720-row descriptor chain (17,345 µs
+measured; near the 18–20 ms uniform target) and do not need LUT4
+encoding. The image schedule is the relevant target: the existing
+explicit-frame target is initially near 60–65 ms per image frame,
+or about 83–90 µs/row (64 ms comparison = 88.9 µs/row), so a 32-row
+block has roughly 2,667–2,889 µs. The earlier 24 µs row cadence is the
+back-to-back uniform-chain clock, not the image exposure target.
 
-- Full changing PSRAM source needs 67.4 µs/row at 40 MHz and 47.7
-  µs/row at 80 MHz, roughly 2.8x and 2.0x the 24.1 µs row period.
-  `already_idle_after_refill` was 19/19 at both profiles: DMA finishes
-  before the next block is encoded, leaving an idle gap between finite
-  chains.
-- Even with the source staged and repeated in internal SRAM and tables
-  prepared once, LUT4 needs 769 µs per 32 rows, 24.0 µs/row — essentially
-  100% of the ~771 µs nominal budget and ~97% of the measured 791 µs
-  window. That best case is repeated rows, not changing blocks, and has
-  no margin for staging, per-phase table preparation, start/stop,
-  handoff or supervision.
-- Copying a 32-row PSRAM window into SRAM once costs 1,936 µs at 40 MHz
-  and 1,041 µs at 80 MHz, already above the 32-row budget. Fresh
-  staging for every changing block cannot fit.
-- 80 MHz improves PSRAM read time but does not change the SRAM-resident
-  CPU floor (769 µs per 32 rows), so it still lacks cadence margin.
+Against the ~2.84 ms 32-row image budget:
 
-This closes the assumption that current APP-off Normal single-core LUT4
-meets the projected explicit image cadence. Reducing encoder cost or
-changing the cadence/staging architecture (and separately resolving
-supervision costs) is required before any powered explicit refresh.
-No production refresh path was changed and no optimization is claimed.
+| Profile / input | Max refill µs | Share of 32-row budget | Headroom |
+| --- | ---: | ---: | ---: |
+| 40 full changing PSRAM | 2157 | ~76% | ~24% |
+| 80 full changing PSRAM | 1525 | ~54% | ~46% |
+| 80 PSRAM window | 973 | ~34% | ~66% |
+| 40/80 SRAM window/repeat | 769 | ~27% | ~73% |
+
+For all block sizes the full-PSRAM 40 MHz case stays near 76–79% of
+the 83–90 µs/row budget (8 rows: 563 µs; 16: 1099 µs; 32: 2157 µs).
+`already_idle_after_refill` was 19/19 because the benchmark blocks are
+finite 32-row chains and the producer is slower than the back-to-back
+row clock; with an explicit deterministic image cadence this means the
+producer must be paced by a longer row schedule, not by accidental DMA
+idle gaps. Scaling the measured phase-zero 640-row `SingleOverlap`
+elapsed to 720 rows projects ~54.9 ms/frame at 40 MHz and ~40.7 ms at
+80 MHz, inside 60–65 ms but with only ~5–10 ms whole-frame margin at
+40 MHz before frame setup/settle and supervision. The eight-phase CPU
+comparison is ~47.7 ms per 720-row phase at 40 MHz and ~33.5 ms at
+80 MHz (from 381,831/268,072 µs for 5,760 rows), consistent with that
+margin.
+
+Copying a 32-row PSRAM window into SRAM once costs 1,936 µs at 40 MHz
+and 1,041 µs at 80 MHz in addition to the 769 µs encoding; doing that
+for every changing block would consume ~95% of the 40 MHz budget and
+is unnecessary when direct full-PSRAM encoding already fits. The SRAM
+window/repeated controls are best-case bounds, not a proposed staging
+pipeline.
+
+## Remaining baseline gaps
+
+The baseline confirms 40 MHz APP-off single-core LUT4 has positive
+per-block margin for the image target; 40 MHz should remain the
+conservative baseline and 80 MHz the opt-in comparison. It does **not**
+yet prove the full integration gate: the stream matrix exercised only
+phase zero for 640 rows (the eight-phase figure is CPU-only), and it
+did not include PGOOD/PMIC supervision, frame setup/settle, exact
+stack/SRAM budget, or a deterministic all-phase 720-row schedule.
+Those must be measured with the focused integration work before any
+powered explicit refresh. No production refresh path was changed and
+no powered, routed, scope, analog or optical test was performed.
