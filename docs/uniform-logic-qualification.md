@@ -1,6 +1,6 @@
 # Explicit uniform logic-only qualification
 
-**Blocked at 32 rows on 2026-12-18.** One row and the asymmetric pair
+**Blocked at 32 rows on 2026-12-18.** One row and both two-row patterns
 passed on the attached ESP32 v3.1 board after the GPIO0 handover change.
 The 32-row test consistently counted one row before release. Leave 720
 rows and powered stages closed. This document grants no authorization.
@@ -12,10 +12,11 @@ rows and powered stages closed. This document grants no authorization.
 | [5e69421](evidence/pr71/5e69421.log) | Descriptor checks passed. The 32-row transfer took 889 µs versus 145 µs for one row. |
 | [86e8c59](evidence/pr71/86e8c59.log) | Three samples from 162 to 611 µs all showed 336 CL and one LE. |
 | [e8e5ace](evidence/pr71/e8e5ace.log) | Alternating two addresses gave the same result. Reverted in ec3e333. |
+| [a9fa15a](evidence/pr71/a9fa15a.log) | Both asymmetric and identical two-row payloads passed with consecutive addresses. |
 
 All sessions ended with verified digital cleanup. The single-address
-firmware rebuilt at ec3e333 matched the 86e8c59 ELF hash. The last
-flashed firmware was e8e5ace. The discrepancy between transfer time
+firmware rebuilt at ec3e333 matched the 86e8c59 ELF hash. The latest
+flashed firmware was a9fa15a. The discrepancy between transfer time
 and observed counts remains unexplained. No external instruments were
 available to distinguish output behavior from counter behavior.
 
@@ -450,3 +451,27 @@ arena, timing words and stop checks fixed. Require the serial marker
 The total D0/D1 counts cannot detect swapped identical payloads. Retain
 the asymmetric test and the descriptor address checks. Stop after the
 control, even if it passes. It cannot qualify 32 or 720 rows.
+
+### 2026-12-18 two-row comparison passed
+
+[Serial log](evidence/pr71/a9fa15a.log) for
+`a9fa15a8dea06a3ad268a54f971458916c6a7dc8`, host collection timestamps.
+Same ESP32 v3.1 board, rustc 1.100.0-nightly (860c29730), espflash
+4.7.0 and archived lockfile as the previous trials. The verified release
+ELF SHA-256 was `ad360b5c957f9b15d3b68e87bacc6b33868b622153a15b9344933cf4717686b2`.
+Each stage began with a fresh boot, successful initialization and Idle
+STATUS. Each passed all count, handover and digital shutdown checks.
+
+| Payloads | CL | SPH-low | LE | D0 high | D1 high | Chain µs | Whole operation µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 55 | 336 | 320 | 1 | 320 | 0 | 162 | 604537 |
+| 55 then aa | 672 | 640 | 2 | 320 | 320 | 177 | 604555 |
+| aa then aa | 672 | 640 | 2 | 0 | 640 | 176 | 604617 |
+
+The identical payload alone did not reproduce the failure on two
+consecutive buffers. The final STATUS was Faulted as required. No longer
+chain, bias, OE, SPV or refresh was attempted in this session. The
+32-row failure remains unresolved. The successful pairs used slots
+0 then 1. Earlier failing lists started 0 then 0 or 0 then 2. Compare
+two identical rows from slot 0 twice before attributing the difference
+to chain length.
