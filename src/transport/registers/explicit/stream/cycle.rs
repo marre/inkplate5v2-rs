@@ -182,7 +182,7 @@ impl DetachedScan<'_> {
                 })?;
                 let start = launch.start;
                 origin.get_or_insert(start);
-                if let Some(phase) = phase.as_ref().filter(|_| block + 1 < blocks) {
+                if observe_launch(prefill, index, block, blocks) {
                     // Capture before touching PSRAM. A later stop request
                     // clears TX_START and can itself change TX_IDLE.
                     let regs = I2S1::regs();
@@ -223,6 +223,7 @@ impl DetachedScan<'_> {
                             fault(TimingFault::Clock, 0),
                         )?;
                     } else {
+                        let phase = phase.as_ref().ok_or(Encoding)?;
                         let begin = now_us();
                         fill(
                             inactive,

@@ -254,3 +254,23 @@ The preceding uniform chains only checked final completion. They did
 not sample for early idle under this same guard. Test that assumption
 before blaming shared filler or changing clock rate, encoding or FIFO
 settings. The prefill check must continue rejecting early idle.
+
+## Matched early-idle observation, pending hardware
+
+After operator isolation, fresh authorization and preflight, use one
+`DETACHED PREFILL` on this revision. It now also samples frame 0, the
+first uniform 0xaa cleaning chain, with the same bounded 1826 µs window
+and the same 1911 µs observation deadline. This diagnostic deadline
+only limits observation. Final uniform completion still requires the
+full 17280 µs nominal duration within the existing tolerance. No
+producer runs during either observation. Fail on the first premature
+idle, total EOF, descriptor error or expired observation, with no
+further launch. Never reuse storage following a failed stop.
+
+If frame 0 fails, neither a changing image nor a filler descriptor is
+needed for early idle. If it passes, continue the existing prefill
+procedure within that command. Compare frame 48 against the failed
+9005fad log. The first uniform chain begins from boot rather than after
+48 restarts, so a difference alone would not isolate payload effects.
+No new power, routing or clock settings. No hardware authorization is
+implied by this procedure.

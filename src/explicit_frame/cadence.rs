@@ -152,6 +152,13 @@ pub(crate) fn launch_offsets(
     Ok((late, gap))
 }
 
+/// Use the same early-idle observation window on the first cleaning
+/// chain and on the first image block. Other cleaning frames retain
+/// their original completion checks.
+pub(crate) fn observe_launch(prefill: bool, frame: usize, block: usize, blocks: usize) -> bool {
+    (prefill && frame == 0 && block == 0) || block.checked_add(1).is_some_and(|next| next < blocks)
+}
+
 /// Diagnostic only. Sample through the later of the two failed checks.
 /// Never wait indefinitely for clock progress or accept an early end.
 pub(crate) fn observe_prefill<E>(
@@ -227,6 +234,21 @@ mod tests {
             }
         }
         assert_eq!(launch_offsets(u64::MAX, 0, 2120, 1), Err(Clock));
+    }
+
+    #[test]
+    fn control_samples_uniform_without_changing_producer_schedule() {
+        for frame in 0..48 {
+            assert_eq!(observe_launch(true, frame, 0, 1), frame == 0);
+            assert!(!observe_launch(false, frame, 0, 1));
+        }
+        assert!(observe_launch(true, 48, 0, 30));
+        for frame in 48..57 {
+            for block in 0..30 {
+                assert_eq!(observe_launch(false, frame, block, 30), block != 29);
+            }
+        }
+        assert!(!observe_launch(false, 57, 0, 1));
     }
 
     #[test]
