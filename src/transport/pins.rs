@@ -176,10 +176,10 @@ impl DetachedScan<'_> {
         let prior = self.state;
         self.state = TransferState::Faulted;
         let stopped = self.stop();
-        if self.explicit_routed {
-            self.pins.detach_explicit();
-        } else {
-            self.pins.detach_all();
+        match self.explicit_routed {
+            #[cfg(feature = "explicit-uniform-logic")]
+            true => self.pins.detach_explicit(),
+            _ => self.pins.detach_all(),
         }
         self.routed = false;
         self.explicit_routed = false;
