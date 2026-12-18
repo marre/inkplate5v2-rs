@@ -95,7 +95,7 @@ See the [compact comparison](compact/README.md) for the later matched
 trials. The original CSV export picked up the first encoder trial's
 `two_stage_us` as `stage_us` in all 168 rows. The corrected column comes
 from `StreamReport.stage_us`. The UART logs and summary tables above
-were unaffected. Check all three exports with
+were unaffected. Check all four exports with
 `python3 docs/evidence/pr70/check_timings.py` from the repository root.
 
 ## Aligned fused word controls
@@ -104,3 +104,10 @@ See the [word comparison](word/README.md) for the matched 40/80 MHz
 `BENCH STREAM ALL` and `BENCH WORD DIRECT`/`LUT`/`DIRECT4`/`LUT4`
 boots on `e0b5ed0`. The [word CSV](word/timings.csv) has all 210
 stream trials; `check_timings.py` verifies it against the logs.
+
+## Encoder close-out follow-up
+
+See the [encoder close-out](encoder-closeout/README.md) for LUT4
+window locality and optimized compact controls on `1f98ce4`. The
+[CSV](encoder-closeout/timings.csv) has all 294 stream trials and
+the decision table; `check_timings.py` verifies it against the logs.

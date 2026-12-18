@@ -702,3 +702,40 @@ PsramCopy and SramWrite controls were unchanged. Keep fused as the
 baseline and LUT4 as the leading measured candidate; longer stress,
 jitter bounds, WDT-3.15 mitigation and any routed or powered
 qualification remain open.
+
+## Encoder close-out controls
+
+Commit `1f98ce4` adds `BENCH WORD LUT4 PSRAM WINDOW`,
+`BENCH WORD LUT4 SRAM WINDOW`, `BENCH WORD LUT4 SRAM REPEAT` and
+`BENCH COMPACT LUT4`. The last uses a 256-entry internal-DRAM table of
+precomputed u32 timing pairs and four-way unrolling over the same
+1,280 active bytes and fixed tail; table preparation is included in
+the timed `compact_prepare_us`. The [evidence record](evidence/pr70/encoder-closeout/README.md)
+has both ELF hashes, all 14 serial logs, 294-trial CSV and verifier.
+Both profiles ran all seven commands once per fresh boot; every boot
+detected 4 MiB Evenodd, verified both 2,109,440-byte probe
+generations on both cores, passed all 21 cases and ended Faulted.
+
+LUT4 locality at 640 rows, 32 rows per block, dual + DMA µs (80/40):
+full PSRAM 27615 / 40795 with max refill 1217 / 1876; PSRAM window
+18177 / 18808 with 590 / 660; SRAM window 16661 / 16659 with 487 /
+487; SRAM repeated 16660 / 16659 with 487 / 487. The staged SRAM copy
+costs 1041 / 1942 µs once. Warm windows fall below the 768 µs nominal
+refill at 80 MHz; the full changing input does not, and repeated
+windows do not establish changing-block cadence. A fresh copy for
+every changing block would add that staging cost per block.
+
+Compact LUT4 phase-zero expansion is 17603 / 21830 µs versus scalar
+compact 24444 / 31045, with 633 / 962 µs max refill; at 80 MHz it is
+no longer late, at 40 MHz it still is. Preparation remains 41934 /
+66789 µs and dominates: per-phase preparation plus expansion is
+59537 / 88619 µs versus full fused LUT4 27615 / 40795. Projected over
+eight 720-row variable phases at 80 MHz, original fused is ~301 ms,
+LUT4 ~249 ms, scalar compact ~597 ms and compact LUT4 ~536 ms. More
+than three quarters of compact preparation must be hidden to match
+LUT4 raw stream time; full image compact storage is 1,843,200 bytes
+(1.76 MiB). Keep fused as reference, LUT4 as leading candidate and
+compact as an experiment; no 1.76 MiB pipeline or concurrent-
+preparation benchmark is added under the close-out criterion.
+Local fmt, Clippy and host tests passed; new-source CI and independent
+review remain pending. No routed or powered test was performed.

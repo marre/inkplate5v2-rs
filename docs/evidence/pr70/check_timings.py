@@ -36,3 +36,4 @@ if __name__ == "__main__":
     check(root, ("stage_us", "compact_prepare_us"))
     check(root / "compact", ("stage_us", "compact_prepare_us"))
     check(root / "word", ("input", "stage_us", "compact_prepare_us"))
+    check(root / "encoder-closeout", ("input", "stage_us", "compact_prepare_us"))
