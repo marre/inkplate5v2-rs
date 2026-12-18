@@ -7,7 +7,7 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     dma_tx_buffer, main,
-    time::Duration,
+    time::{Duration, Instant},
     timer::timg::{MwdtStage, TimerGroup},
     uart::{Config, Uart},
 };
@@ -136,10 +136,12 @@ fn main() -> ! {
                                 _ => 720,
                             };
                             let _ = writeln!(serial, "Uniform logic start: rows={rows}");
+                            let start = Instant::now();
                             let result = board.display().uniform_logic(rows, &mut counters);
+                            let elapsed_us = start.elapsed().as_micros();
                             let _ = writeln!(
                                 serial,
-                                "Uniform logic: {result:?}; state={:?}",
+                                "Uniform logic: {result:?}; state={:?}; operation_us={elapsed_us}",
                                 board.state()
                             );
                             while serial.read_ready() {

@@ -131,10 +131,9 @@ impl<'d> PadCounters<'d> {
     }
 
     #[cfg(feature = "explicit-uniform-logic")]
-    pub(crate) fn end_uniform_capture(&self) -> UniformCounts {
-        for unit in self.units() {
-            unit.pause();
-        }
+    pub(crate) fn uniform_counts(&self) -> UniformCounts {
+        // Sequential snapshots at expected idle boundaries. Keep counting
+        // through cleanup until the board disconnects the probe.
         UniformCounts {
             cl: self.cl.value() as u16,
             sph_low: self.sph_low.value() as u16,

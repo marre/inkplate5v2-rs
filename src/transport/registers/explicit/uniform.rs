@@ -37,15 +37,19 @@ fn run_chain(
     logical.fill(second);
     encode_drive(&logical, &mut row_slots[1]);
     let descriptor = prepare(plan.plan(), rows, descriptors)?;
-    probe.begin_uniform_capture();
+    // Reset and descriptor preparation happen on routed pads. An edge
+    // here could otherwise mask a missing edge in the finite chain.
+    let before_start = probe.uniform_counts();
+    if before_start != UniformCounts::ZERO {
+        return Err(TransferError::PreStartEdges(before_start));
+    }
     let started = scan.start_chain(descriptor);
     let outcome = match started {
         Ok(start) => scan.finish_chain(start),
         Err(error) => Err(error),
     };
-    let counts = probe.end_uniform_capture();
     outcome?;
-    Ok(counts)
+    Ok(probe.uniform_counts())
 }
 
 impl<'d> UniformLogicScan for ScanSlot<'d> {
@@ -73,7 +77,13 @@ impl<'d> UniformLogicScan for ScanSlot<'d> {
         &mut self,
         probe: &mut crate::transport::probe::PadCounters<'d>,
     ) -> Result<(), ScanError> {
-        <Self as DiagnosticScan>::attach_probe(self, probe)
+        <Self as DiagnosticScan>::attach_probe(self, probe)?;
+        probe.begin_uniform_capture();
+        Ok(())
+    }
+
+    fn uniform_counts(&self, probe: &Self::Probe) -> UniformCounts {
+        probe.uniform_counts()
     }
 
     fn measure_uniform_chain(

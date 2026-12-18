@@ -33,13 +33,21 @@ On this board GPIO33 `SPH` is the XSTL net, GPIO32 `CKV` is CKV, GPIO2
 | Output setting time `tout` | max 20 µs (±30 mV, 200 pF) | back-to-back 24 µs row cadence in finite chain | Interpretation relative to XLE/row boundary is unresolved; do not claim compliance or grayscale exposure equivalence |
 | Power order | VDD/VSS, VNEG/VPOS/VCOM and gate rails sequenced; 0.5 s discharge point | existing checked logic-only activation; no bias rails or OE | Digital indicators only; no analog rail measurement in this test |
 
-The XSTL hold conflict is the concrete SPH/XSTL issue: our validated
-pulse counts count 320 XCL periods with SPH low, while the datasheet limits
+The XSTL hold conflict is the concrete SPH/XSTL issue: the native
+functional baseline counts 320 XCL periods with SPH low, while the datasheet limits
 the XSTL low window to at most 240·tcy − tstls. These are not electrically
 equivalent claims. Record the scope-measured low width and resolve with the
 panel/vendor before claiming ED052TC4 timing compliance or changing the
 production schedule. Likewise do not equate the finite 24 µs row cadence
 with the vendor grayscale image cadence or optical exposure.
+
+The [native timing history](i2s-transport.md) records the vendor
+MicroPython EOF-based SPH release and native trials at 336, 319 and
+320 gated clocks. The explicit compiler instead schedules the transition
+in the words themselves. Neither the vendor release event nor a native
+320-count pass establishes a shorter panel-side pulse. Keep the existing
+schedule. Require panel/vendor clarification of the limit and physical
+verification before advancing this route to powered testing.
 
 ## Signal routing and lane map
 
@@ -68,7 +76,7 @@ checked recovery/shutdown. All outcomes leave `State::Faulted`.
 
 One command per fresh boot/reset; after any attempt the controller is
 Faulted. `STATUS` is read-only and `RECOVER` attempts containment without
-rearming. No command is accepted while Faulted.
+rearming. While Faulted, only STATUS and RECOVER remain available.
 
 | Command | Rows | Descriptor/data plan | PCNT expected (16-bit) |
 | --- | ---: | --- | --- |
@@ -87,7 +95,48 @@ must independently count exact edges (raw CL=241920, SPH-low=230400,
 LE=720, D0=0, D1=230400). Host tests decode the emitted wire rows and
 verify every expected count and Plan entry/boundary.
 
-## Operator scope and counting plan
+## What the onboard counters establish
+
+In pinned [esp-hal 7d89def](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/pcnt/unit.rs#L93-L173),
+`Unit::new` clears CONF0. This leaves both limit enables clear, the
+configuration documented by `set_high_limit(None)` and
+`set_low_limit(None)` for signed wrap. [PadCounters](../src/transport/probe.rs)
+leaves those limits disabled and reads the signed count as `u16`.
+For example, 241920 CL edges leave 45312 (signed −20224). An error
+of 65536 edges is invisible in that channel. Shorter runs cannot certify
+the full chain.
+
+After the checked logic preflight and profile setup, the probe enables
+the input buffers and starts all five counters before [routing](../src/transport/pins.rs).
+CL is enabled last and disabled first. The pinned HAL's
+[Flex::peripheral_input](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/mod.rs#L1520-L1526)
+enables input independently of output. [Output selection](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/gpio/interconnect.rs#L424-L468)
+preserves input enable. No pull or drive changes are added.
+
+The [controller](../src/power/lifecycle/uniform.rs) and
+[chain adapter](../src/transport/registers/explicit/uniform.rs) sample
+without clearing or pausing between checks:
+
+| Checkpoint | Required totals | Failure |
+| --- | --- | --- |
+| After routing and logic recheck | All zero | `Handover { before_chain: true, … }`, no chain |
+| After reset and descriptor preparation, before start | All zero | `PreStartEdges`, no chain |
+| After successful finite stop | Command table | `Counts` |
+| After cleanup, before probe disconnect | Unchanged since stop | `Handover { before_chain: false, … }` with cleanup result |
+
+Reads are sequential. Each pad is observable only until its input buffer
+is disabled during detachment. A released GPIO0 can rise from external
+pull-up or noise. A count cannot distinguish that from a driven edge.
+Stop on either, retain the log and investigate before another run. Do
+not subtract an assumed release edge. A match cannot exclude glitches,
+compensating errors or activity outside the observed interval.
+
+A successful finish checks total EOF and TX idle, requests stop, clears
+TX_START and checks idle and TX_START again before clearing DMA pending.
+On failure, cleanup attempts stop and detaches even if stop fails.
+Storage stays claimed. Neither detachment nor a timeout proves DMA stopped.
+
+## Physical qualification with a scope
 
 PCNT units count CL rising edges, CL rising edges with SPH low, LE rising
 edges, and CL rising edges with D0 high or D1 high. Connect a multi-channel
@@ -109,40 +158,69 @@ Trigger on CKV/CL for each command and capture:
 4. End of chain and route release: capture the final LE/CKV/SPH edge,
    DMA stop, output disable and route disconnect; verify no trailing clock
    or data burst, no unexpected drive, pads return low/high-impedance, and
-   OE/GMODE/SPV/PWRUP/VCOM never assert. This physical route-release
-   behavior is not observable by PCNT windows and must be checked by scope.
+   OE/GMODE/SPV/PWRUP/VCOM never assert. Use the scope to distinguish
+   active drive from passive transitions at release.
 5. Shutdown: confirm digital shutdown evidence in serial and, where
    accessible, rail decay after the guarded dwell. Digital indicators are
    not analog rail measurements.
 
-## Staged authorization procedure
+## Before either procedure
 
-1. Verify exact commit, green CI and completed independent Codex review;
-   confirm board revision/jumpers, backup/recovery, and that the operator
-   explicitly authorizes logic-only routed testing. Do not run any test
-   from an unreviewed build or without the scope plan.
-2. Build and record ELF identity:
+The earlier review of `b149774` predates the handover checks.
+Review the revised firmware and procedure together before use. Verify a clean checkout,
+green CI and completed independent review for the exact build revision.
+Record board revision, jumpers, known-good full-flash backup and ROM
+recovery method. Obtain explicit operator approval for the selected
+procedure, revision and stages before flashing or routing. No unattended
+commands or retries.
 
-   ```sh
-   cargo +esp build --release --example uniform_logic --features explicit-uniform-logic --target xtensa-esp32-none-elf -Zbuild-std=core
-   espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-format serial <ELF>
-   ```
+```sh
+git rev-parse HEAD
+git status --short
+. "$HOME/export-esp.sh"
+rustc +esp -Vv
+cargo +esp build --release --example uniform_logic --features explicit-uniform-logic --target xtensa-esp32-none-elf -Zbuild-std=core
+ELF=target/xtensa-esp32-none-elf/release/examples/uniform_logic
+sha256sum Cargo.lock "$ELF"
+```
 
-3. Confirm `Initialize: Ok(()); state=Idle`, PSRAM not used, no panel
-   power action at boot, and the command menu. Do not send any ARM command
-   until the scope is connected and armed.
-4. Run `ARM UNIFORM 1` first. Stop immediately on any count mismatch,
-   scope violation, unexpected clock/control level, fault or uncertainty.
-   Record serial report, ELF hash, toolchain/lockfile and full scope
-   captures. Do not retry an uncertain operation.
-5. Reset before each subsequent row count; run 2, 32 then 720 only after
-   the previous path passes. For 720, compare PCNT modulo 65536 and exact
-   scope edge totals. A successful command reports the `UniformLogicReport`
-   counts and ends `state=Faulted` with verified digital shutdown; reset is
-   still required before another run.
-6. Only after logic-only counts, route assertion/release, physical timing
-   and shutdown evidence are reviewed may a separate bias/OE/SPV vertical
-   start stage be proposed. This document grants no bias, OE, SPV,
-   powered-refresh or optical authorization. Preserve the existing
-   production transport as the fallback; do not merge this experiment on
-   detached/benchmark evidence alone.
+Archive the lockfile and ELF. After approval, verify the serial port and
+flash with `espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-format serial "$ELF"`.
+
+### Instrument-free functional check
+
+1. Save timestamped serial output from boot. Require
+   `Initialize: Ok(()); state=Idle` and the command menu. Confirm
+   `STATUS` returns `State: Idle`. Leave bias, OE, GMODE and SPV inactive.
+2. Enter only `ARM UNIFORM 1`. Require an **Ok** report with the requested
+   row count and all five table values, followed by `state=Faulted`.
+   Success includes verified digital cleanup. Faulted alone proves nothing.
+   Record `operation_us` for the whole call including logic activation,
+   chain and shutdown. It excludes serial printing and cannot establish
+   row cadence.
+3. After reviewing each pass, reset and repeat step 1 before each next
+   approved command, in order, one per boot —
+   `ARM UNIFORM 2`, `ARM UNIFORM 32`, `ARM UNIFORM 720`. Compare the
+   720-row residues even if every shorter run passed. For repeatability,
+   compare independent approved passes of the same stage and ELF.
+4. Stop at functional evidence. These totals cannot establish row order,
+   all lane values, clock timing, handover edges, panel-side setup/hold,
+   analog rail levels or optical exposure. Keep physical qualification open.
+
+### Instrumented check
+
+Obtain separate approval and arm the scope **before** each command.
+Follow the same boot, order and serial checks, adding every capture above.
+Require exact physical totals including the unwrapped 720-row counts,
+correct order and no extra clocks on assertion or release. Archive traces
+with each serial log. Review timing against the specification separately.
+
+### Stop conditions for both procedures
+
+Stop on any error, unexpected reset, missing output, mismatch, abnormal
+timing, unexpected control activity or uncertainty. Preserve the complete
+primary and cleanup reports. Do not reset to retry or advance.
+`RECOVER` is for supervised containment only. Re-establish safe shutdown
+before any further work. Keep the native transport as fallback.
+Neither procedure authorizes vertical start, bias, OE, powered refresh
+or optical testing.

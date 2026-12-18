@@ -23,6 +23,16 @@ pub(crate) enum UniformPlan {
     Uniform720,
 }
 
+impl UniformCounts {
+    pub(crate) const ZERO: Self = Self {
+        cl: 0,
+        sph_low: 0,
+        le: 0,
+        d0_high: 0,
+        d1_high: 0,
+    };
+}
+
 impl UniformPlan {
     pub(crate) const ALL: [Self; 4] = [
         Self::Single,

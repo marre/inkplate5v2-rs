@@ -29,6 +29,12 @@ pub(crate) enum Error<I, T> {
         primary: T,
         cleanup: Cleanup<I, T>,
     },
+    Handover {
+        before_chain: bool,
+        expected: UniformCounts,
+        actual: UniformCounts,
+        cleanup: Cleanup<I, T>,
+    },
     Counts {
         plan: UniformPlan,
         expected: UniformCounts,
@@ -45,6 +51,7 @@ pub(crate) trait UniformLogicScan: ScanControl {
     fn configure_explicit(&mut self) -> Result<(), Self::Error>;
     fn route_explicit_idle(&mut self) -> Result<(), Self::Error>;
     fn attach_uniform_probe(&mut self, probe: &mut Self::Probe) -> Result<(), Self::Error>;
+    fn uniform_counts(&self, probe: &Self::Probe) -> UniformCounts;
     fn measure_uniform_chain(
         &mut self,
         plan: UniformPlan,
@@ -83,6 +90,12 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
+        if let Err(primary) = self.scan.attach_uniform_probe(probe) {
+            return Err(Error::Transport {
+                primary,
+                cleanup: self.cleanup(delay, now_ms),
+            });
+        }
         if let Err(primary) = self.scan.route_explicit_idle() {
             return Err(Error::Transport {
                 primary,
@@ -95,9 +108,12 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
-        if let Err(primary) = self.scan.attach_uniform_probe(probe) {
-            return Err(Error::Transport {
-                primary,
+        let initial = self.scan.uniform_counts(probe);
+        if initial != UniformCounts::ZERO {
+            return Err(Error::Handover {
+                before_chain: true,
+                expected: UniformCounts::ZERO,
+                actual: initial,
                 cleanup: self.cleanup(delay, now_ms),
             });
         }
@@ -127,6 +143,17 @@ impl<I: I2c, T: UniformLogicScan> Controller<I, T> {
             });
         }
         let cleanup = self.cleanup(delay, now_ms);
+        // Each pad's input buffer was disabled during detachment. Read
+        // the accumulated totals before the board disconnects PCNT.
+        let final_counts = self.scan.uniform_counts(probe);
+        if final_counts != counts {
+            return Err(Error::Handover {
+                before_chain: false,
+                expected: counts,
+                actual: final_counts,
+                cleanup,
+            });
+        }
         if !cleanup.verified() {
             return Err(Error::Shutdown(cleanup));
         }
@@ -149,6 +176,10 @@ mod tests {
         measure_calls: usize,
         quiesce_calls: usize,
         fail_configure: bool,
+        fail_attach: bool,
+        fail_stop: bool,
+        initial: UniformCounts,
+        released: Option<UniformCounts>,
         fail_route: bool,
         fail_measure: bool,
         counts: Option<UniformCounts>,
@@ -165,6 +196,10 @@ mod tests {
                 measure_calls: 0,
                 quiesce_calls: 0,
                 fail_configure: false,
+                fail_attach: false,
+                fail_stop: false,
+                initial: UniformCounts::ZERO,
+                released: None,
                 fail_route: false,
                 fail_measure: false,
                 counts: None,
@@ -183,6 +218,9 @@ mod tests {
         fn quiesce(&mut self) -> Result<(), Self::Error> {
             self.quiesce_calls += 1;
             self.event.set(Some(Event::Stop));
+            if self.fail_stop {
+                return Err(ErrorKind::Other);
+            }
             Ok(())
         }
     }
@@ -200,6 +238,7 @@ mod tests {
         }
 
         fn route_explicit_idle(&mut self) -> Result<(), Self::Error> {
+            assert_eq!(self.attach_calls, 1);
             self.route_calls += 1;
             self.event.set(Some(Event::Idle));
             if self.fail_route {
@@ -210,8 +249,24 @@ mod tests {
         }
 
         fn attach_uniform_probe(&mut self, _: &mut ()) -> Result<(), Self::Error> {
+            assert_eq!(self.configure_calls, 1);
+            assert_eq!(self.route_calls, 0);
             self.attach_calls += 1;
+            if self.fail_attach {
+                return Err(ErrorKind::Other);
+            }
             Ok(())
+        }
+
+        fn uniform_counts(&self, _: &()) -> UniformCounts {
+            assert_eq!(self.route_calls, 1);
+            if self.quiesce_calls == 0 {
+                assert_eq!(self.measure_calls, 0);
+                self.initial
+            } else {
+                self.released
+                    .unwrap_or_else(|| self.last_plan.unwrap().expected_counts())
+            }
         }
 
         fn measure_uniform_chain(
@@ -335,6 +390,68 @@ mod tests {
                     .is_err()
             );
             assert_eq!(c.scan.quiesce_calls, 1);
+        }
+    }
+
+    #[test]
+    fn probe_failure_prevents_routing() {
+        let event = Cell::new(None);
+        let time = Cell::new(0);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.scan.fail_attach = true;
+        let result = c.uniform_logic(1, &mut (), &mut delay, || time.get());
+        assert!(matches!(result, Err(Error::Transport { cleanup, .. }) if cleanup.verified()));
+        assert_eq!(
+            (
+                c.scan.route_calls,
+                c.scan.measure_calls,
+                c.scan.quiesce_calls
+            ),
+            (0, 0, 1)
+        );
+        assert_eq!(c.state(), State::Faulted);
+    }
+
+    #[test]
+    fn unexpected_handover_clock_stops_progress_and_preserves_cleanup() {
+        for (before, fail_stop) in [(true, false), (false, false), (false, true)] {
+            let event = Cell::new(None);
+            let time = Cell::new(0);
+            let mut c = controller(&event);
+            let mut delay = Delay(&time);
+            c.initialize(&mut delay, || time.get()).unwrap();
+            c.scan.fail_stop = fail_stop;
+            if before {
+                c.scan.initial.cl = 1;
+            } else {
+                c.scan.released = Some(UniformCounts {
+                    cl: 337,
+                    sph_low: 320,
+                    le: 1,
+                    d0_high: 320,
+                    d1_high: 0,
+                });
+            }
+            let Err(Error::Handover {
+                before_chain,
+                expected,
+                actual,
+                cleanup,
+            }) = c.uniform_logic(1, &mut (), &mut delay, || time.get())
+            else {
+                panic!("expected handover failure")
+            };
+            assert_eq!(before_chain, before);
+            assert_eq!(expected.cl, if before { 0 } else { 336 });
+            assert_eq!(actual.cl, expected.cl + 1);
+            assert_eq!(cleanup.transport.is_err(), fail_stop);
+            assert_eq!(cleanup.verified(), !fail_stop);
+            assert_eq!(c.scan.measure_calls, usize::from(!before));
+            assert_eq!(c.scan.quiesce_calls, 1);
+            assert_eq!((c.bus.out, c.bus.gate), (0xc0, 0xfe));
+            assert_eq!(c.state(), State::Faulted);
         }
     }
 

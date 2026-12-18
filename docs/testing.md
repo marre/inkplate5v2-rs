@@ -21,8 +21,9 @@ Use independent expected values, protocol traces or documented reference vectors
 ## Device validation gates
 
 The separate [explicit uniform logic-only qualification](uniform-logic-qualification.md)
-prepares single/two/32/720-row routed checks with an operator scope plan and
-requires explicit authorization before any routed test. It remains
+separates instrument-free 1/2/32/720-row functional checks from physical
+scope qualification. Each requires explicit authorization. A functional
+pass leaves the physical gate open. The experiment remains
 logic-only; bias, OE, SPV and refresh are not authorized there.
 
 Current development is staged; this document does not authorize energizing hardware. Do not flash unreviewed firmware, bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), a reviewed build and a safe test procedure before device work.
