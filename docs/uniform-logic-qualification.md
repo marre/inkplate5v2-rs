@@ -1,6 +1,6 @@
 # Explicit uniform logic-only qualification
 
-**Blocked at 32 rows on 2026-12-18.** One row and both two-row patterns
+**Blocked at 32 rows on 2026-12-18.** One row and all two-row controls
 passed on the attached ESP32 v3.1 board after the GPIO0 handover change.
 The 32-row test consistently counted one row before release. Leave 720
 rows and powered stages closed. This document grants no authorization.
@@ -13,10 +13,11 @@ rows and powered stages closed. This document grants no authorization.
 | [86e8c59](evidence/pr71/86e8c59.log) | Three samples from 162 to 611 µs all showed 336 CL and one LE. |
 | [e8e5ace](evidence/pr71/e8e5ace.log) | Alternating two addresses gave the same result. Reverted in ec3e333. |
 | [a9fa15a](evidence/pr71/a9fa15a.log) | Both asymmetric and identical two-row payloads passed with consecutive addresses. |
+| [46b92c6](evidence/pr71/46b92c6.log) | Two identical rows also passed with a shared buffer. |
 
 All sessions ended with verified digital cleanup. The single-address
 firmware rebuilt at ec3e333 matched the 86e8c59 ELF hash. The latest
-flashed firmware was a9fa15a. The discrepancy between transfer time
+flashed firmware was 46b92c6. The discrepancy between transfer time
 and observed counts remains unexplained. No external instruments were
 available to distinguish output behavior from counter behavior.
 
@@ -487,3 +488,29 @@ three pass, on a fresh boot send `ARM UNIFORM 2 REPEAT` once. Require
 same five totals as `ARM UNIFORM 2 AA`. The unused second slot now
 carries 0x55 to detect unintended linear access. The data intended for
 transmission are unchanged. End this session after the comparison.
+
+### 2026-12-18 repeated address passed at two rows
+
+[Serial log](evidence/pr71/46b92c6.log) for
+`46b92c6988702267bcbeb70dcb8b30397dae3710`. Same board, toolchain,
+lockfile and release procedure. Verified ELF SHA-256
+`2a0a02d50200eb2a877441ce02af6732ef03519e2605e2e3a276815bd36f8fbe`.
+Each command started on a fresh boot with successful initialization and
+Idle STATUS. All four passed the count, GPIO0 release and digital
+shutdown checks. Final STATUS confirmed Faulted.
+
+| Command suffix | CL | SPH-low | LE | D0 high | D1 high | Chain µs | Whole operation µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 336 | 320 | 1 | 320 | 0 | 150 | 604487 |
+| 2 | 672 | 640 | 2 | 320 | 320 | 167 | 604508 |
+| 2 AA | 672 | 640 | 2 | 0 | 640 | 168 | 604490 |
+| 2 REPEAT | 672 | 640 | 2 | 0 | 640 | 170 | 604542 |
+
+Reusing the same address for two descriptors did not reproduce the
+one-row plateau. The repeated pair matches the failing 32-row plan's
+payload, slot-zero reuse and unused slot-one trap. The second descriptor
+ends the pair but links onward in the longer chain. A useful next test
+is a short intermediate chain with the same pattern and repeated slot,
+keeping the count checks and finite EOF requirement. This build did not
+exercise 32 or 720 rows. No bias, OE, SPV, refresh, analog or optical
+measurement was requested.
