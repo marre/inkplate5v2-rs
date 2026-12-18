@@ -513,3 +513,57 @@ time with two producers still leaves gaps between blocks.
 These are detached transfer times. WDT-3.15 mitigation and sustained
 stress remain open. No panel routing, bias, physical clock measurement,
 analog rail measurement or optical test was performed.
+
+## Detached input locality controls
+
+Build the release demo with `--features explicit-input-controls` for
+40 MHz Evenodd. Use one command per boot after Idle and both generation
+checks. The ordinary `explicit-frame-demo` and single-core Normal
+control do not allocate the staging window.
+
+| Command | Phase-zero input for each 640-row stream trial |
+| --- | --- |
+| BENCH STREAM ALL | Original PSRAM rows 0 through 639 |
+| BENCH PSRAM WINDOW | PSRAM rows 320 through 351, cycled 20 times |
+| BENCH SRAM WINDOW | Same changing rows copied once to internal SRAM |
+| BENCH SRAM REPEAT | 32 identical chart rows 112 through 143 in SRAM, cycled 20 times |
+
+The same direct fused kernel reads contiguous halves for all producer
+cases. The repeated control retains the 20 KiB address footprint.
+The 5,760-row encoder comparison still uses the full PSRAM chart.
+Before staging, PRO expands the original chart independently for
+validation. `copy_prepare_us` covers that reference. `stage_us` covers
+one 20,480-byte input copy, outside the timed stream. The byte comparison
+and validation pass warm the window. Adding one staging cost models only
+this repeated window, not 20 changing blocks with concurrent DMA.
+The existing 96 KiB arena holds two full 32-row output slots, so neither
+can hold shared input while the other drains and the inactive one fills.
+
+The linked control ELF has 138,000 bytes of BSS and 1,836 bytes of data.
+The 32-byte aligned input starts at 0x3ffb2d80. The CPU0 linker stack
+range is 0x3ffd2250 through 0x3ffe0000 exclusive (56,752 bytes, down
+from 77,280 in the earlier 4aa4242 ELF). This is a linker reservation,
+not a measured high-water mark. The 8 KiB APP stack is unchanged.
+
+### Clock and watchdog gates
+
+[WDT-3.15](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32/03-errata-description/esp32/watchdog-issue-caused-by-live-lock.html)
+applies to the observed v3.1 silicon. Three simultaneous external bus
+misses on one cache set can stall both cores. Ordinary interrupts may
+release contention outside critical sections. With lower interrupts
+masked, Espressif specifies coordinated level 4 or 5 handlers on both
+cores using one timer and staged execution. The pinned HAL startup and
+demo do not install that workaround. In the control ELF,
+`xtensa-esp32-elf-nm` resolves both level handlers to DefaultHandler at
+0x400d8b98. TIMG1 watchdog reset and IRAM placement do not implement
+the protocol. Keep powered dual-core scanning blocked.
+
+The [board BOM](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/blob/7450a321c3beac884dd3053d08eb61ed80828e30/OUTPUTS/V1.1.0/Soldered%20Inkplate%205%20Gen2%20BOM.csv)
+names U11 only as ESP32-WROVER. The [WROVER-E ordering table](https://documentation.espressif.com/esp32-wrover-e_esp32-wrover-ie_datasheet_en.pdf#page=3)
+lists N4R8 with 4 MB flash and 8 MB PSRAM. The 4 MiB mapped window
+does not identify the fitted PSRAM. The [pinned HAL](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/psram/esp32.rs#L400-L412)
+offers PsramCacheF80mS80m and routes SPICLK directly. The default is
+F80mS40m. [Espressif's classic ESP32 driver](https://github.com/espressif/esp-idf/blob/v5.4.2/components/esp_psram/esp32/esp_psram_impl_quad.c#L922-L961)
+requires an extra SPI host for certain 32 Mbit 1.8 V parts at 80 MHz.
+Confirm the module variant before enabling that experiment. Do not
+reserve an application SPI host or change registers to bypass this gate.

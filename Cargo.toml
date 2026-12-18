@@ -19,6 +19,7 @@ embedded-graphics-core = { version = "0.4.1", default-features = false }
 default = []
 encoded-demo = ["demo"]
 explicit-frame-demo = ["demo"]
+explicit-input-controls = ["explicit-frame-demo"]
 explicit-normal-control = ["explicit-frame-demo"]
 transport-profile = ["encoded-demo"]
 iram-transport = ["esp32"]

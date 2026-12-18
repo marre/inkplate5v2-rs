@@ -295,6 +295,8 @@ impl Slot {
 }
 
 struct Inputs<'a> {
+    #[cfg(feature = "explicit-input-controls")]
+    input: crate::StreamInput,
     source: SourceRows,
     expanded: &'a [u8],
     phase: FusedPhase,
@@ -302,7 +304,10 @@ struct Inputs<'a> {
 
 impl Inputs<'_> {
     fn block(&self, index: usize, rows: usize) -> (SourceRows, &[u8]) {
+        #[cfg(not(feature = "explicit-input-controls"))]
         let first = index * rows;
+        #[cfg(feature = "explicit-input-controls")]
+        let first = self.input.first(index, rows);
         let end = first + rows;
         (
             &self.source[first..end],
@@ -333,6 +338,8 @@ impl DetachedScan<'_> {
         descriptors: &mut [DmaDescriptor],
     ) -> Result<StreamReport, TransferError> {
         let StreamRequest {
+            #[cfg(feature = "explicit-input-controls")]
+            input,
             copy_storage,
             worker,
         } = request;
@@ -351,13 +358,50 @@ impl DetachedScan<'_> {
             reference.encode(row, &mut logical);
             encode_drive(&logical, dest);
         }
+        let copy_prepare_us = elapsed(start)?;
+        let expanded = &*copy_storage;
+        #[cfg(feature = "explicit-input-controls")]
+        let (source, expanded, stage_us) = {
+            use crate::StreamInput;
+            let range = input.range();
+            // Always validate against the independently encoded original
+            // PSRAM chart, never against a potentially bad staged copy.
+            let expanded = &expanded[range.start * ROW_STREAM_BYTES..range.end * ROW_STREAM_BYTES];
+            let original = &source[range];
+            let (selected, stage_us) = match input {
+                StreamInput::Full | StreamInput::PsramWindow => (original, 0),
+                StreamInput::SramWindow | StreamInput::SramRepeated => {
+                    #[repr(align(32))]
+                    struct Window([[u8; ROW_BYTES]; 32]);
+                    static mut STAGED: Window = Window([[0; ROW_BYTES]; 32]);
+                    // SAFETY: explicit_inner permanently claims this path once
+                    // before calling stream_matrix. After this copy only shared
+                    // static references escape, including on worker timeout.
+                    let staged = unsafe { &mut *core::ptr::addr_of_mut!(STAGED.0) };
+                    let start = now_us();
+                    staged.copy_from_slice(black_box(original));
+                    let stage_us = elapsed(start)?;
+                    if black_box(&staged[..]) != original {
+                        return Err(TransferError::ExplicitEncoding);
+                    }
+                    (&staged[..], stage_us)
+                }
+            };
+            (selected, expanded, stage_us)
+        };
         let inputs = Inputs {
+            #[cfg(feature = "explicit-input-controls")]
+            input,
             source,
-            expanded: copy_storage,
+            expanded,
             phase: FusedPhase::new(0).ok_or(TransferError::ExplicitEncoding)?,
         };
         let mut report = StreamReport {
-            copy_prepare_us: elapsed(start)?,
+            copy_prepare_us,
+            #[cfg(feature = "explicit-input-controls")]
+            input,
+            #[cfg(feature = "explicit-input-controls")]
+            stage_us,
             dual_requested: worker.is_some(),
             trials: [None; 21],
         };

@@ -50,6 +50,18 @@ fn required_psram() -> usize {
     base
 }
 
+#[cfg(feature = "explicit-frame-demo")]
+fn detached_command(command: &[u8]) -> bool {
+    match command {
+        b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" => true,
+        _ if cfg!(feature = "explicit-normal-control") => false,
+        b"BENCH STREAM ALL" => true,
+        #[cfg(feature = "explicit-input-controls")]
+        b"BENCH PSRAM WINDOW" | b"BENCH SRAM WINDOW" | b"BENCH SRAM REPEAT" => true,
+        _ => false,
+    }
+}
+
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
@@ -255,6 +267,14 @@ fn main() -> ! {
             " | BENCH STREAM ALL"
         }
     );
+    #[cfg(all(
+        feature = "explicit-input-controls",
+        not(feature = "explicit-normal-control")
+    ))]
+    let _ = writeln!(
+        serial,
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT"
+    );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
@@ -280,16 +300,17 @@ fn main() -> ! {
                 } else if len != 0 {
                     match &line[..len] {
                         #[cfg(feature = "explicit-frame-demo")]
-                        b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" | b"BENCH STREAM ALL"
-                            if board.state() == BoardState::Idle
-                                && !(cfg!(feature = "explicit-normal-control")
-                                    && &line[..len] == b"BENCH STREAM ALL") =>
+                        command
+                            if board.state() == BoardState::Idle && detached_command(command) =>
                         {
                             logic_passed = false;
                             bias_passed = false;
                             watchdog.feed();
                             pattern::draw(&mut fb, false);
-                            let all = &line[..len] == b"BENCH STREAM ALL";
+                            let all = !matches!(
+                                command,
+                                b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE"
+                            );
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
                             let offset =
                                 required_psram() - FRAME_BYTES - inkplate5v2::COPY_STORAGE_BYTES;
@@ -316,6 +337,13 @@ fn main() -> ! {
                                 );
                             }
                             let request = streaming.then_some(inkplate5v2::StreamRequest {
+                                #[cfg(feature = "explicit-input-controls")]
+                                input: match command {
+                                    b"BENCH PSRAM WINDOW" => inkplate5v2::StreamInput::PsramWindow,
+                                    b"BENCH SRAM WINDOW" => inkplate5v2::StreamInput::SramWindow,
+                                    b"BENCH SRAM REPEAT" => inkplate5v2::StreamInput::SramRepeated,
+                                    _ => inkplate5v2::StreamInput::Full,
+                                },
                                 copy_storage,
                                 worker: if all { worker.as_mut() } else { None },
                             });

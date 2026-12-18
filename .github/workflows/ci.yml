@@ -47,3 +47,5 @@ jobs:
         run: cargo build --release --example demo --features explicit-frame-demo --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build detached single-core Normal control
         run: cargo build --release --example demo --features explicit-normal-control --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build detached input locality controls
+        run: cargo build --release --example demo --features explicit-input-controls --target xtensa-esp32-none-elf -Zbuild-std=core

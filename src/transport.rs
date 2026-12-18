@@ -275,6 +275,8 @@ pub(crate) mod probe;
 /// the production board. The static input to the benchmark is immutable.
 #[cfg(feature = "explicit-frame-demo")]
 pub struct StreamRequest<'a, 'd> {
+    #[cfg(feature = "explicit-input-controls")]
+    pub input: crate::StreamInput,
     pub copy_storage: &'a mut [u8],
     pub worker: Option<&'a mut esp_hal::system::AppCoreGuard<'d>>,
 }

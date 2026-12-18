@@ -37,3 +37,12 @@ fn chart_covers_all_shades_and_native_detail() {
     pattern::draw(&mut Framebuffer::new(&mut image).unwrap(), true);
     assert!(normal.iter().zip(&image).all(|(&a, &b)| a == !b));
 }
+
+#[test]
+fn locality_inputs_have_changing_and_repeated_rows() {
+    let mut image = vec![0; FRAME_BYTES];
+    pattern::draw(&mut Framebuffer::new(&mut image).unwrap(), false);
+    let rows = image.as_chunks::<{ WIDTH / 2 }>().0;
+    assert!(rows[320..352].windows(2).all(|pair| pair[0] != pair[1]));
+    assert!(rows[112..144].iter().all(|row| row == &rows[112]));
+}

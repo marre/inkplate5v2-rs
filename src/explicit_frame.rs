@@ -22,6 +22,32 @@ pub(crate) const HALF_BYTES: usize = 16 * ROW_STREAM_BYTES;
 pub(crate) const STREAM_BYTES: usize = 4 * HALF_BYTES;
 pub const COPY_STORAGE_BYTES: usize = STREAM_ROWS * ROW_STREAM_BYTES;
 
+/// Detached source-locality controls. All windows divide the 640-row
+/// trial and contain a whole number of each supported block size.
+#[cfg(any(test, feature = "explicit-input-controls"))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreamInput {
+    Full,
+    PsramWindow,
+    SramWindow,
+    SramRepeated,
+}
+
+#[cfg(any(test, feature = "explicit-input-controls"))]
+impl StreamInput {
+    pub(crate) const fn range(self) -> core::ops::Range<usize> {
+        match self {
+            Self::Full => 0..STREAM_ROWS,
+            Self::PsramWindow | Self::SramWindow => 320..352,
+            Self::SramRepeated => 112..144,
+        }
+    }
+
+    pub(crate) fn first(self, index: usize, rows: usize) -> usize {
+        index * rows % self.range().len()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamKind {
     Prefilled,
@@ -109,6 +135,10 @@ impl StreamTrial {
 
 #[derive(Debug)]
 pub struct StreamReport {
+    #[cfg(feature = "explicit-input-controls")]
+    pub input: StreamInput,
+    #[cfg(feature = "explicit-input-controls")]
+    pub stage_us: u64,
     pub copy_prepare_us: u64,
     pub dual_requested: bool,
     pub trials: [Option<StreamTrial>; 21],
@@ -263,6 +293,25 @@ mod tests {
         scanline::pack_gray_row,
         waveform::{GrayPhase, PHASES},
     };
+
+    #[test]
+    fn source_windows_keep_every_block_contiguous_and_in_order() {
+        for (input, start, period) in [
+            (StreamInput::Full, 0, 640),
+            (StreamInput::PsramWindow, 320, 32),
+            (StreamInput::SramWindow, 320, 32),
+            (StreamInput::SramRepeated, 112, 32),
+        ] {
+            for rows in STREAM_SIZES {
+                let actual = (0..640 / rows).flat_map(|i| {
+                    let first = input.range().start + input.first(i, rows);
+                    assert!(first + rows <= input.range().end);
+                    first..first + rows
+                });
+                assert!(actual.eq((start..start + period).cycle().take(640)));
+            }
+        }
+    }
 
     #[test]
     fn stream_sizes_partition_equal_work() {

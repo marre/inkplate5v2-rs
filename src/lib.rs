@@ -105,3 +105,7 @@ pub use explicit_frame::{
 #[cfg(all(feature = "explicit-frame-demo", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use transport::StreamRequest;
+
+#[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::StreamInput;
