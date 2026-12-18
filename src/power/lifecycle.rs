@@ -393,6 +393,7 @@ pub(crate) enum ExplicitError<I, T> {
 impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
     pub(crate) fn detached_explicit_frames(
         &mut self,
+        frame: crate::Frame<'_>,
     ) -> Result<crate::ExplicitFrameReport, ExplicitError<I::Error, crate::transport::ScanError>> {
         if self.state != State::Idle {
             return Err(ExplicitError::InvalidState);
@@ -402,7 +403,7 @@ impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
         if !matches!(before, Ok(true)) {
             return Err(ExplicitError::Preflight(before));
         }
-        let result = self.scan.detached_explicit_frames();
+        let result = self.scan.detached_explicit_frames(frame);
         let after = inspect(&mut self.bus).map(|s| cold_start::prepared(&s));
         match result {
             Err(primary) => Err(ExplicitError::Transfer {

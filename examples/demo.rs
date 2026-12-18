@@ -127,11 +127,12 @@ fn main() -> ! {
         let mut byte = [0];
         let _ = serial.read(&mut byte);
     }
+    #[cfg(not(feature = "explicit-frame-demo"))]
     let _ = writeln!(
         serial,
         "Commands: ARM TIMING CHECK | ARM LOGIC CHECK | ARM BIAS CHECK | ARM DEMO NORMAL | ARM DEMO INVERT | BENCH ROWS | BENCH LUTS | BENCH DMA | BENCH ENCODED | BENCH LOCALITY | STATUS | RECOVER"
     );
-    #[cfg(feature = "encoded-demo")]
+    #[cfg(all(feature = "encoded-demo", not(feature = "explicit-frame-demo")))]
     let _ = writeln!(
         serial,
         "Extra commands: ARM ENCODED FLASH | ARM ENCODED PSRAM"
@@ -139,7 +140,7 @@ fn main() -> ! {
     #[cfg(feature = "explicit-frame-demo")]
     let _ = writeln!(
         serial,
-        "DETACHED EXPERIMENT: BENCH EXPLICIT FRAME only; panel commands refused"
+        "DETACHED EXPERIMENT: BENCH EXPLICIT FRAME | STATUS | RECOVER"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -170,7 +171,8 @@ fn main() -> ! {
                             logic_passed = false;
                             bias_passed = false;
                             watchdog.feed();
-                            let result = board.display().detached_explicit_frames();
+                            pattern::draw(&mut fb, false);
+                            let result = board.display().detached_explicit_frames(fb.as_frame());
                             let _ = writeln!(
                                 serial,
                                 "Explicit frame: {result:?}; state={:?}",
@@ -190,6 +192,9 @@ fn main() -> ! {
                                 .as_ref()
                                 .is_some_and(|r| r.digital_shutdown_verified());
                             let _ = writeln!(serial, "Digital shutdown verified: {verified}");
+                        }
+                        _ if cfg!(feature = "explicit-frame-demo") => {
+                            let _ = writeln!(serial, "Detached experiment: command refused");
                         }
                         #[cfg(feature = "encoded-demo")]
                         b"BENCH LOCALITY" if board.state() == BoardState::Idle => {

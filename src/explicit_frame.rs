@@ -126,6 +126,9 @@ pub struct FrameTrial {
 #[derive(Debug)]
 pub struct ExplicitFrameReport {
     pub trials: [FrameTrial; 3],
+    pub fused_rows: usize,
+    pub fused_encode_us: u64,
+    pub reference_validation_us: u64,
     pub clkm_conf: u32,
     pub sample_rate_conf: u32,
     pub fifo_conf: u32,
@@ -144,6 +147,7 @@ mod tests {
         assert!(clock_matches(0x0010_8102));
         assert!(!clock_matches(0x0010_4005));
         assert_eq!(ROW_STREAM_BYTES, 1536);
+        assert_eq!(Plan::ALL.map(Plan::rows), [2, 32, 720]);
         for plan in Plan::ALL {
             for i in 0..plan.rows() {
                 let (slot, next) = plan.entry(i).unwrap();

@@ -275,9 +275,10 @@ pub(crate) mod probe;
 impl ScanSlot<'_> {
     pub(crate) fn detached_explicit_frames(
         &mut self,
+        frame: crate::Frame<'_>,
     ) -> Result<crate::ExplicitFrameReport, ScanError> {
         self.active()?
-            .detached_explicit_frames()
+            .detached_explicit_frames(frame)
             .map_err(ScanError::Transfer)
     }
 }

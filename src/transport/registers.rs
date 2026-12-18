@@ -119,6 +119,8 @@ pub(crate) enum TransferError {
     ExplicitProfile,
     #[cfg(feature = "explicit-frame-demo")]
     ExplicitStorage,
+    #[cfg(feature = "explicit-frame-demo")]
+    ExplicitEncoding,
     Poll(PollError),
     Stop(StopFailure),
 }

@@ -146,7 +146,14 @@ After an operator-authorized flash, confirm checked initialization and
 Idle. Send BENCH EXPLICIT FRAME. Record full report, register readbacks,
 ELF SHA-256, toolchain and final Faulted status. Do not send ARM LOGIC
 CHECK in this build; the standard regression uses the ordinary build.
-No device test has been performed by this change. Fused encoder is
-host-tested by independent vectors but not yet performance-measured;
-CI and independent review are pending. Routed/powered integration,
+The command also benchmarks direct fused encoding of eight variable
+image phases from the demo PSRAM chart into internal SRAM before
+starting DMA. It separately times a full reference comparison of
+every row; fixed tails are initialized once for the fused path.
+These times exclude chart drawing and concurrent DMA contention.
+
+No device test has been performed by this change. Host regression
+tests are supplied but have not been executed in the editing
+environment (no Rust toolchain). CI and independent review are
+pending. Routed/powered integration,
 physical timing and PGOOD response remain intentionally blocked.

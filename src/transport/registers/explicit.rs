@@ -4,14 +4,20 @@
 
 use super::{FailedTransfer, TransferError, now_us, request_link_stop, reset_stopped};
 use crate::{
-    ExplicitFrameReport, FrameTrial,
+    ExplicitFrameReport, Frame, FrameTrial, ROW_BYTES,
     dma_poll::{PollError, completed, wait, wait_edge},
-    explicit_frame::{Plan, ROW_STREAM_BYTES, STAGED_BYTES, clock_matches, encode_drive},
+    explicit_frame::{
+        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES, clock_matches, encode_drive,
+        initialize_tail,
+    },
     row_attempt::{Failure, TransferState},
     transport::DetachedScan,
-    waveform::DRIVE_ROW_BYTES,
+    waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES},
 };
-use core::sync::atomic::{AtomicBool, Ordering, fence};
+use core::{
+    hint::black_box,
+    sync::atomic::{AtomicU32, Ordering, fence},
+};
 use esp_hal::{
     delay::Delay,
     dma::DmaDescriptor,
@@ -22,7 +28,7 @@ use esp_hal::{
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
 // attempt never returns a reference, even if stop cannot be established.
-static CLAIMED: AtomicBool = AtomicBool::new(false);
+static CLAIMED: AtomicU32 = AtomicU32::new(0);
 
 fn configure() -> Result<(), TransferError> {
     let regs = I2S1::regs();
@@ -109,33 +115,80 @@ fn prepare(
     Ok(base as usize)
 }
 
+// CPU-only on the same two internal DMA row slots, before the first
+// transfer. Validation is timed separately and compares every expanded
+// row to the existing logical encoder plus scalar timing packer.
+fn benchmark_encoder(frame: Frame<'_>, rows: &mut [u8]) -> Result<(u64, u64), TransferError> {
+    let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
+    let (first, rest) = rows.split_at_mut(ROW_STREAM_BYTES);
+    let first: &mut [u8; ROW_STREAM_BYTES] =
+        first.try_into().map_err(|_| TransferError::ExplicitStorage)?;
+    let second: &mut [u8; ROW_STREAM_BYTES] =
+        rest.try_into().map_err(|_| TransferError::ExplicitStorage)?;
+    initialize_tail(first);
+    let start = now_us();
+    for index in 0..PHASES - 1 {
+        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+        for row in source {
+            phase.fill_active(black_box(row), first);
+            black_box(&*first);
+        }
+    }
+    let encode_us = now_us()
+        .checked_sub(start)
+        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+    let start = now_us();
+    let mut logical = [0; DRIVE_ROW_BYTES];
+    for index in 0..PHASES - 1 {
+        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+        let reference = GrayPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+        for row in source {
+            reference.encode(row, &mut logical);
+            encode_drive(&logical, second);
+            phase.fill_active(row, first);
+            if first != second {
+                return Err(TransferError::ExplicitEncoding);
+            }
+        }
+    }
+    let validation_us = now_us()
+        .checked_sub(start)
+        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+    Ok((encode_us, validation_us))
+}
+
 impl DetachedScan<'_> {
     pub(in crate::transport) fn detached_explicit_frames(
         &mut self,
+        frame: Frame<'_>,
     ) -> Result<ExplicitFrameReport, FailedTransfer> {
-        let result = self.explicit_inner();
+        let result = self.explicit_inner(frame);
         result.map_err(|primary| Failure {
             primary,
             stop: self.stop(),
         })
     }
 
-    fn explicit_inner(&mut self) -> Result<ExplicitFrameReport, TransferError> {
+    fn explicit_inner(&mut self, frame: Frame<'_>) -> Result<ExplicitFrameReport, TransferError> {
         if self.state != TransferState::Ready || self.routed || self.dma_pending {
             return Err(TransferError::InvalidState);
         }
         self.state = TransferState::Faulted;
         self.verify_stopped().map_err(TransferError::Stop)?;
-        if CLAIMED.swap(true, Ordering::AcqRel) {
+        if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
             return Err(TransferError::ExplicitStorage);
         }
         let (_, _, rows, _) = dma_buffers_chunk_size!(0, STAGED_BYTES, ROW_STREAM_BYTES);
         let (_, descriptors) =
             dma_descriptors_chunk_size!(0, crate::HEIGHT * ROW_STREAM_BYTES, ROW_STREAM_BYTES);
+        let (fused_encode_us, reference_validation_us) = benchmark_encoder(frame, rows)?;
         configure()?;
         let regs = I2S1::regs();
         let mut report = ExplicitFrameReport {
             trials: [FrameTrial::default(); 3],
+            fused_rows: (PHASES - 1) * crate::HEIGHT,
+            fused_encode_us,
+            reference_validation_us,
             clkm_conf: regs.clkm_conf().read().bits(),
             sample_rate_conf: regs.sample_rate_conf().read().bits(),
             fifo_conf: regs.fifo_conf().read().bits(),
