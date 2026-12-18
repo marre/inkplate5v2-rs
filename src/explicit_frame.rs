@@ -145,7 +145,10 @@ pub(crate) fn encode_drive(logical: &[u8; DRIVE_ROW_BYTES], row: &mut [u8; ROW_S
 }
 
 /// Two-stage comparison with exactly the same fixed-tail policy as fused encoding.
-pub(crate) fn encode_drive_active(logical: &[u8; DRIVE_ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
+pub(crate) fn encode_drive_active(
+    logical: &[u8; DRIVE_ROW_BYTES],
+    row: &mut [u8; ROW_STREAM_BYTES],
+) {
     for (byte, dest) in logical
         .iter()
         .rev()

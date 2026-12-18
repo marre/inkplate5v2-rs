@@ -5,6 +5,10 @@
 #[path = "demo/pattern.rs"]
 mod pattern;
 
+#[cfg(feature = "explicit-frame-demo")]
+#[path = "demo/memory.rs"]
+mod memory;
+
 use core::{fmt::Write, panic::PanicInfo};
 use esp_hal::{
     clock::CpuClock,
@@ -100,12 +104,18 @@ fn main() -> ! {
     );
     #[cfg(feature = "encoded-demo")]
     let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
-    #[cfg(not(feature = "explicit-frame-demo"))]
+    #[cfg(any(
+        not(feature = "explicit-frame-demo"),
+        feature = "explicit-normal-control"
+    ))]
     let psram = Psram::new(p.PSRAM, Default::default());
     // The pinned HAL defaults to private, noncoherent PSRAM caches.
     // Use a shared mapping for the complete benchmark matrix, even
     // single-core cases, so the comparisons have the same cache mode.
-    #[cfg(feature = "explicit-frame-demo")]
+    #[cfg(all(
+        feature = "explicit-frame-demo",
+        not(feature = "explicit-normal-control")
+    ))]
     let psram = Psram::new(
         p.PSRAM,
         esp_hal::psram::PsramConfig {
@@ -116,13 +126,38 @@ fn main() -> ! {
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
     #[cfg(feature = "explicit-frame-demo")]
-    let _ = writeln!(serial, "PSRAM shared cache mode: Evenodd; 40 MHz default");
+    let _ = writeln!(
+        serial,
+        "PSRAM mode: {}; 40 MHz default",
+        if cfg!(feature = "explicit-normal-control") {
+            "Normal (single core only)"
+        } else {
+            "Evenodd"
+        }
+    );
     if ptr.is_null() || capacity < required_psram() {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
             watchdog.feed();
             delay.delay_millis(100);
         }
+    }
+    #[cfg(feature = "explicit-frame-demo")]
+    {
+        // SAFETY: capacity checked above. PRO exclusively owns this region
+        // before any frame or scratch references exist. No allocator or DMA.
+        let region = unsafe { core::slice::from_raw_parts_mut(ptr, required_psram()) };
+        if let Err((offset, expected, actual)) = memory::probe(region) {
+            let _ = writeln!(
+                serial,
+                "PSRAM PRO mismatch at {offset}: expected {expected}, read {actual}"
+            );
+            loop {
+                watchdog.feed();
+                delay.delay_millis(100);
+            }
+        }
+        let _ = writeln!(serial, "PSRAM PRO probe passed: {} bytes", region.len());
     }
     // SAFETY: this program exclusively owns PSRAM, installs no allocator
     // and uses only this checked region for the single image. No DMA
@@ -154,7 +189,12 @@ fn main() -> ! {
     #[cfg(feature = "explicit-frame-demo")]
     let _ = writeln!(
         serial,
-        "DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE | BENCH STREAM ALL | STATUS | RECOVER"
+        "DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE{} | STATUS | RECOVER",
+        if cfg!(feature = "explicit-normal-control") {
+            ""
+        } else {
+            " | BENCH STREAM ALL"
+        }
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -182,7 +222,9 @@ fn main() -> ! {
                     match &line[..len] {
                         #[cfg(feature = "explicit-frame-demo")]
                         b"BENCH EXPLICIT FRAME" | b"BENCH STREAM SINGLE" | b"BENCH STREAM ALL"
-                            if board.state() == BoardState::Idle =>
+                            if board.state() == BoardState::Idle
+                                && !(cfg!(feature = "explicit-normal-control")
+                                    && &line[..len] == b"BENCH STREAM ALL") =>
                         {
                             logic_passed = false;
                             bias_passed = false;

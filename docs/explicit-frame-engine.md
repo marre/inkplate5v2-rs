@@ -394,3 +394,27 @@ independently verified coherence/flush mechanism used) before
 accepting the streaming matrix, and final-head CI, formatting and
 independent review remain required. No routed/powered validation is
 authorized by these results.
+
+### Detached PSRAM control after the Evenodd failure
+
+Build the demo with `--features explicit-normal-control` for the
+single-core control. This selects HAL defaults (Normal, flash 80 MHz,
+PSRAM 40 MHz configured) and refuses `BENCH STREAM ALL`. Use
+`--features explicit-frame-demo` alone for Evenodd. Both retain
+automatic size detection. Record capacity and mode for each boot.
+
+At pinned esp-hal revision 7d89def, `src/psram/esp32.rs` calls
+`psram_init` before probing at 1024-byte intervals. Evenodd sets both
+DRAM split bits during that initialization. The APP cache flush and
+enable sequence in `src/soc/esp32/cpu_control.rs` runs on APP startup,
+which the demo requests only later for dual streaming. This source
+ordering does not establish the actual cache state at boot.
+
+After the capacity check, PRO writes and verifies the entire required
+region twice with complementary address patterns before creating any
+frames. Record the first mismatch offset and values. Failure blocks
+commands. Zero capacity still stops before the probe. A pass tests
+only PRO visibility and can affect cache warmth. It cannot establish
+APP visibility or qualify the matrix. Cross-core verification against
+independently generated expectations remains open. Keep the panel
+detached throughout.

@@ -172,14 +172,16 @@ fn benchmark_encoder(
                         }
                     }
                     EncoderMode::FusedDirect => {
-                        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        let phase =
+                            FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
                         for row in source {
                             phase.fill_active(black_box(row), first);
                             black_box(&*first);
                         }
                     }
                     EncoderMode::FusedCached => {
-                        let phase = FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
+                        let phase =
+                            FusedPhase::new(index).ok_or(TransferError::ExplicitEncoding)?;
                         for row in source {
                             fill_cached(&phase, black_box(row), &mut cache, first);
                             black_box(&*first);
