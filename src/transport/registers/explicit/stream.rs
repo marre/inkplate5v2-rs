@@ -32,7 +32,7 @@ static STARTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool:
 static mut WORKER_STACK: Stack<8192> = Stack::new();
 
 type Half = &'static mut [u8];
-type SourceRows = &'static [[u8; ROW_BYTES]];
+type SourceRows = crate::explicit_frame::SourceRows<'static>;
 
 struct Job {
     input: SourceRows,
@@ -134,7 +134,7 @@ fn worker() {
                 let Some(job) = (unsafe { (*MAIL.job.get()).take() }) else {
                     return;
                 };
-                encode_half(&phase, job.input, &mut *job.output);
+                job.input.encode_half(&phase, &mut *job.output);
                 // SAFETY: result slot is empty from the preceding collect.
                 unsafe { *MAIL.result.get() = Some(job.output) };
                 MAIL.state.store(DONE, Ordering::Release);
@@ -145,17 +145,6 @@ fn worker() {
             }
             _ => spin_loop(),
         }
-    }
-}
-
-#[inline(always)]
-fn encode_half(phase: &FusedPhase, input: &[[u8; ROW_BYTES]], output: &mut [u8]) {
-    for (row, dest) in input
-        .iter()
-        .zip(output.as_chunks_mut::<ROW_STREAM_BYTES>().0)
-    {
-        phase.fill_active(black_box(row), dest);
-        black_box(&*dest);
     }
 }
 
@@ -197,14 +186,15 @@ impl Slot {
     ) -> Result<u64, TransferError> {
         let count = source.len() / 2;
         let bytes = count * ROW_STREAM_BYTES;
-        let (left_source, right_source) = source.split_at(count);
+        let left_source = source.slice(0..count);
+        let right_source = source.slice(count..2 * count);
         if kind.dual() {
             let right = self.right.take().ok_or(TransferError::ExplicitWorker)?;
             submit(Job {
                 input: right_source,
                 output: right,
             })?;
-            encode_half(phase, left_source, self.left);
+            left_source.encode_half(phase, self.left);
             let start = now_us();
             self.right = Some(collect()?);
             return elapsed(start);
@@ -227,8 +217,8 @@ impl Slot {
                 black_box(&right[..bytes]);
             }
             _ => {
-                encode_half(phase, left_source, self.left);
-                encode_half(phase, right_source, right);
+                left_source.encode_half(phase, self.left);
+                right_source.encode_half(phase, right);
             }
         }
         Ok(0)
@@ -310,7 +300,7 @@ impl Inputs<'_> {
         let first = self.input.first(index, rows);
         let end = first + rows;
         (
-            &self.source[first..end],
+            self.source.slice(first..end),
             &self.expanded[first * ROW_STREAM_BYTES..end * ROW_STREAM_BYTES],
         )
     }
@@ -340,6 +330,8 @@ impl DetachedScan<'_> {
         let StreamRequest {
             #[cfg(feature = "explicit-input-controls")]
             input,
+            #[cfg(feature = "explicit-input-controls")]
+            compact_storage,
             copy_storage,
             worker,
         } = request;
@@ -348,44 +340,84 @@ impl DetachedScan<'_> {
         }
         self.verify_stopped().map_err(TransferError::Stop)?;
         let source = &frame.as_bytes().as_chunks::<ROW_BYTES>().0[..STREAM_ROWS];
-        let start = now_us();
+        let phase = FusedPhase::new(0).ok_or(TransferError::ExplicitEncoding)?;
         let reference = GrayPhase::new(0).ok_or(TransferError::ExplicitEncoding)?;
+        #[cfg(feature = "explicit-input-controls")]
+        let (compact, compact_prepare_us) = if input.compact() {
+            if compact_storage.len() != crate::COMPACT_STORAGE_BYTES {
+                return Err(TransferError::ExplicitStorage);
+            }
+            let rows = compact_storage.as_chunks_mut::<DRIVE_ROW_BYTES>().0;
+            let start = now_us();
+            for (row, dest) in source.iter().zip(rows.iter_mut()) {
+                reference.encode(black_box(row), dest);
+            }
+            (Some(&*rows), elapsed(start)?)
+        } else {
+            (None, 0)
+        };
+
+        let start = now_us();
         let mut logical = [0; DRIVE_ROW_BYTES];
         for (row, dest) in source
             .iter()
             .zip(copy_storage.as_chunks_mut::<ROW_STREAM_BYTES>().0)
         {
+            // Validate compact expansion against the independent fused path
+            // from original Gray4, including every tail and timing guard.
+            #[cfg(feature = "explicit-input-controls")]
+            if compact.is_some() {
+                initialize_tail(dest);
+                phase.fill_active(row, dest);
+                continue;
+            }
             reference.encode(row, &mut logical);
             encode_drive(&logical, dest);
         }
         let copy_prepare_us = elapsed(start)?;
         let expanded = &*copy_storage;
+        #[cfg(not(feature = "explicit-input-controls"))]
+        let source = SourceRows::Gray(source);
         #[cfg(feature = "explicit-input-controls")]
         let (source, expanded, stage_us) = {
             use crate::StreamInput;
             let range = input.range();
-            // Always validate against the independently encoded original
-            // PSRAM chart, never against a potentially bad staged copy.
             let expanded = &expanded[range.start * ROW_STREAM_BYTES..range.end * ROW_STREAM_BYTES];
-            let original = &source[range];
+            let selected = match compact {
+                Some(rows) => SourceRows::Compact(&rows[range]),
+                None => SourceRows::Gray(&source[range]),
+            };
             let (selected, stage_us) = match input {
-                StreamInput::Full | StreamInput::PsramWindow => (original, 0),
-                StreamInput::SramWindow | StreamInput::SramRepeated => {
+                StreamInput::SramWindow
+                | StreamInput::SramRepeated
+                | StreamInput::CompactSramWindow => {
                     #[repr(align(32))]
-                    struct Window([[u8; ROW_BYTES]; 32]);
-                    static mut STAGED: Window = Window([[0; ROW_BYTES]; 32]);
+                    struct Window([u8; ROW_BYTES * 32]);
+                    static mut STAGED: Window = Window([0; ROW_BYTES * 32]);
                     // SAFETY: explicit_inner permanently claims this path once
                     // before calling stream_matrix. After this copy only shared
                     // static references escape, including on worker timeout.
                     let staged = unsafe { &mut *core::ptr::addr_of_mut!(STAGED.0) };
+                    let original = match selected {
+                        SourceRows::Gray(rows) => rows.as_flattened(),
+                        SourceRows::Compact(rows) => rows.as_flattened(),
+                    };
+                    let staged = staged
+                        .get_mut(..original.len())
+                        .ok_or(TransferError::ExplicitStorage)?;
                     let start = now_us();
                     staged.copy_from_slice(black_box(original));
                     let stage_us = elapsed(start)?;
                     if black_box(&staged[..]) != original {
                         return Err(TransferError::ExplicitEncoding);
                     }
-                    (&staged[..], stage_us)
+                    let frozen = match selected {
+                        SourceRows::Gray(_) => SourceRows::Gray(staged.as_chunks().0),
+                        SourceRows::Compact(_) => SourceRows::Compact(staged.as_chunks().0),
+                    };
+                    (frozen, stage_us)
                 }
+                _ => (selected, 0),
             };
             (selected, expanded, stage_us)
         };
@@ -394,7 +426,7 @@ impl DetachedScan<'_> {
             input,
             source,
             expanded,
-            phase: FusedPhase::new(0).ok_or(TransferError::ExplicitEncoding)?,
+            phase,
         };
         let mut report = StreamReport {
             copy_prepare_us,
@@ -402,6 +434,8 @@ impl DetachedScan<'_> {
             input,
             #[cfg(feature = "explicit-input-controls")]
             stage_us,
+            #[cfg(feature = "explicit-input-controls")]
+            compact_prepare_us,
             dual_requested: worker.is_some(),
             trials: [None; 21],
         };

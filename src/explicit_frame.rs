@@ -22,6 +22,8 @@ pub(crate) const HALF_BYTES: usize = 16 * ROW_STREAM_BYTES;
 pub(crate) const STREAM_BYTES: usize = 4 * HALF_BYTES;
 pub const COPY_STORAGE_BYTES: usize = STREAM_ROWS * ROW_STREAM_BYTES;
 
+pub const COMPACT_STORAGE_BYTES: usize = STREAM_ROWS * DRIVE_ROW_BYTES;
+
 /// Detached source-locality controls. All windows divide the 640-row
 /// trial and contain a whole number of each supported block size.
 #[cfg(any(test, feature = "explicit-input-controls"))]
@@ -31,20 +33,80 @@ pub enum StreamInput {
     PsramWindow,
     SramWindow,
     SramRepeated,
+    CompactFull,
+    CompactPsramWindow,
+    CompactSramWindow,
 }
 
 #[cfg(any(test, feature = "explicit-input-controls"))]
 impl StreamInput {
     pub(crate) const fn range(self) -> core::ops::Range<usize> {
         match self {
-            Self::Full => 0..STREAM_ROWS,
-            Self::PsramWindow | Self::SramWindow => 320..352,
+            Self::Full | Self::CompactFull => 0..STREAM_ROWS,
+            Self::PsramWindow
+            | Self::SramWindow
+            | Self::CompactPsramWindow
+            | Self::CompactSramWindow => 320..352,
             Self::SramRepeated => 112..144,
         }
     }
 
+    pub(crate) const fn compact(self) -> bool {
+        matches!(
+            self,
+            Self::CompactFull | Self::CompactPsramWindow | Self::CompactSramWindow
+        )
+    }
+
     pub(crate) fn first(self, index: usize, rows: usize) -> usize {
         index * rows % self.range().len()
+    }
+}
+
+/// Keep the row width in the type when slicing blocks for the two cores.
+#[derive(Clone, Copy)]
+pub(crate) enum SourceRows<'a> {
+    Gray(&'a [[u8; ROW_BYTES]]),
+    #[cfg(any(test, feature = "explicit-input-controls"))]
+    Compact(&'a [[u8; DRIVE_ROW_BYTES]]),
+}
+
+impl SourceRows<'_> {
+    pub(crate) fn len(self) -> usize {
+        match self {
+            Self::Gray(rows) => rows.len(),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Compact(rows) => rows.len(),
+        }
+    }
+
+    pub(crate) fn slice(self, range: core::ops::Range<usize>) -> Self {
+        match self {
+            Self::Gray(rows) => Self::Gray(&rows[range]),
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Compact(rows) => Self::Compact(&rows[range]),
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn encode_half(self, phase: &FusedPhase, output: &mut [u8]) {
+        use core::hint::black_box;
+        let destinations = output.as_chunks_mut::<ROW_STREAM_BYTES>().0;
+        match self {
+            Self::Gray(rows) => {
+                for (row, dest) in rows.iter().zip(destinations) {
+                    phase.fill_active(black_box(row), dest);
+                    black_box(&*dest);
+                }
+            }
+            #[cfg(any(test, feature = "explicit-input-controls"))]
+            Self::Compact(rows) => {
+                for (row, dest) in rows.iter().zip(destinations) {
+                    encode_drive_active(black_box(row), dest);
+                    black_box(&*dest);
+                }
+            }
+        }
     }
 }
 
@@ -139,6 +201,8 @@ pub struct StreamReport {
     pub input: StreamInput,
     #[cfg(feature = "explicit-input-controls")]
     pub stage_us: u64,
+    #[cfg(feature = "explicit-input-controls")]
+    pub compact_prepare_us: u64,
     pub copy_prepare_us: u64,
     pub dual_requested: bool,
     pub trials: [Option<StreamTrial>; 21],
@@ -301,6 +365,9 @@ mod tests {
             (StreamInput::PsramWindow, 320, 32),
             (StreamInput::SramWindow, 320, 32),
             (StreamInput::SramRepeated, 112, 32),
+            (StreamInput::CompactFull, 0, 640),
+            (StreamInput::CompactPsramWindow, 320, 32),
+            (StreamInput::CompactSramWindow, 320, 32),
         ] {
             for rows in STREAM_SIZES {
                 let actual = (0..640 / rows).flat_map(|i| {
@@ -309,6 +376,51 @@ mod tests {
                     first..first + rows
                 });
                 assert!(actual.eq((start..start + period).cycle().take(640)));
+            }
+        }
+    }
+
+    #[test]
+    fn compact_halves_match_fused_rows_and_preserve_unused_slot_bytes() {
+        assert_eq!(COMPACT_STORAGE_BYTES, 204_800);
+        let mut gray = [[0; ROW_BYTES]; 32];
+        for (i, row) in gray.iter_mut().enumerate() {
+            for (j, byte) in row.iter_mut().enumerate() {
+                *byte = (i * 43 + j * 17 + j / 5) as u8;
+            }
+        }
+        let mut compact = [[0; DRIVE_ROW_BYTES]; 32];
+        for index in 0..PHASES - 1 {
+            let phase = FusedPhase::new(index).unwrap();
+            let reference = GrayPhase::new(index).unwrap();
+            for (input, dest) in gray.iter().zip(&mut compact) {
+                reference.encode(input, dest);
+            }
+            for rows in STREAM_SIZES {
+                for start in (0..32).step_by(rows / 2) {
+                    let mut output = [0x73; HALF_BYTES];
+                    for dest in output
+                        .as_chunks_mut::<ROW_STREAM_BYTES>()
+                        .0
+                        .iter_mut()
+                        .take(rows / 2)
+                    {
+                        initialize_tail(dest);
+                    }
+                    let source = SourceRows::Compact(&compact).slice(start..start + rows / 2);
+                    assert_eq!(source.len(), rows / 2);
+                    source.encode_half(&phase, &mut output);
+                    for (n, actual) in output.as_chunks::<ROW_STREAM_BYTES>().0.iter().enumerate() {
+                        if n < rows / 2 {
+                            let mut expected = [0; ROW_STREAM_BYTES];
+                            initialize_tail(&mut expected);
+                            phase.fill_active(&gray[start + n], &mut expected);
+                            assert_eq!(actual, &expected);
+                        } else {
+                            assert_eq!(actual, &[0x73; ROW_STREAM_BYTES]);
+                        }
+                    }
+                }
             }
         }
     }

@@ -588,3 +588,38 @@ dummy cycles and PSRAM drive strength with the speed profile. Compare
 complete HAL profiles. No physical PSRAM frequency was measured.
 CPU, I2S and modeled 16 MHz CL settings are unchanged. See the
 [detached run records](evidence/pr70/README.md).
+
+## Compact phase expansion control
+
+The `explicit-input-controls` build reserves another 204,800 bytes of
+PSRAM for a single phase (640 rows × 320 logical drive bytes). This
+brings the probed workspace to 2,109,440 bytes without `encoded-demo`.
+The original chart, immutable Gray4 copy and independent expanded
+reference remain disjoint. No compact input is DMA-visible. The worker
+receives only immutable static row slices. Storage remains claimed on
+failure. The 40 MHz ELF still has 138,000 bytes of BSS and uses the
+first 10,240 bytes of the existing 20 KiB SRAM window for compact rows.
+
+Run one terminal command per fresh boot after both probe generations
+pass. Normal mode rejects all three commands.
+
+| Command | Source for timed phase-zero expansion |
+| --- | --- |
+| BENCH COMPACT FULL | All 640 compact rows in PSRAM, in order |
+| BENCH COMPACT PSRAM | Compact PSRAM rows 320 through 351, repeated 20 times |
+| BENCH COMPACT SRAM | The same window staged once in internal SRAM |
+
+`compact_prepare_us` covers the separate conversion of all 640 Gray4
+rows into logical drive bytes, including for the window controls.
+`stage_us` measures the optional one-time copy. For compact commands,
+`copy_prepare_us` measures construction of the validation reference
+with the direct fused encoder from original Gray4. Both cores expand
+the compact bytes using the fixed-tail two-stage kernel. The other
+matrix controls still measure prefilled, expanded-copy and constant
+writes. The eight-phase CPU comparison still reads Gray4.
+
+Compare expansion with the matching fused command in the same build.
+For the full input, add preparation to expansion for the unhidden cost
+of one phase. Validation prewarms the windows. The repeated windows
+exclude the cost of staging successive distinct blocks. Neither
+preparation nor reference generation runs concurrently with DMA.

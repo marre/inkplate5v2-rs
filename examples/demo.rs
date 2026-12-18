@@ -47,6 +47,8 @@ fn required_psram() -> usize {
     let base = base + inkplate5v2::encoded::ENCODED_BYTES;
     #[cfg(feature = "explicit-frame-demo")]
     let base = base + FRAME_BYTES + inkplate5v2::COPY_STORAGE_BYTES;
+    #[cfg(feature = "explicit-input-controls")]
+    let base = base + inkplate5v2::COMPACT_STORAGE_BYTES;
     base
 }
 
@@ -57,7 +59,12 @@ fn detached_command(command: &[u8]) -> bool {
         _ if cfg!(feature = "explicit-normal-control") => false,
         b"BENCH STREAM ALL" => true,
         #[cfg(feature = "explicit-input-controls")]
-        b"BENCH PSRAM WINDOW" | b"BENCH SRAM WINDOW" | b"BENCH SRAM REPEAT" => true,
+        b"BENCH PSRAM WINDOW"
+        | b"BENCH SRAM WINDOW"
+        | b"BENCH SRAM REPEAT"
+        | b"BENCH COMPACT FULL"
+        | b"BENCH COMPACT PSRAM"
+        | b"BENCH COMPACT SRAM" => true,
         _ => false,
     }
 }
@@ -283,7 +290,7 @@ fn main() -> ! {
     ))]
     let _ = writeln!(
         serial,
-        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT"
+        "Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
@@ -324,6 +331,16 @@ fn main() -> ! {
                             let streaming = &line[..len] != b"BENCH EXPLICIT FRAME";
                             let offset =
                                 required_psram() - FRAME_BYTES - inkplate5v2::COPY_STORAGE_BYTES;
+                            #[cfg(feature = "explicit-input-controls")]
+                            // SAFETY: the compact phase immediately precedes the
+                            // frozen chart in the probed region, after any encoded
+                            // storage. No future writes or reuse after publication.
+                            let compact_storage = unsafe {
+                                core::slice::from_raw_parts_mut(
+                                    ptr.add(offset - inkplate5v2::COMPACT_STORAGE_BYTES),
+                                    inkplate5v2::COMPACT_STORAGE_BYTES,
+                                )
+                            };
                             // SAFETY: verified capacity, disjoint from fb and encoded storage.
                             // This terminal command may run only once per boot. Freeze the
                             // copied image for the rest of the boot; APP never borrows fb.
@@ -348,7 +365,16 @@ fn main() -> ! {
                             }
                             let request = streaming.then_some(inkplate5v2::StreamRequest {
                                 #[cfg(feature = "explicit-input-controls")]
+                                compact_storage,
+                                #[cfg(feature = "explicit-input-controls")]
                                 input: match command {
+                                    b"BENCH COMPACT FULL" => inkplate5v2::StreamInput::CompactFull,
+                                    b"BENCH COMPACT PSRAM" => {
+                                        inkplate5v2::StreamInput::CompactPsramWindow
+                                    }
+                                    b"BENCH COMPACT SRAM" => {
+                                        inkplate5v2::StreamInput::CompactSramWindow
+                                    }
                                     b"BENCH PSRAM WINDOW" => inkplate5v2::StreamInput::PsramWindow,
                                     b"BENCH SRAM WINDOW" => inkplate5v2::StreamInput::SramWindow,
                                     b"BENCH SRAM REPEAT" => inkplate5v2::StreamInput::SramRepeated,

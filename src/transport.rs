@@ -277,6 +277,9 @@ pub(crate) mod probe;
 pub struct StreamRequest<'a, 'd> {
     #[cfg(feature = "explicit-input-controls")]
     pub input: crate::StreamInput,
+    /// Dedicated storage for one compact phase, frozen until reset.
+    #[cfg(feature = "explicit-input-controls")]
+    pub compact_storage: &'static mut [u8],
     pub copy_storage: &'a mut [u8],
     pub worker: Option<&'a mut esp_hal::system::AppCoreGuard<'d>>,
 }
