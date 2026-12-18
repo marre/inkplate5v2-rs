@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Terminal detached qualification. No pad routing, SPV writes or power.
+use super::super::CycleStatus;
 use super::{Half, Slot, TransferError, WordTables, elapsed, now_us, reset_stopped};
 use crate::{
     Frame, HEIGHT, ROW_BYTES,
@@ -169,7 +170,8 @@ impl DetachedScan<'_> {
                         return Err(fault(TimingFault::Handoff, actual));
                     }
                 }
-                let start = self.start_chain(descriptor)?.start;
+                let launch = self.start_chain(descriptor)?;
+                let start = launch.start;
                 let first = *origin.get_or_insert(start);
                 let late = start
                     .checked_sub(first)
@@ -191,6 +193,13 @@ impl DetachedScan<'_> {
                     report.max_handoff_us = report.max_handoff_us.max(gap);
                 }
                 if let Some(phase) = phase.as_ref().filter(|_| block + 1 < blocks) {
+                    // Capture before touching PSRAM. A later stop request
+                    // clears TX_START and can itself change TX_IDLE.
+                    let regs = I2S1::regs();
+                    let launched = CycleStatus::capture(
+                        regs.int_raw().read().bits(),
+                        regs.state().read().bits(),
+                    );
                     let begin = now_us();
                     fill(
                         inactive,
@@ -198,17 +207,31 @@ impl DetachedScan<'_> {
                         phase,
                         tables,
                     )?;
-                    report.max_refill_us = report.max_refill_us.max(elapsed(begin)?);
-                    let regs = I2S1::regs();
+                    let refill_us = elapsed(begin)?;
+                    report.max_refill_us = report.max_refill_us.max(refill_us);
                     let raw = regs.int_raw().read();
                     if raw.out_dscr_err().bit_is_set() {
                         return Err(TransferError::Poll(crate::dma_poll::PollError::Descriptor));
                     }
-                    let idle = regs.state().read().tx_idle().bit_is_set();
+                    let state = regs.state().read();
                     let used = elapsed(start)?;
                     report.min_margin_us = report.min_margin_us.min(
-                        margin(used, raw.out_total_eof().bit_is_set(), idle)
-                            .map_err(|why| fault(why, used))?,
+                        margin(
+                            used,
+                            raw.out_total_eof().bit_is_set(),
+                            state.tx_idle().bit_is_set(),
+                        )
+                        .map_err(|reason| TransferError::CycleRefill {
+                            frame: index,
+                            block,
+                            reason,
+                            link_us: used,
+                            refill_us,
+                            tx_started_us: launch.tx_started_us,
+                            launched,
+                            sampled: CycleStatus::capture(raw.bits(), state.bits()),
+                            expected_eof: expected,
+                        })?,
                     );
                 }
                 let (complete, _) = self.finish_chain_observed(start, |_| {})?;

@@ -1,8 +1,8 @@
 # Detached grayscale cycle qualification
 
 2026-12-18, source [e8d62e3561e6b26faa249978e68582fde6370b98](https://github.com/marre/inkplate5v2-rs/commit/e8d62e3561e6b26faa249978e68582fde6370b98).
-Build and host evidence only. No flash, serial log, hardware result or
-authorization. Reproduce in a clean checkout of that source with the
+Original build and host record. See failed device attempt below. No
+standing authorization. Reproduce in a clean checkout of that source with the
 [archived resolution](Cargo.lock) copied to the repository root.
 Its SHA-256 is `9acbab9af504ac65c40d8fc0faed70e124daeb8f7cf5e818a87f7a198b147c40`,
 different from the #73 evidence. HAL remains 7d89def, PAC 24c4ff8.
@@ -97,3 +97,49 @@ frame, with the last CKV rise shared with row zero.
 PCNT cannot prove pulse widths, data order from equal totals, pad skew,
 setup/hold, FIFO drain timing, analog rails or exposure. No scope or
 analyzer is available. The [timing gates](../../panel-timing.md) remain.
+
+## First detached device attempt, failed
+
+2026-12-18 20:43 UTC. Operator confirmed Inkplate 5 Gen 2, jumpers,
+backup and ROM recovery and authorized only the above 40 MHz detached
+test. Exact PCB/panel revision not independently recorded. Codex used
+espflash 4.7.0 after SHA-256 verification of the archived source build
+above. ESP32 v3.1, 40 MHz crystal, 4 MB flash. [Serial record](e8d62e3-normal40.log)
+omits MAC and flash progress and normalizes line endings.
+
+```sh
+espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-format serial /tmp/inkplate-e8d62e3/demo
+```
+
+Initialization and both Normal 40 MHz APP-off probes passed. One
+DETACHED CYCLE advanced past all 48 cleaning chains and failed on frame
+48, block 0 at the first overlapped refill check. UnexpectedEnd at
+1826 µs from link start, 85 µs before nominal block duration. This
+includes startup and observation overhead. No per-frame durations
+survived the failure. No image frame or park completed.
+
+The guard rejects either total EOF or TX_IDLE. The original build did
+not separately log the triggering bits. **After stop request**, raw
+0x82a, state 1, total EOF false and TX_IDLE true are insufficient to
+reconstruct the earlier state. Both stop attempts reported DmaUnconfirmed,
+dma_pending=true. Standby postflight passed, suppression succeeded and
+the final expander snapshot showed inactive controls. Awake discharge
+sampling rejected UntrustedControl, so no verified rail shutdown claim.
+Left Faulted with storage retained. No retry, routing, bias or OE.
+
+Next detached diagnostic retains the original guard and captures raw
+status, TX state, CONF, current and EOF descriptor address after launch
+and at a refill failure before issuing stop. Register reads are sequential.
+A stale EOF address alone proves nothing. Compare TX_START, DMA progress
+and elapsed time against the last descriptor. Do not ignore early idle
+or infer successful output from moving descriptors. See pinned HAL
+[parallel TX reset/start](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs#L668-L716).
+Require operator isolation and a fresh authorized preflight before
+another attempt. No hardware evidence for the diagnostic change yet.
+
+Interpret raw bit 16 (total EOF), bit 14 (descriptor error), STATE
+bit 0 (TX_IDLE), and OUTLINK_DSCR (current descriptor) per classic
+[ESP32 TRM chapter 22](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=442)
+pp. 434, 442 and 449 and esp32 PAC 24c4ff8. These are the same
+read-only observations used by the uniform probe. No FIFO data reads,
+interrupt acknowledgements or new writes are needed for capture.

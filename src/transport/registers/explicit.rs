@@ -30,6 +30,30 @@ mod stream;
 #[cfg(feature = "explicit-uniform-logic")]
 mod uniform;
 
+/// Non-atomic diagnostic samples. Never a completion/ownership predicate.
+#[cfg(feature = "explicit-input-controls")]
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) struct CycleStatus {
+    raw: u32,
+    state: u32,
+    conf: u32,
+    current: u32,
+    eof_address: u32,
+}
+#[cfg(feature = "explicit-input-controls")]
+impl CycleStatus {
+    fn capture(raw: u32, state: u32) -> Self {
+        let regs = I2S1::regs();
+        Self {
+            raw,
+            state,
+            conf: regs.conf().read().bits(),
+            current: regs.outlink_dscr().read().bits(),
+            eof_address: regs.out_eof_des_addr().read().bits(),
+        }
+    }
+}
+
 const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
 // attempt never returns a reference, even if stop cannot be established.
