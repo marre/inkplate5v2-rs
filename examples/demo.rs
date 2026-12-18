@@ -8,6 +8,12 @@ mod pattern;
 #[cfg(feature = "explicit-frame-demo")]
 #[path = "demo/memory.rs"]
 mod memory;
+#[cfg(all(
+    feature = "explicit-frame-demo",
+    not(feature = "explicit-normal-control")
+))]
+#[path = "demo/shared.rs"]
+mod shared;
 
 use core::{fmt::Write, panic::PanicInfo};
 use esp_hal::{
@@ -80,8 +86,7 @@ fn main() -> ! {
     };
     // Dedicated diagnostic storage: never handed to a peripheral.
     let mut bench_dma = dma_tx_buffer!(DMA_ROW_BYTES).unwrap();
-    #[cfg(feature = "explicit-frame-demo")]
-    let mut cpu = esp_hal::system::CpuControl::new(p.CPU_CTRL);
+
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
@@ -104,6 +109,32 @@ fn main() -> ! {
     );
     #[cfg(feature = "encoded-demo")]
     let flash = include_bytes!(concat!(env!("OUT_DIR"), "/test-image.bin"));
+    #[cfg(feature = "explicit-normal-control")]
+    let mut worker: Option<esp_hal::system::AppCoreGuard<'static>> = None;
+    #[cfg(all(
+        feature = "explicit-frame-demo",
+        not(feature = "explicit-normal-control")
+    ))]
+    let mut worker = {
+        let mut cpu = esp_hal::system::CpuControl::new(p.CPU_CTRL);
+        let _ = writeln!(
+            serial,
+            "Evenodd APP startup; WDT-3.15 mitigation unverified"
+        );
+        let guard = if result.is_ok() {
+            inkplate5v2::StreamRequest::start_worker(&mut cpu, shared::startup)
+        } else {
+            None
+        };
+        if guard.is_none() || !shared::ready() {
+            let _ = writeln!(serial, "APP preflight failed");
+            loop {
+                watchdog.feed();
+                delay.delay_millis(100);
+            }
+        }
+        guard
+    };
     #[cfg(any(
         not(feature = "explicit-frame-demo"),
         feature = "explicit-normal-control"
@@ -146,18 +177,46 @@ fn main() -> ! {
     {
         // SAFETY: capacity checked above. PRO exclusively owns this region
         // before any frame or scratch references exist. No allocator or DMA.
-        let region = unsafe { core::slice::from_raw_parts_mut(ptr, required_psram()) };
-        if let Err((offset, expected, actual)) = memory::probe(region) {
+        let region: &'static mut [u8] =
+            unsafe { core::slice::from_raw_parts_mut(ptr, required_psram()) };
+        let mut storage = Some(region);
+        for mask in [0x55, 0xaa] {
+            let Some(bytes) = storage.take() else { break };
+            memory::fill(bytes, mask);
+            if let Err((offset, expected, actual)) =
+                memory::verify(core::hint::black_box(&*bytes), mask)
+            {
+                let _ = writeln!(
+                    serial,
+                    "PSRAM PRO mismatch at {offset}: expected {expected}, read {actual}"
+                );
+                break;
+            }
+            #[cfg(feature = "explicit-normal-control")]
+            {
+                storage = Some(bytes);
+            }
+            #[cfg(not(feature = "explicit-normal-control"))]
+            {
+                storage = shared::publish(bytes, mask);
+            }
+            if storage.is_none() {
+                let _ = writeln!(serial, "PSRAM APP mismatch or timeout, mask {mask}");
+                break;
+            }
             let _ = writeln!(
                 serial,
-                "PSRAM PRO mismatch at {offset}: expected {expected}, read {actual}"
+                "PSRAM probe passed: {} bytes, mask {mask}, APP={}",
+                required_psram(),
+                worker.is_some()
             );
+        }
+        if storage.is_none() {
             loop {
                 watchdog.feed();
                 delay.delay_millis(100);
             }
         }
-        let _ = writeln!(serial, "PSRAM PRO probe passed: {} bytes", region.len());
     }
     // SAFETY: this program exclusively owns PSRAM, installs no allocator
     // and uses only this checked region for the single image. No DMA
@@ -258,7 +317,7 @@ fn main() -> ! {
                             }
                             let request = streaming.then_some(inkplate5v2::StreamRequest {
                                 copy_storage,
-                                cpu: if all { Some(&mut cpu) } else { None },
+                                worker: if all { worker.as_mut() } else { None },
                             });
                             let result = board.display().detached_explicit_frames(frame, request);
                             let _ = writeln!(

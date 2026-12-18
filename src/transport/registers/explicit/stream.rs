@@ -28,6 +28,7 @@ const EXIT: u32 = 3;
 const EXITED: u32 = 4;
 const WORKER_TIMEOUT_US: u64 = 25_000;
 const WORKER_POLL_LIMIT: usize = 1_000_000;
+static STARTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 static mut WORKER_STACK: Stack<8192> = Stack::new();
 
 type Half = &'static mut [u8];
@@ -95,6 +96,27 @@ fn collect() -> Result<Half, TransferError> {
     let result = unsafe { (*MAIL.result.get()).take() };
     MAIL.state.store(IDLE, Ordering::Release);
     result.ok_or(TransferError::ExplicitWorker)
+}
+
+impl StreamRequest<'_, '_> {
+    /// Start once before Evenodd mapping. The demo's startup probe must
+    /// return before this worker accepts any encoding jobs.
+    pub fn start_worker(
+        cpu: &mut esp_hal::system::CpuControl<'_>,
+        startup: fn(),
+    ) -> Option<esp_hal::system::AppCoreGuard<'static>> {
+        if STARTED.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        // SAFETY: permanent one-shot claim independent of the later DMA
+        // arena claim. Neither startup failure nor guard drop releases it.
+        let stack = unsafe { &mut *core::ptr::addr_of_mut!(WORKER_STACK) };
+        cpu.start_app_core(stack, move || {
+            startup();
+            worker();
+        })
+        .ok()
+    }
 }
 
 // Try to keep the APP hot loop out of flash. This is not a verified
@@ -310,7 +332,10 @@ impl DetachedScan<'_> {
         arena: Half,
         descriptors: &mut [DmaDescriptor],
     ) -> Result<StreamReport, TransferError> {
-        let StreamRequest { copy_storage, cpu } = request;
+        let StreamRequest {
+            copy_storage,
+            worker,
+        } = request;
         if copy_storage.len() != COPY_STORAGE_BYTES || arena.len() != 4 * HALF_BYTES {
             return Err(TransferError::ExplicitStorage);
         }
@@ -333,7 +358,7 @@ impl DetachedScan<'_> {
         };
         let mut report = StreamReport {
             copy_prepare_us: elapsed(start)?,
-            dual_requested: cpu.is_some(),
+            dual_requested: worker.is_some(),
             trials: [None; 21],
         };
         let (a, b) = arena.split_at_mut(2 * HALF_BYTES);
@@ -341,7 +366,7 @@ impl DetachedScan<'_> {
         let (bl, br) = b.split_at_mut(HALF_BYTES);
         let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
         let mut index = 0;
-        // Run all single-core cases before starting the APP core.
+        // Run all single-core cases while APP waits for jobs.
         for kind in StreamKind::ALL.into_iter().filter(|kind| !kind.dual()) {
             for rows in STREAM_SIZES {
                 report.trials[index] =
@@ -349,14 +374,7 @@ impl DetachedScan<'_> {
                 index += 1;
             }
         }
-        if let Some(cpu) = cpu {
-            // SAFETY: only reached in the globally claimed terminal
-            // detached experiment, stack is static and never reused.
-            // Worker takes only static jobs; no application stack borrow.
-            let stack = unsafe { &mut *core::ptr::addr_of_mut!(WORKER_STACK) };
-            let guard = cpu
-                .start_app_core(stack, worker)
-                .map_err(|_| TransferError::ExplicitWorker)?;
+        if worker.is_some() {
             let result = (|| {
                 for kind in StreamKind::ALL.into_iter().filter(|kind| kind.dual()) {
                     for rows in STREAM_SIZES {
@@ -373,9 +391,8 @@ impl DetachedScan<'_> {
                 MAIL.state.store(EXIT, Ordering::Release);
                 wait_state(EXITED)
             })();
-            // On failure parking is terminal; no worker job or buffer
-            // will be reused, even if a DMA transfer is still uncertain.
-            drop(guard);
+            // The demo retains the guard. On failure abandon all static
+            // storage, even if APP is still completing an outstanding job.
             result?;
         }
         Ok(report)

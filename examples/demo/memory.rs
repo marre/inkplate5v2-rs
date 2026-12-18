@@ -17,12 +17,8 @@ pub fn verify(bytes: &[u8], mask: u8) -> Result<(), (usize, u8, u8)> {
     Ok(())
 }
 
-pub fn probe(bytes: &mut [u8]) -> Result<(), (usize, u8, u8)> {
-    for mask in [0x55, 0xaa] {
-        for (offset, byte) in bytes.iter_mut().enumerate() {
-            *byte = expected(offset, mask);
-        }
-        verify(core::hint::black_box(&*bytes), mask)?;
+pub fn fill(bytes: &mut [u8], mask: u8) {
+    for (offset, byte) in bytes.iter_mut().enumerate() {
+        *byte = expected(offset, mask);
     }
-    Ok(())
 }

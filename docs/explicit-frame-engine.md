@@ -219,7 +219,7 @@ EOF+idle+stop. On uncertain completion or worker timeout all singleton
 storage is permanently abandoned, board remains Faulted, original
 containment path runs. No worker job holds borrowed application data.
 
-All cases in this build explicitly select the HAL's Evenodd shared
+All cases in the dual-capable build explicitly select the HAL's Evenodd shared
 PSRAM cache mapping. The pinned revision's default Normal mapping
 has private caches and must not be used for cross-core PSRAM sharing.
 The newer HAL documentation makes this distinction explicit:
@@ -245,7 +245,7 @@ it as a failure and reboot into the single-core command; do not retry
 automatically. No new HAL dependency or clock change.
 
 Initial host/target CI at fc47215 passed (run 50192017529).
-The added matrix has not yet been compiled or run on device.
+See the dated device results below for subsequent matrix runs.
 
 ## Controlled fused encoder performance comparison
 
@@ -418,3 +418,54 @@ only PRO visibility and can affect cache warmth. It cannot establish
 APP visibility or qualify the matrix. Cross-core verification against
 independently generated expectations remains open. Keep the panel
 detached throughout.
+
+### Detached control results, 2026-12-18
+
+Tested `dc75e91f58c3504e18476ee12b985a609d352994` after green
+[CI](https://github.com/marre/inkplate5v2-rs/actions/runs/50253086815)
+and completed Codex review. Same board and jumper setup confirmed by
+operator. ESP32 v3.1, 40 MHz crystal, 4 MB flash. Same rustc, lockfile
+hash and espflash version as the de5169f run. Used the release build
+command above with each feature separately, then
+`espflash flash --port /dev/ttyUSB0 --baud 115200 --monitor --log-format serial <ELF>`.
+
+- `explicit-normal-control` ELF SHA-256
+  `02f081b045410a301de0f31d2224eac64b739302ab47181350b9ba37b7d0d84d`.
+  Idle, 4194304 bytes, Normal, configured 40 MHz. PRO probe passed
+  1904640 bytes. BENCH STREAM ALL refused. BENCH STREAM SINGLE
+  returned Ok with 15 cases and six absent dual cases, terminal
+  Faulted as designed. Trial elapsed times for 2/32/720 rows were
+  117/780/17344 us. Register readbacks clkm_conf=1081602,
+  sample_rate_conf=4259905, fifo_conf=1652768.
+- `explicit-frame-demo` ELF SHA-256
+  `b1b4c19c360086d84a3ab08eb454a54e752c6ecd3f713137c17fed8182b33453`.
+  Idle, Evenodd, configured 40 MHz, capacity 0 bytes. Stopped at
+  insufficient PSRAM before the PRO probe or any benchmark command.
+
+This reproduces the detection failure before APP startup. The cause
+remains unconfirmed. No cross-core, routed, powered, optical, scope or
+analog rail validation was performed.
+
+### Early APP startup experiment
+
+Select `explicit-frame-demo` only for detached multicore testing.
+This build now starts APP at boot after successful board initialization,
+including for the single-producer command. Use `explicit-normal-control`
+to keep APP off. Neither build changes the production startup path.
+
+The pinned HAL describes Evenodd as alternating 32-byte ranges.
+Its size probe touches offsets 1023 + 1024*n, all in odd ranges.
+Mapping the APP MMU in `s_mapping` does not itself perform the APP
+cache flush and enable in `start_core1`. Start the HAL worker once
+before `Psram::new`, wait for its internal-RAM loop, and retain the
+guard through the experiment. This avoids starting the core again
+and flushing APP after writing the chart. No register workaround,
+fixed capacity, HAL modification or clock change is involved.
+
+PRO fills and verifies the entire workspace with each address pattern.
+APP independently checks the same bytes before PRO writes the next
+generation or constructs frames. The internal atomic handshake orders
+ownership only. A timeout or mismatch permanently abandons the region
+and prevents commands. PRO waits up to two seconds or 20 million polls
+per handshake. The independent watchdog still covers HAL startup.
+Keep WDT-3.15 open even if the detached matrix passes.
