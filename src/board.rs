@@ -56,6 +56,20 @@ enum RefreshCause {
 #[allow(dead_code)]
 pub struct RefreshFailure(RefreshCause);
 
+/// A failed one-shot powered explicit refresh; no automatic retry is implied.
+#[cfg(feature = "explicit-optical-demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitRefreshFailure(Option<RefreshError<Error, ScanError>>);
+
+/// A failed routed logic-only explicit engine check.
+#[cfg(feature = "explicit-optical-demo")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitLogicFailure(
+    Option<crate::power::lifecycle::optical::ExplicitLogicError<Error, ScanError>>,
+);
+
 #[derive(Debug)]
 pub struct RecoveryOutcome {
     result: Result<Cleanup<Error, ScanError>, OperationError<Error, ScanError>>,
@@ -201,6 +215,54 @@ impl<'d> Display<'_, 'd> {
             })
             .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
         Ok(profile.finish())
+    }
+
+    /// Routed logic-only check for the powered explicit engine. Enables only
+    /// the 3.3 V logic supply and clock gate, routes the twelve explicit word
+    /// lanes, and checks idle, pre-roll, verified CKV handover, a full LUT4
+    /// image frame and a second pre-roll. Bias, OE, GMODE and SPV stay
+    /// inactive; every outcome is terminal Faulted with checked cleanup.
+    #[cfg(feature = "explicit-optical-demo")]
+    pub fn explicit_logic_check(
+        &mut self,
+        frame: Frame<'_>,
+    ) -> Result<crate::ExplicitLogicReport, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        controller
+            .explicit_logic_check(frame, &mut Delay::new(), now_ms)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
+    /// One-shot powered explicit 16-bit grayscale refresh. Uses the existing
+    /// power supervisor, checked SPV vertical start, per-frame rail checks and
+    /// verified shutdown. The single static DMA storage is claimed once per
+    /// boot; reset is required before another explicit attempt.
+    #[cfg(feature = "explicit-optical-demo")]
+    pub fn refresh_explicit_profiled(
+        &mut self,
+        frame: Frame<'_>,
+    ) -> Result<crate::ExplicitRefreshReport, ExplicitRefreshFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitRefreshFailure(None));
+        };
+        let mut profile = crate::power::lifecycle::refresh::ProfileCollector::new();
+        let cycle = controller
+            .refresh_explicit_observed(
+                frame,
+                &mut Delay::new(),
+                now_ms,
+                || Instant::now().duration_since_epoch().as_micros(),
+                |event| {
+                    profile.record(event, Instant::now().duration_since_epoch().as_micros());
+                },
+            )
+            .map_err(|error| ExplicitRefreshFailure(Some(error)))?;
+        Ok(crate::ExplicitRefreshReport {
+            profile: profile.finish(),
+            cycle,
+        })
     }
 
     /// Diagnostic encoded refresh; same power lifecycle and fixed waveform.

@@ -9,7 +9,10 @@ use crate::explicit_frame::word::{CompactTables, WordTables};
 #[cfg(feature = "explicit-input-controls")]
 use crate::explicit_frame::{
     ImagePhaseTrial, ImageStreamReport,
-    cadence::{ImageCadence, MAX_TIMING_BYTES, fill_timing, paced_count, paced_entry},
+    cadence::{
+        ImageCadence, MAX_TIMING_BYTES, PROVISIONAL_IMAGE_EXTRA_PAIRS, fill_timing, paced_count,
+        paced_entry,
+    },
 };
 use crate::{
     Frame, HEIGHT, ROW_BYTES, StreamKind, StreamReport, StreamRequest, StreamTrial,
@@ -43,6 +46,24 @@ static mut WORKER_STACK: Stack<8192> = Stack::new();
 struct TimingBuffer([u8; MAX_TIMING_BYTES]);
 #[cfg(feature = "explicit-input-controls")]
 static mut TIMING_BUFFER: TimingBuffer = TimingBuffer([0; MAX_TIMING_BYTES]);
+
+#[cfg(feature = "explicit-optical-demo")]
+pub(super) fn prepare_optical_timing() -> Option<(*mut u8, usize)> {
+    let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS)?;
+    // SAFETY: explicit_optical_session has acquired the singleton CLAIMED
+    // guard; only PRO writes this static before any descriptor uses it.
+    let timing = unsafe { &mut *core::ptr::addr_of_mut!(TIMING_BUFFER.0) };
+    fill_timing(timing, cadence)?;
+    Some((timing.as_mut_ptr(), cadence.extra_bytes()))
+}
+
+#[cfg(feature = "explicit-optical-demo")]
+pub(super) fn optical_timing() -> (*mut u8, usize) {
+    // SAFETY: static storage; only its address is exposed, never an aliasing
+    // Rust reference while DMA owns the immutable timing buffer.
+    let base = unsafe { core::ptr::addr_of_mut!(TIMING_BUFFER.0) as *mut u8 };
+    (base, PROVISIONAL_IMAGE_EXTRA_PAIRS as usize * 4)
+}
 
 type Half = &'static mut [u8];
 type SourceRows = crate::explicit_frame::SourceRows<'static>;
@@ -870,3 +891,5 @@ impl DetachedScan<'_> {
 
 #[cfg(feature = "explicit-input-controls")]
 mod cycle;
+#[cfg(feature = "explicit-optical-demo")]
+mod optical;

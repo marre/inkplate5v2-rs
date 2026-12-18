@@ -89,6 +89,17 @@ pub(crate) struct UniformStorage {
     pub(crate) reusable: bool,
 }
 
+/// One-shot internal DMA arena and descriptor storage for the powered explicit
+/// path. Stored as raw pointers so each operation creates a short-lived
+/// exclusive borrow; the global CLAIMED guard prevents any reuse.
+#[cfg(feature = "explicit-optical-demo")]
+pub(crate) struct OpticalStorage {
+    pub(crate) arena: *mut u8,
+    pub(crate) arena_len: usize,
+    pub(crate) descriptors: *mut esp_hal::dma::DmaDescriptor,
+    pub(crate) descriptor_count: usize,
+}
+
 /// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
 /// Initially detached; powered routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
@@ -102,6 +113,10 @@ pub(crate) struct DetachedScan<'d> {
     explicit_routed: bool,
     #[cfg(feature = "explicit-uniform-logic")]
     uniform_storage: Option<UniformStorage>,
+    #[cfg(feature = "explicit-optical-demo")]
+    optical_storage: Option<OpticalStorage>,
+    #[cfg(feature = "explicit-optical-demo")]
+    ckv_direct: bool,
     #[cfg(feature = "transport-profile")]
     row_profile: crate::TransportBreakdown,
 }
@@ -147,6 +162,10 @@ impl<'d> PendingScan<'d> {
             explicit_routed: false,
             #[cfg(feature = "explicit-uniform-logic")]
             uniform_storage: None,
+            #[cfg(feature = "explicit-optical-demo")]
+            optical_storage: None,
+            #[cfg(feature = "explicit-optical-demo")]
+            ckv_direct: false,
             #[cfg(feature = "transport-profile")]
             row_profile: crate::TransportBreakdown::default(),
         })

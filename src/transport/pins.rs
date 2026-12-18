@@ -144,6 +144,39 @@ impl Pins<'_> {
         self.sph.set_high();
     }
 
+    /// Switch the explicit CKV pin from I2S DATA18 (held low by the idle
+    /// pre-roll) to the GPIO latch, preloaded low, while software OE stays
+    /// enabled. Both sources are low across the matrix switch.
+    #[cfg(feature = "explicit-optical-demo")]
+    pub(super) fn explicit_ckv_to_gpio_low(&mut self) -> Result<(), RouteError> {
+        self.ckv.set_low();
+        registers::switch_explicit_ckv(&mut self.ckv, false)
+    }
+
+    /// Switch CKV back from the GPIO latch (held high by the end of the
+    /// vertical start) to I2S DATA18, which the pre-roll word holds high.
+    #[cfg(feature = "explicit-optical-demo")]
+    pub(super) fn explicit_ckv_to_i2s_high(&mut self) -> Result<(), RouteError> {
+        self.ckv.set_high();
+        registers::switch_explicit_ckv(&mut self.ckv, true)
+    }
+
+    #[cfg(feature = "explicit-optical-demo")]
+    pub(super) fn explicit_ckv_direct_level(&mut self, high: bool) -> Result<(), RouteError> {
+        if high {
+            self.ckv.set_high();
+            if !self.ckv.is_set_high() {
+                return Err(RouteError::MatrixReadback);
+            }
+        } else {
+            self.ckv.set_low();
+            if !self.ckv.is_set_low() {
+                return Err(RouteError::MatrixReadback);
+            }
+        }
+        Ok(())
+    }
+
     #[cfg_attr(feature = "iram-transport", esp_hal::ram)]
     pub(super) fn latch_row(&mut self) {
         self.ckv.set_low();
@@ -193,6 +226,10 @@ impl DetachedScan<'_> {
         }
         self.routed = false;
         self.explicit_routed = false;
+        #[cfg(feature = "explicit-optical-demo")]
+        {
+            self.ckv_direct = false;
+        }
         stopped.map_err(RouteError::Stop)?;
         if !cfg!(feature = "explicit-uniform-logic")
             && matches!(
@@ -273,6 +310,10 @@ impl DetachedScan<'_> {
         self.stop().map_err(RouteError::Stop)?;
         // Cleanup must detach the explicit lanes even on partial setup.
         self.explicit_routed = true;
+        #[cfg(feature = "explicit-optical-demo")]
+        {
+            self.ckv_direct = false;
+        }
         self.pins.route_explicit()?;
         self.state = TransferState::Ready;
         Ok(())

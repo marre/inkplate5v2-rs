@@ -20,7 +20,7 @@ use esp_hal::{delay::Delay, dma::DmaDescriptor, peripherals::I2S1};
 const HALF: usize = BLOCK_ROWS / 2 * ROW_STREAM_BYTES;
 const _: () = assert!(HEIGHT.is_multiple_of(BLOCK_ROWS) && BLOCK_ROWS.is_multiple_of(2));
 
-fn fill(
+pub(super) fn fill(
     slot: &mut Slot,
     source: &[[u8; ROW_BYTES]],
     phase: &FusedPhase,

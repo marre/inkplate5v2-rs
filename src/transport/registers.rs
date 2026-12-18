@@ -76,6 +76,70 @@ pub(super) fn route_explicit_lane(
     Ok(())
 }
 
+/// Re-route only the explicit CKV lane between GPIO_OUT and I2S1 DATA18 while
+/// its software output enable stays active. The caller must preload the GPIO
+/// latch at the level both sources currently hold so the switch produces no
+/// edge. Readback verifies OEN_SEL, inversions and the selected signal.
+#[cfg(feature = "explicit-optical-demo")]
+pub(super) fn switch_explicit_ckv(
+    pad: &mut esp_hal::gpio::Flex<'_>,
+    to_i2s: bool,
+) -> Result<(), super::pins::RouteError> {
+    use super::pins::RouteError;
+    use esp_hal::{gpio::OutputSignal, peripherals::GPIO};
+
+    let number = pad
+        .peripheral_input()
+        .gpio_number()
+        .ok_or(RouteError::MatrixReadback)?;
+    let regs = GPIO::regs();
+    let route = regs
+        .func_out_sel_cfg_iter()
+        .nth(usize::from(number))
+        .ok_or(RouteError::MatrixReadback)?;
+    let enabled = match number {
+        0..=31 => regs.enable().read().bits() & (1u32 << number),
+        32..=33 => regs.enable1().read().bits() & (1u32 << (number - 32)),
+        _ => return Err(RouteError::MatrixReadback),
+    };
+    if number != 32 || enabled == 0 {
+        return Err(RouteError::MatrixReadback);
+    }
+    let (previous, lane) = if to_i2s {
+        (
+            OutputSignal::GPIO as u16,
+            OutputSignal::I2S1O_DATA_18 as u16,
+        )
+    } else {
+        (
+            OutputSignal::I2S1O_DATA_18 as u16,
+            OutputSignal::GPIO as u16,
+        )
+    };
+    let current = route.read().bits();
+    if (current & 0xfff) != ((1u32 << 10) | u32::from(previous)) {
+        return Err(RouteError::MatrixReadback);
+    }
+    // SAFETY: the exclusively borrowed Flex identifies GPIO32; the selected
+    // signal is either its GPIO latch or I2S1 DATA18 (184, 9-bit matrix
+    // selector). Preserve software output enable and clear both inversions.
+    route.modify(|_, w| unsafe {
+        w.out_sel()
+            .bits(lane)
+            .inv_sel()
+            .clear_bit()
+            .oen_sel()
+            .set_bit()
+            .oen_inv_sel()
+            .clear_bit()
+    });
+    let actual = route.read().bits();
+    if (actual & 0xfff) != ((1u32 << 10) | u32::from(lane)) {
+        return Err(RouteError::MatrixReadback);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ConfigError {
     UnexpectedClock(u32),

@@ -38,7 +38,7 @@ pub(crate) enum RefreshError<I, T> {
 
 type RefreshResult<I, T> = Result<(), RefreshError<I, T>>;
 
-fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
+pub(super) fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
     match now.checked_sub(start) {
         None => Err(DeadlineReason::ClockRegressed),
         Some(ms) if ms >= SCAN_BUDGET_MS => Err(DeadlineReason::Timeout),
