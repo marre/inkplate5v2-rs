@@ -170,28 +170,17 @@ impl DetachedScan<'_> {
                         return Err(fault(TimingFault::Handoff, actual));
                     }
                 }
-                let launch = self.start_chain(descriptor)?;
-                let start = launch.start;
-                let first = *origin.get_or_insert(start);
-                let late = start
-                    .checked_sub(first)
-                    .and_then(|v| v.checked_sub(target))
-                    .ok_or(TransferError::Poll(
-                        crate::dma_poll::PollError::ClockRegressed,
-                    ))?;
-                if late > 20 {
-                    return Err(fault(TimingFault::Handoff, late));
-                }
-                report.max_late_us = report.max_late_us.max(late);
-                if let Some(stop) = last_stop {
-                    let gap = start.checked_sub(stop).ok_or(TransferError::Poll(
-                        crate::dma_poll::PollError::ClockRegressed,
-                    ))?;
-                    if gap > 250 {
-                        return Err(fault(TimingFault::Handoff, gap));
+                let launch = self.start_checked(descriptor, |start| {
+                    if let (Some(first), Some(stop)) = (origin, last_stop) {
+                        let (late, gap) = launch_offsets(first, stop, target, start)
+                            .map_err(|why| fault(why, start.saturating_sub(first)))?;
+                        report.max_late_us = report.max_late_us.max(late);
+                        report.max_handoff_us = report.max_handoff_us.max(gap);
                     }
-                    report.max_handoff_us = report.max_handoff_us.max(gap);
-                }
+                    Ok(())
+                })?;
+                let start = launch.start;
+                origin.get_or_insert(start);
                 if let Some(phase) = phase.as_ref().filter(|_| block + 1 < blocks) {
                     // Capture before touching PSRAM. A later stop request
                     // clears TX_START and can itself change TX_IDLE.
