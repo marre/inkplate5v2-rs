@@ -43,3 +43,48 @@ PSRAM window also reduces elapsed time substantially. This implicates
 source locality, but copying each new block would incur additional
 cost. Even the fastest maximum refill exceeds the nominal 768 µs
 budget before handoff. No continuous image cadence is established.
+
+## Matched full-chart clock profiles
+
+Commit `6598444486a69a226bef738e31ee23a17794db7a`. Both builds
+use `explicit-input-controls`. Only the faster profile adds
+`explicit-psram-80`. Tested 80 first, then restored 40. Run A follows
+flashing and B follows a reset. Each boot used `BENCH STREAM ALL`.
+
+| HAL request | UART | ELF SHA-256 |
+|---|---|---|
+| F80mS80m | [A](80-a.log), [B](80-b.log) | `78fce13741b819497da67b52cb94def5c469450363276696ab77b9bffe85f57c` |
+| F80mS40m | [A](40-a.log), [B](40-b.log) | `cbd31c49a288ae051f40fa550383709627f902e8a4eef37f76ae720f71e63933` |
+
+All four boots detected 4,194,304 bytes, verified both patterns on
+both cores over 1,904,640 bytes and passed reference equality and all
+21 cases per boot. Each ended terminal Faulted as designed. No watchdog
+reset occurred during a trial. I2S readbacks were clkm_conf 1081602,
+sample_rate_conf 4259905 and fifo_conf 1652768 throughout. The serial
+clock labels record HAL requests. No PSRAM clock readback or physical
+frequency measurement was available. The module was identified from
+Soldered's board specification without opening the sealed case.
+
+| Metric (µs except where indicated) | F80mS40m | F80mS80m |
+|---|---:|---:|
+| 720 uniform rows, A / B | 17343 / 17344 | 17343 / 17343 |
+| Two-stage, 5760 rows, min–max of six | 630067–630922 | 516052–516494 |
+| Fused direct, same work | 497025–497041 | 383260–383277 |
+| Fused cached, same work | 500263–500272 | 386501–386509 |
+| Single CPU, 640 rows, 32 per block | 57032 | 44414–44415 |
+| Single + DMA | 59634 | 46964 |
+| Dual CPU | 43215 | 30137 |
+| Dual + DMA | 45823 | 32706 |
+| Dual + DMA equivalent MB/s | 21.45 | 30.06 |
+| Dual + DMA worst refill | 2153 | 1498 |
+| Dual + DMA max barrier | 16 | 16 |
+| Dual + DMA idle after refill, each boot | 19/19 | 19/19 |
+| Expanded PSRAM copy + DMA | 71344 | 40963 |
+
+Equivalent throughput divides 640 × 1536 bytes by elapsed microseconds.
+The 80 MHz profile reduced dual overlap time by 28.6%, to 51.10 µs/row.
+Its worst refill still exceeded the nominal 768 µs by 730 µs before
+handoff. Uniform transfer time barely changed. Keep 40 MHz as the
+control. Two boots per profile provide repeatability evidence only.
+Long-duration stress, WDT-3.15 mitigation, sustained deadlines and any
+routed or powered qualification remain open.
