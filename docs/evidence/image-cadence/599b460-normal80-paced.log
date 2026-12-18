@@ -1,0 +1,41 @@
+[2026-12-18T20:01:35Z INFO ] Serial port: '/dev/ttyUSB0'
+[2026-12-18T20:01:35Z INFO ] Connecting...
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01f1ch (  7964) map
+I (75) esp_image: segment 1: paddr=00011f44 vaddr=3ffb0000 size=0075ch (  1884) load
+I (81) esp_image: segment 2: paddr=000126a8 vaddr=40080000 size=025c8h (  9672) load
+I (91) esp_image: segment 3: paddr=00014c78 vaddr=00000000 size=0b3a0h ( 45984) 
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=18318h ( 99096) map
+I (148) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS80m
+PSRAM probe passed: 2109440 bytes, mask 85, APP=false
+PSRAM probe passed: 2109440 bytes, mask 170, APP=false
+DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE | STATUS | RECOVER
+Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4
+Word controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE | BENCH WORD LUT4 IMAGE PACED
+Word locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT
+
+[2026-12-18T20:01:44Z collected, BENCH WORD LUT4 IMAGE PACED]
+Explicit frame: Ok(ExplicitFrameReport { trials: [FrameTrial { rows: 2, bytes: 3072, prepare_us: 227, elapsed_us: 121 }, FrameTrial { rows: 32, bytes: 49152, prepare_us: 130, elapsed_us: 783 }, FrameTrial { rows: 720, bytes: 1105920, prepare_us: 446, elapsed_us: 17345 }], fused_rows: 5760, fused_encode_us: 375970, encoder_trials: [EncoderTrial { two_stage_us: 523881, fused_direct_us: 375970, fused_cached_us: 387564, word_us: None }, EncoderTrial { two_stage_us: 523469, fused_direct_us: 375967, fused_cached_us: 387564, word_us: None }, EncoderTrial { two_stage_us: 523469, fused_direct_us: 375970, fused_cached_us: 387560, word_us: None }], reference_validation_us: 3156014, clkm_conf: 1081602, sample_rate_conf: 4259905, fifo_conf: 1652768, image_stream: Some(ImageStreamReport { extra_pairs: 890, phases: [ImagePhaseTrial { phase: 0, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63509, initial_fill_us: 1161, refill_count: 29, refill_us: 33265, max_refill_us: 1162, start_us: 3939, max_start_us: 197, max_handoff_us: 153, wait_us: 23911, max_wait_us: 1903, dma_observed_us: 58790, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176782 }, ImagePhaseTrial { phase: 1, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63511, initial_fill_us: 1162, refill_count: 29, refill_us: 33263, max_refill_us: 1162, start_us: 3937, max_start_us: 196, max_handoff_us: 153, wait_us: 23911, max_wait_us: 1903, dma_observed_us: 58791, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176784 }, ImagePhaseTrial { phase: 2, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63510, initial_fill_us: 1161, refill_count: 29, refill_us: 33259, max_refill_us: 1162, start_us: 3940, max_start_us: 198, max_handoff_us: 153, wait_us: 23908, max_wait_us: 1903, dma_observed_us: 58794, max_dma_observed_us: 1994, already_idle_after_refill: 0, validation_us: 176816 }, ImagePhaseTrial { phase: 3, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63511, initial_fill_us: 1161, refill_count: 29, refill_us: 33262, max_refill_us: 1162, start_us: 3939, max_start_us: 197, max_handoff_us: 153, wait_us: 23912, max_wait_us: 1903, dma_observed_us: 58793, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176717 }, ImagePhaseTrial { phase: 4, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63509, initial_fill_us: 1162, refill_count: 29, refill_us: 33262, max_refill_us: 1162, start_us: 3937, max_start_us: 195, max_handoff_us: 153, wait_us: 23912, max_wait_us: 1903, dma_observed_us: 58793, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176714 }, ImagePhaseTrial { phase: 5, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63509, initial_fill_us: 1162, refill_count: 29, refill_us: 33262, max_refill_us: 1162, start_us: 3937, max_start_us: 195, max_handoff_us: 153, wait_us: 23912, max_wait_us: 1903, dma_observed_us: 58793, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176714 }, ImagePhaseTrial { phase: 6, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63513, initial_fill_us: 1163, refill_count: 29, refill_us: 33262, max_refill_us: 1162, start_us: 3938, max_start_us: 196, max_handoff_us: 153, wait_us: 23912, max_wait_us: 1903, dma_observed_us: 58793, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176746 }, ImagePhaseTrial { phase: 7, rows_total: 720, rows_per_block: 24, blocks: 30, elapsed_us: 63504, initial_fill_us: 1161, refill_count: 29, refill_us: 33261, max_refill_us: 1162, start_us: 3938, max_start_us: 196, max_handoff_us: 153, wait_us: 23906, max_wait_us: 1903, dma_observed_us: 58790, max_dma_observed_us: 1993, already_idle_after_refill: 0, validation_us: 176715 }] }), stream: None }); state=Faulted

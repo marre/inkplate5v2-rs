@@ -758,6 +758,23 @@ explicit refresh. No routed, powered, scope, analog or optical test
 was performed. Logs: [40 image](evidence/normal-lut4-baseline/bdb7c94-normal40-lut4-image.log),
 [80 image](evidence/normal-lut4-baseline/143f2ae-normal80-lut4-image.log).
 
+## Shared-filler image cadence proof
+
+Commit `8b67240` adds a pure deterministic `ImageCadence` and paced
+descriptor planner plus detached `BENCH WORD LUT4 IMAGE PACED`: 24-row
+data blocks alternate with a shared immutable SPH-high/clock-low filler
+descriptor (890 extra 32-bit pairs, 79.625 µs row period, 48
+descriptors per block, EOF only on the last filler). All eight phases
+over 720 changing rows returned Ok/Faulted on the 40/80 MHz Normal
+APP-off ELFs, elapsed 63.977–63.981 ms/phase (40) and 63.504–63.513 ms
+(80), worst 24-row refill 1636/1162 µs, and 0/29 refills already idle.
+The [evidence record](evidence/image-cadence/README.md) has ELF hashes,
+logs and descriptor details. The 890-pair choice is provisional and
+not an exposure specification; vertical start/SPV, frame setup/settle,
+PGOOD supervision, exact stack/SRAM budget and panel exposure
+equivalence remain open. No production path, default or powered test
+changed.
+
 ## Encoder close-out controls
 
 Commit `1f98ce4` adds `BENCH WORD LUT4 PSRAM WINDOW`,
