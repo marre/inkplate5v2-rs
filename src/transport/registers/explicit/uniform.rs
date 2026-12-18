@@ -32,7 +32,7 @@ fn run_chain(
     scan.verify_stopped().map_err(TransferError::Stop)?;
     reset_stopped();
     let (arena, descriptors) = claim_storage();
-    let rows = &mut arena[..STAGED_BYTES];
+    let (rows, spare) = arena.split_at_mut(STAGED_BYTES);
     let row_slots = rows.as_chunks_mut::<ROW_STREAM_BYTES>().0;
     let (first, second) = plan.patterns();
     let mut logical = [first; DRIVE_ROW_BYTES];
@@ -40,6 +40,27 @@ fn run_chain(
     logical.fill(second);
     encode_drive(&logical, &mut row_slots[1]);
     let descriptor = prepare(plan.plan(), rows, descriptors)?;
+    // Keep slot one as a wrong-address trap. Use a disjoint immutable
+    // copy for odd rows, in the existing internal DMA allocation.
+    let alternate = if plan.alternating() {
+        let copy = spare
+            .get_mut(..ROW_STREAM_BYTES)
+            .ok_or(TransferError::ExplicitStorage)?;
+        if !super::in_dram(copy.as_ptr() as usize, copy.len()) {
+            return Err(TransferError::ExplicitStorage);
+        }
+        copy.copy_from_slice(&rows[..ROW_STREAM_BYTES]);
+        let address = copy.as_mut_ptr();
+        for index in plan.alternate_indices() {
+            descriptors
+                .get_mut(index)
+                .ok_or(TransferError::ExplicitStorage)?
+                .buffer = address;
+        }
+        Some(address.cast_const())
+    } else {
+        None
+    };
     // Check the materialized list independently of Plan::entry, while
     // stopped and before handing anything to DMA. Never follow a stored
     // pointer. The second buffer is used only by the asymmetric pair.
@@ -55,13 +76,13 @@ fn run_chain(
         } else {
             base.wrapping_add(i + 1)
         };
-        let offset = if count == 2 && i == 1 {
-            ROW_STREAM_BYTES
-        } else {
-            0
+        let expected = match (count, i % 2) {
+            (2, 1) => rows.as_ptr().wrapping_add(ROW_STREAM_BYTES),
+            (32 | 720, 1) => alternate.ok_or(TransferError::ExplicitStorage)?,
+            _ => rows.as_ptr(),
         };
         if desc.next.cast_const() != next
-            || desc.buffer.cast_const() != rows.as_ptr().wrapping_add(offset)
+            || desc.buffer.cast_const() != expected
             || desc.size() != ROW_STREAM_BYTES
             || desc.len() != ROW_STREAM_BYTES
             || desc.owner() != esp_hal::dma::Owner::Dma

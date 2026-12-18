@@ -82,8 +82,8 @@ rearming. While Faulted, only STATUS and RECOVER remain available.
 | --- | ---: | --- | --- |
 | `ARM UNIFORM 1` | 1 | slot 0 = 0x55; slot 1 = 0xaa unused slot trap; one descriptor, EOF only | CL=336, SPH-low=320, LE=1, D0=320, D1=0 |
 | `ARM UNIFORM 2` | 2 | two distinct staged rows: slot 0 = 0x55, slot 1 = 0xaa; descriptor 0→slot 0, 1→slot 1, EOF last only | CL=672, SPH-low=640, LE=2, D0=320, D1=320 |
-| `ARM UNIFORM 32` | 32 | 32 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
-| `ARM UNIFORM 720` | 720 | 720 descriptors all → slot 0 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
+| `ARM UNIFORM 32` | 32 | 32 descriptors alternate slots 0 and 2 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | CL=10752, SPH-low=10240, LE=32, D0=0, D1=10240 |
+| `ARM UNIFORM 720` | 720 | 720 descriptors alternate slots 0 and 2 = 0xaa; slot 1 = 0x55 unused trap; EOF last only | modulo 65536: CL=45312, SPH-low=33792, LE=720, D0=0, D1=33792 |
 
 The unused slot-one pattern exposes a descriptor that points at the wrong
 slot in the uniform cases (D0/D1 counts change). The two-row case validates
@@ -355,7 +355,7 @@ Keep the strict 10752/10240/32/0/10240 gate. Suppression, stop and digital
 recovery passed (final latches 0xc0/0xfe). STATUS confirmed Faulted.
 No reset, retry, 720-row command or powered test followed.
 
-### Next diagnostic — 32-row progress samples (unflashed)
+### 32-row progress samples
 
 On a count mismatch, inspect `progress.samples`. The 32-row path records
 up to three tuples of (elapsed µs from link start, CL, LE), one at the
@@ -369,3 +369,29 @@ followed by a plateau from late activity or an apparent counter drop.
 The additional reads can perturb polling time. Keep the existing timeout,
 counts, shutdown checks and stop conditions. A new supervised run needs
 explicit authorization and fresh qualification from one row.
+
+## 2026-12-18 progress samples — first row then no further counts
+
+[Serial log](evidence/pr71/86e8c59.log) for
+`86e8c59d35ede4b7141a7838b5afdb0f60fa9455`. Same board, toolchain,
+lockfile and local release procedure, fresh Idle boot for each stage.
+ELF SHA-256 `9ea9522e0d8141f2d9e188b2befd7db1a1f9b9218bfe96b9d49e0178385df342`.
+One and two rows passed (155 and 169 µs chain, 604515 and 604521 µs
+whole operation). The 32-row run observed CL=336 and LE=1 at 162, 329
+and 611 µs. At completion (920 µs chain, 605248 µs whole operation)
+the five counts were 336/320/1/0/320. This rules out a loss confined to
+the final read. It does not distinguish an output problem from a counter
+problem. Digital cleanup succeeded, STATUS confirmed Faulted and the
+session stopped without a retry or 720-row command.
+
+## Alternating buffer control
+
+The passing asymmetric pair used two different source addresses.
+For a separate logic-only experiment change only the uniform buffer
+selection. Keep 0xaa in slot zero, 0x55 in unused slot one and an exact
+copy of slot zero in slot two of the existing DMA arena. Odd descriptors
+(zero-based) select slot two. Verify each address before handing the
+list to DMA. No new allocation, descriptor length, waveform, clock,
+timeout or count change. The detached benchmark still repeats slot zero.
+Keep the same stage order and stop conditions. A pass here would not
+qualify the single-address plan.
