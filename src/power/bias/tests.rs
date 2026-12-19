@@ -303,3 +303,181 @@ fn unqualified_pull_blocks_bias_and_live_checks() {
         Err(Error::Pull(pgood::Error::Unqualified))
     );
 }
+
+struct SpvBus {
+    output: [u8; 2],
+    direction: [u8; 2],
+    input: [u8; 2],
+    pgood: bool,
+    follow_input: bool,
+    ignore_write: bool,
+    lose_pgood_on_write: bool,
+    lose_gate_on_write: bool,
+    fail_at: Option<usize>,
+    reads: [u8; 16],
+    read_count: usize,
+    writes: [u8; 8],
+    write_count: usize,
+    transactions: usize,
+}
+
+impl SpvBus {
+    fn new() -> Self {
+        Self {
+            output: [0xff, 0xff],
+            direction: [PGOOD, 0xfe],
+            input: [0x7f, 0xff],
+            pgood: true,
+            follow_input: true,
+            ignore_write: false,
+            lose_pgood_on_write: false,
+            lose_gate_on_write: false,
+            fail_at: None,
+            reads: [0; 16],
+            read_count: 0,
+            writes: [0; 8],
+            write_count: 0,
+            transactions: 0,
+        }
+    }
+
+    fn begin(&mut self) -> Result<usize, ErrorKind> {
+        let index = self.transactions;
+        self.transactions += 1;
+        if self.fail_at == Some(index) {
+            Err(ErrorKind::Other)
+        } else {
+            Ok(index)
+        }
+    }
+}
+
+impl ErrorType for SpvBus {
+    type Error = ErrorKind;
+}
+
+impl I2c for SpvBus {
+    fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), Self::Error> {
+        assert_eq!(address, EXPANDER_ADDRESS);
+        self.begin()?;
+        match operations {
+            [Operation::Write(pointer), Operation::Read(data)] => {
+                assert_eq!(pointer.len(), 1);
+                assert_eq!(data.len(), 2);
+                let register = pointer[0];
+                self.reads[self.read_count] = register;
+                self.read_count += 1;
+                match register {
+                    0x00 => {
+                        data[0] = (self.input[0] & 0x7f) | if self.pgood { PGOOD } else { 0 };
+                        data[1] = self.input[1];
+                    }
+                    0x02 => data.copy_from_slice(&self.output),
+                    0x06 => data.copy_from_slice(&self.direction),
+                    _ => panic!("unexpected SPV register read"),
+                }
+            }
+            [Operation::Write(data)] => {
+                assert_eq!(data.len(), 2);
+                assert_eq!(data[0], 2);
+                self.writes[self.write_count] = data[1];
+                self.write_count += 1;
+                if !self.ignore_write {
+                    self.output[0] = data[1];
+                    if self.follow_input {
+                        self.input[0] = (data[1] & 0x7f) | 0x40;
+                    }
+                }
+                if self.lose_pgood_on_write {
+                    self.pgood = false;
+                }
+                if self.lose_gate_on_write {
+                    self.output[1] &= !CLOCK_GATE;
+                    self.input[1] &= !CLOCK_GATE;
+                }
+            }
+            _ => panic!("unexpected SPV transaction"),
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn scan_spv_transition_uses_exact_six_transaction_order_and_preserves_bits() {
+    let mut bus = SpvBus::new();
+    assert_eq!(set_scan_spv(&mut bus, false), Ok(()));
+    assert_eq!(bus.reads[..bus.read_count], [0x02, 0x06, 0x00, 0x02, 0x00]);
+    assert_eq!(bus.read_count, 5);
+    assert_eq!(bus.write_count, 1);
+    assert_eq!(bus.writes[0], 0xfb);
+    assert_eq!(bus.output[0], 0xfb);
+    assert_eq!(bus.transactions, 6);
+
+    assert_eq!(set_scan_spv(&mut bus, true), Ok(()));
+    assert_eq!(bus.write_count, 2);
+    assert_eq!(bus.writes[1], 0xff);
+    assert_eq!(bus.output[0], 0xff);
+    assert_eq!(bus.transactions, 12);
+    assert_eq!(bus.read_count, 10);
+    assert_eq!(bus.reads[5..10], [0x02, 0x06, 0x00, 0x02, 0x00]);
+}
+
+#[test]
+fn scan_spv_transition_rejects_bad_pre_write_state_without_writing() {
+    for (mutate, expected_reads) in [
+        (0u8, 1usize),
+        (1, 1),
+        (2, 2),
+        (3, 2),
+        (4, 3),
+        (5, 3),
+        (6, 3),
+    ] {
+        let mut bus = SpvBus::new();
+        match mutate {
+            0 => bus.output[0] ^= 1,
+            1 => bus.output[1] &= !CLOCK_GATE,
+            2 => bus.direction[0] = 0xff,
+            3 => bus.direction[1] |= CLOCK_GATE,
+            4 => bus.input[0] ^= 1,
+            5 => bus.pgood = false,
+            _ => bus.input[1] &= !CLOCK_GATE,
+        }
+        assert_eq!(set_scan_spv(&mut bus, false), Err(Error::ControlMismatch));
+        assert_eq!(bus.read_count, expected_reads);
+        assert_eq!(bus.write_count, 0);
+    }
+}
+
+#[test]
+fn scan_spv_transition_rejects_bad_write_readback_or_post_checks() {
+    for case in 0..4 {
+        let mut bus = SpvBus::new();
+        match case {
+            0 => bus.ignore_write = true,
+            1 => bus.follow_input = false,
+            2 => bus.lose_pgood_on_write = true,
+            _ => bus.lose_gate_on_write = true,
+        }
+        assert_eq!(set_scan_spv(&mut bus, false), Err(Error::ControlMismatch));
+        assert_eq!(bus.write_count, 1);
+        assert_eq!(bus.read_count, if case == 0 || case == 3 { 4 } else { 5 });
+    }
+}
+
+#[test]
+fn scan_spv_transition_propagates_bus_failure_without_retry() {
+    for fail_at in 0..6 {
+        let mut bus = SpvBus::new();
+        bus.fail_at = Some(fail_at);
+        assert_eq!(
+            set_scan_spv(&mut bus, false),
+            Err(Error::Bus(ErrorKind::Other))
+        );
+        assert_eq!(bus.transactions, fail_at + 1);
+    }
+}

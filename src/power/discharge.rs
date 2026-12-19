@@ -120,13 +120,16 @@ pub(crate) fn wait<I: I2c, D: DelayNs>(
 
 /// Keep the panel logic supply present for the validated baseline's
 /// 500 ms settling interval, and recheck all digital indicators before
-/// clearing ENABLE. Never clear individual HV bits or wake the PMIC.
-/// The caller must still attempt the final sleep and gate-off steps.
+/// clearing ENABLE. `before` is the fresh inactive sample that ended `wait`;
+/// there are no bus writes between that sample and the settle delay, so it
+/// is reused instead of taking an identical back-to-back sample. Never clear
+/// individual HV bits or wake the PMIC. The caller must still attempt the
+/// final sleep and gate-off steps.
 pub(crate) fn settle_and_disable_logic<I: I2c, D: DelayNs>(
     bus: &mut I,
     delay: &mut D,
+    before: RailStatus,
 ) -> Result<(), Error<I::Error>> {
-    let before = sample(bus)?;
     if !before.inactive_candidate() {
         return Err(Error::RailsNotInactive(before));
     }

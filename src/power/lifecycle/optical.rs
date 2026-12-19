@@ -148,8 +148,12 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
     }
 
     /// One blocking powered refresh under a single verified power cycle.
-    /// Every frame verifies live rails before and after; failures retain the
-    /// primary error and complete cleanup, never retrying or rearming.
+    /// Rail state is verified fresh before the first frame and after every
+    /// frame. Because no expander or PMIC write occurs between a frame's
+    /// post-frame check and the next frame's start, that single check also
+    /// covers the next frame's pre-scan state instead of repeating an
+    /// identical back-to-back snapshot. Failures retain the primary error
+    /// and complete cleanup, never retrying or rearming.
     pub(crate) fn refresh_explicit_observed<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,
@@ -183,15 +187,17 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
             observe(ProfileEvent::FrameBegin(!image));
             let frame_us_start = now_us();
             self.state = State::Faulted;
-            if let Err(primary) = bias::verify_output(&mut self.bus) {
-                let cleanup = self.cleanup(delay, &mut now_ms);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Bias { primary, cleanup },
-                });
+            if index == 0 {
+                if let Err(primary) = bias::verify_output(&mut self.bus) {
+                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    return Err(RefreshError::Frame {
+                        index,
+                        step,
+                        primary: OperationError::Bias { primary, cleanup },
+                    });
+                }
+                observe(ProfileEvent::RailBeforeDone);
             }
-            observe(ProfileEvent::RailBeforeDone);
             if let Err(primary) = self.scan.optical_begin_frame() {
                 let cleanup = self.cleanup(delay, &mut now_ms);
                 return Err(RefreshError::Frame {
@@ -452,6 +458,7 @@ mod tests {
         rows_calls: usize,
         sample_calls: usize,
         quiesce_calls: usize,
+        lose_pg_after_frame: Option<(usize, &'a Cell<bool>)>,
     }
 
     impl<'a> MockOptical<'a> {
@@ -469,6 +476,7 @@ mod tests {
                 rows_calls: 0,
                 sample_calls: 0,
                 quiesce_calls: 0,
+                lose_pg_after_frame: None,
             }
         }
     }
@@ -560,10 +568,15 @@ mod tests {
             &mut self,
             _: Frame<'_>,
             step: FrameStep,
-            _: usize,
+            frame_index: usize,
             cycle: &mut CycleReport,
         ) -> Result<(), Self::Error> {
             self.rows_calls += 1;
+            if let Some((index, flag)) = self.lose_pg_after_frame
+                && index == frame_index
+            {
+                flag.set(true);
+            }
             if self.fail == Some(Fail::Rows) {
                 return Err(ErrorKind::Other);
             }
@@ -639,6 +652,37 @@ mod tests {
         assert_eq!(profile.uniform.frames, 49);
         assert_eq!(profile.image.frames, 9);
         assert!(profile.valid);
+    }
+
+    #[test]
+    fn explicit_refresh_verifies_rails_after_later_frame_body() {
+        let event = Cell::new(None);
+        let lost = Cell::new(false);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.bus.force_pg_low_on(&lost);
+        c.scan.lose_pg_after_frame = Some((1, &lost));
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {}) {
+            Err(RefreshError::Frame {
+                index,
+                primary: OperationError::Bias { primary, cleanup },
+                ..
+            }) => {
+                assert_eq!(index, 1);
+                assert!(
+                    matches!(primary, bias::Error::RailsLost { .. }),
+                    "{primary:?}"
+                );
+                assert!(cleanup.verified());
+            }
+            _ => panic!("expected post-frame rail failure"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.scan.quiesce_calls, 1);
     }
 
     #[test]

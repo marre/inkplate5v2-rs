@@ -84,7 +84,7 @@ impl I2c for Bus {
                         }
                         (0x48, 1) => {
                             assert_ne!(self.out0 & 8, 0);
-                            if self.active_again && self.samples >= 3 {
+                            if self.active_again && self.samples >= 2 {
                                 0x21
                             } else {
                                 self.enable

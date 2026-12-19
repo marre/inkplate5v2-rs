@@ -1,7 +1,43 @@
 # Scan verification investigation
 
-Status: proposed design, 2026-12-16. No production behavior or authorization
-changes. Current safety rules and staged validation continue to apply.
+Status: investigation 2026-12-16; explicit optical path optimization
+implemented 2026-12-19. Generic production behavior and authorization rules
+are unchanged. Current safety rules and staged validation continue to apply.
+
+## Implemented explicit optical path optimization (2026-12-19)
+
+The powered explicit optical path now applies the following changes. They are
+opt-in with `explicit-optical-demo`; the native refresh path retains its full
+per-frame pre/post checks and full checked power transitions.
+
+- Frame boundary rail checks: the explicit loop keeps a fresh full
+  `verify_output` before frame 0 and after every frame. The post-frame check
+  of frame N also covers the pre-scan state of frame N+1 because no expander
+  or PMIC write occurs between them; the previously repeated identical
+  back-to-back snapshot is removed. Every checked field and the before/after
+  ordering around PMIC reads are retained.
+- SPV transitions: `set_scan_spv` now uses the documented six-transaction
+  candidate: output pair, direction pair, input pair (including gate and
+  PGOOD), masked port-0 write, output pair readback, input pair readback.
+  It is a separate scan-only path; ramp, OE activation and all other
+  transitions still use the full checked `transition` primitive. Polarity,
+  latch and PGOOD pull configuration checks remain at every full frame
+  boundary, so a configuration change between boundaries can escape
+  detection until the next boundary. This is a real relaxation and requires
+  independent review of the fault model and detection interval. Host tests
+  cover exact transaction order, unrelated-bit preservation, both
+  directions, bad pre-state, write/readback/input/gate/PGOOD failures and
+  bus failures without retry; the explicit refresh tests inject a frame-1
+  rail loss to confirm post-frame verification and cleanup.
+- Shutdown: `settle_and_disable_logic` reuses the fresh inactive sample
+  returned by `discharge::wait` as its pre-delay verification instead of
+  sampling again with no intervening write. The 500 ms dwell, settled
+  recheck, ENABLE clear and final off verification remain unchanged.
+- No waveform, row cadence, CL/SPH/LE timing, frame plan, DMA deadline,
+  shrink of the 500 ms dwell or reduction of the vertical-start guards is
+  made. Hardware profile, optical and timing equivalence evidence for these
+  changes is recorded separately when collected; host tests do not establish
+  electrical behavior.
 
 ## Scope and evidence
 
@@ -113,5 +149,6 @@ may affect physical waveform behavior even with unchanged programmed guards.
 - Do not change shutdown dwell, pulse guards, frame-boundary check frequency
   or DMA deadline policy in the same experiment.
 
-No restricted implementation source imported. This investigation changes
-documentation only, not the existing safety rules or code.
+Original investigation followed no restricted implementation source and
+changed documentation only. The 2026-12-19 explicit optical path changes are
+recorded above and remain gated by review and device evidence.

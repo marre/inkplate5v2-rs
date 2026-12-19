@@ -6,7 +6,10 @@
 //! before calling this module, supervise the ramp, and quiesce the transport
 //! before invoking recovery on failure. No public activation entry point.
 
-use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
+use super::{
+    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood,
+    read_pair,
+};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -137,13 +140,47 @@ pub(crate) fn verify_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> 
     verify_live(bus, BIASED | OE)
 }
 
+/// Six-transaction SPV transition used only by the explicit optical frame
+/// path. It validates the output latch, direction and input levels (including
+/// gate and PGOOD) before the masked write and output/input readback after
+/// it. Polarity, latch and PGOOD pull configuration are verified by the full
+/// frame-boundary checks; a configuration change between boundaries may
+/// therefore escape detection until the next check. All other transitions
+/// retain the full checked `transition` sequence.
+fn scan_spv_transition<I: I2c>(bus: &mut I, from: u8, to: u8) -> Result<(), Error<I::Error>> {
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 & DISPLAY0 != from || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let [direction0, direction1] = read_pair(bus, 0x06).map_err(Error::Bus)?;
+    if direction0 & (DISPLAY0 | PGOOD) != PGOOD || direction1 & CLOCK_GATE != 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & DISPLAY0 != from || input0 & PGOOD == 0 || input1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let value = (output0 & !DISPLAY0) | to;
+    bus.write(EXPANDER_ADDRESS, &[2, value])
+        .map_err(Error::Bus)?;
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 != value || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & DISPLAY0 != to || input0 & PGOOD == 0 || input1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(())
+}
+
 /// Only the owning frame scanner may toggle SPV in the fully enabled state.
 /// Require the opposite starting level and preserve every other latch bit.
 pub(super) fn set_scan_spv<I: I2c>(bus: &mut I, high: bool) -> Result<(), Error<I::Error>> {
     let full = BIASED | OE;
     let low = full & !0x04;
     let (from, to) = if high { (low, full) } else { (full, low) };
-    transition(bus, from, to, true)
+    scan_spv_transition(bus, from, to)
 }
 
 /// Request bias only after verified refresh logic and direct-pin idle

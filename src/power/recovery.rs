@@ -62,10 +62,9 @@ pub(crate) fn recover<I: I2c, D: DelayNs>(
             other => discharge::Error::Pull(other),
         })
         .and_then(|()| discharge::wait(bus, delay, now_ms));
-    let logic = if rails.is_ok() {
-        Some(discharge::settle_and_disable_logic(bus, delay))
-    } else {
-        None
+    let logic = match &rails {
+        Ok(before) => Some(discharge::settle_and_disable_logic(bus, delay, *before)),
+        Err(_) => None,
     };
     let pull_off = pgood::configure(bus, false);
     let sleep = deassert_latch(bus, Control::Wakeup);
