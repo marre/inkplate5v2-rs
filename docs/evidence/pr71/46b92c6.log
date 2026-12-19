@@ -1,0 +1,153 @@
+[2026-12-18T14:56:30.920Z collected, flash]
+[2026-12-18T14:56:27Z INFO ] Flashing has completed!
+Commands:
+    CTRL+R    Reset chip
+    CTRL+C    Exit
+
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0185ch (  6236) map
+I (75) esp_image: segment 1: paddr=00011884 vaddr=3ffb0000 size=00960h (  2400) load
+I (81) esp_image: segment 2: paddr=000121ec vaddr=40080000 size=01658h (  5720) load
+I (90) esp_image: segment 3: paddr=0001384c vaddr=00000000 size=0c7cch ( 51148)
+I (113) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=133bch ( 78780) map
+I (142) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 explicit uniform logic qualification: no automatic refresh
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720
+Logic-only rows; bias/OE/GMODE/SPV never requested. One arm per boot; reset required.
+[2026-12-18T14:56:37.491Z collected, STATUS]
+State: Idle
+[2026-12-18T14:56:48.302Z collected, ARM UNIFORM 1]
+Uniform logic start: rows=1
+Uniform logic: Ok(UniformLogicReport { rows: 1, counts: UniformCounts { cl: 336, sph_low: 320, le: 1, d0_high: 320, d1_high: 0 }, chain_us: 150 }); state=Faulted; operation_us=604487
+[2026-12-18T14:56:57.195Z collected, reset]
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0185ch (  6236) map
+I (75) esp_image: segment 1: paddr=00011884 vaddr=3ffb0000 size=00960h (  2400) load
+I (81) esp_image: segment 2: paddr=000121ec vaddr=40080000 size=01658h (  5720) load
+I (90) esp_image: segment 3: paddr=0001384c vaddr=00000000 size=0c7cch ( 51148)
+I (113) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=133bch ( 78780) map
+I (142) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 explicit uniform logic qualification: no automatic refresh
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720
+Logic-only rows; bias/OE/GMODE/SPV never requested. One arm per boot; reset required.
+[2026-12-18T14:56:59.878Z collected, STATUS]
+State: Idle
+[2026-12-18T14:57:08.430Z collected, ARM UNIFORM 2]
+Uniform logic start: rows=2
+Uniform logic: Ok(UniformLogicReport { rows: 2, counts: UniformCounts { cl: 672, sph_low: 640, le: 2, d0_high: 320, d1_high: 320 }, chain_us: 167 }); state=Faulted; operation_us=604508
+[2026-12-18T14:57:18.653Z collected, reset]
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0185ch (  6236) map
+I (75) esp_image: segment 1: paddr=00011884 vaddr=3ffb0000 size=00960h (  2400) load
+I (81) esp_image: segment 2: paddr=000121ec vaddr=40080000 size=01658h (  5720) load
+I (90) esp_image: segment 3: paddr=0001384c vaddr=00000000 size=0c7cch ( 51148)
+I (113) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=133bch ( 78780) map
+I (142) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 explicit uniform logic qualification: no automatic refresh
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720
+Logic-only rows; bias/OE/GMODE/SPV never requested. One arm per boot; reset required.
+[2026-12-18T14:57:23.339Z collected, STATUS]
+State: Idle
+[2026-12-18T14:57:39.950Z collected, ARM UNIFORM 2 AA]
+Uniform logic start: rows=2
+Pair control: 0xaa / 0xaa, repeat_address=false
+Uniform logic: Ok(UniformLogicReport { rows: 2, counts: UniformCounts { cl: 672, sph_low: 640, le: 2, d0_high: 0, d1_high: 640 }, chain_us: 168 }); state=Faulted; operation_us=604490
+[2026-12-18T14:57:48.001Z collected, reset]
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0185ch (  6236) map
+I (75) esp_image: segment 1: paddr=00011884 vaddr=3ffb0000 size=00960h (  2400) load
+I (81) esp_image: segment 2: paddr=000121ec vaddr=40080000 size=01658h (  5720) load
+I (90) esp_image: segment 3: paddr=0001384c vaddr=00000000 size=0c7cch ( 51148)
+I (113) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=133bch ( 78780) map
+I (142) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 explicit uniform logic qualification: no automatic refresh
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM UNIFORM 1 | ARM UNIFORM 2 | ARM UNIFORM 2 AA | ARM UNIFORM 2 REPEAT | ARM UNIFORM 32 | ARM UNIFORM 720
+Logic-only rows; bias/OE/GMODE/SPV never requested. One arm per boot; reset required.
+[2026-12-18T14:57:50.952Z collected, STATUS]
+State: Idle
+[2026-12-18T14:57:58.416Z collected, ARM UNIFORM 2 REPEAT]
+Uniform logic start: rows=2
+Pair control: 0xaa / 0xaa, repeat_address=true
+Uniform logic: Ok(UniformLogicReport { rows: 2, counts: UniformCounts { cl: 672, sph_low: 640, le: 2, d0_high: 0, d1_high: 640 }, chain_us: 170 }); state=Faulted; operation_us=604542
+[2026-12-18T14:58:04.984Z collected, STATUS]
+State: Faulted

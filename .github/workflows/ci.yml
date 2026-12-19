@@ -16,8 +16,9 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets -- -D warnings
+      - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
-      - run: cargo +stable test --lib --tests --features transport-profile,lean-transport
+      - run: cargo +stable test --lib --tests --features diagnostics
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -34,12 +35,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
-      - name: Build on-device demo
-        run: cargo build --release --example demo --features encoded-demo --target xtensa-esp32-none-elf -Zbuild-std=core
-
-      - name: Build transport profiling demo
-        run: cargo build --release --example demo --features transport-profile --target xtensa-esp32-none-elf -Zbuild-std=core
-      - name: Build IRAM transport experiment
-        run: cargo build --release --example demo --features encoded-demo,iram-transport --target xtensa-esp32-none-elf -Zbuild-std=core
-      - name: Build lean transport experiment
-        run: cargo build --release --example demo --features encoded-demo,lean-transport --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build ordinary demo
+        run: cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build diagnostics demo
+        run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core

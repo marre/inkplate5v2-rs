@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Blocking full refresh under one exclusively owned power cycle.
+//! Shared refresh error, scan deadline and diagnostic timing profile types.
 
-use super::{Cleanup, Controller, FrameScan, OperationError};
-use crate::{
-    Frame,
-    frame_scan::Source,
-    refresh_plan::{FULL_FRAMES, FrameStep, full_step},
-};
-use embedded_hal::{delay::DelayNs, i2c::I2c};
+use super::{Cleanup, OperationError};
+use crate::refresh_plan::FrameStep;
 
-// Conservative scan budget for the initial single-row implementation.
-// Power-up, each frame, and cleanup have their own bounded operations.
+// Conservative scan budget for the full grayscale refresh. Power-up, each
+// frame and cleanup retain their own bounded operations.
 const SCAN_BUDGET_MS: u64 = 15_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,118 +31,11 @@ pub(crate) enum RefreshError<I, T> {
     Finish(OperationError<I, T>),
 }
 
-type RefreshResult<I, T> = Result<(), RefreshError<I, T>>;
-
-fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
+pub(super) fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
     match now.checked_sub(start) {
         None => Err(DeadlineReason::ClockRegressed),
         Some(ms) if ms >= SCAN_BUDGET_MS => Err(DeadlineReason::Timeout),
         Some(_) => Ok(()),
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Input<'a> {
-    Gray(Frame<'a>),
-    #[cfg(feature = "encoded-demo")]
-    Encoded(crate::encoded::EncodedFrame<'a>),
-}
-
-impl<I: I2c, T: FrameScan> Controller<I, T> {
-    /// Clean, draw all grayscale phases, park, then verify shutdown.
-    /// The caller owns the source frame, which remains immutable throughout.
-    /// A failed frame already attempted cleanup; never repeat it or restart
-    /// the partially updated panel automatically.
-    pub(crate) fn refresh<D: DelayNs>(
-        &mut self,
-        frame: Frame<'_>,
-        delay: &mut D,
-        now_ms: impl FnMut() -> u64,
-    ) -> RefreshResult<I::Error, T::Error> {
-        self.refresh_observed(frame, delay, now_ms, |_| {})
-    }
-
-    /// Private observer; production refresh passes a statically dispatched
-    /// no-op. No observer is exposed to applications during live power.
-    pub(crate) fn refresh_observed<D: DelayNs>(
-        &mut self,
-        frame: Frame<'_>,
-        delay: &mut D,
-        now_ms: impl FnMut() -> u64,
-        observe: impl FnMut(ProfileEvent),
-    ) -> RefreshResult<I::Error, T::Error> {
-        self.refresh_input(Input::Gray(frame), delay, now_ms, observe)
-    }
-
-    #[cfg(feature = "encoded-demo")]
-    pub(crate) fn refresh_encoded_observed<D: DelayNs>(
-        &mut self,
-        frame: crate::encoded::EncodedFrame<'_>,
-        delay: &mut D,
-        now_ms: impl FnMut() -> u64,
-        observe: impl FnMut(ProfileEvent),
-    ) -> RefreshResult<I::Error, T::Error> {
-        self.refresh_input(Input::Encoded(frame), delay, now_ms, observe)
-    }
-
-    fn refresh_input<D: DelayNs>(
-        &mut self,
-        input: Input<'_>,
-        delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-        mut observe: impl FnMut(ProfileEvent),
-    ) -> RefreshResult<I::Error, T::Error> {
-        observe(ProfileEvent::Begin);
-        self.start(delay, &mut now_ms)
-            .map_err(RefreshError::Start)?;
-        let started = now_ms();
-        observe(ProfileEvent::ScanBegin);
-        for index in 0..FULL_FRAMES {
-            if let Err(reason) = check(started, now_ms()) {
-                return Err(RefreshError::Deadline {
-                    completed: index,
-                    reason,
-                    cleanup: self.cleanup(delay, now_ms),
-                });
-            }
-            // The fixed plan is total for 0..FULL_FRAMES, as host-tested.
-            let step = full_step(index).expect("fixed refresh plan");
-            let source = match step {
-                FrameStep::Uniform(byte) => Source::Uniform(byte),
-                FrameStep::Image(phase) => match input {
-                    Input::Gray(frame) => Source::Image { frame, phase },
-                    #[cfg(feature = "encoded-demo")]
-                    Input::Encoded(frame) => {
-                        if phase == crate::waveform::PHASES - 1 {
-                            Source::Uniform(0)
-                        } else {
-                            Source::Encoded { frame, phase }
-                        }
-                    }
-                },
-            };
-            observe(ProfileEvent::FrameBegin(matches!(
-                step,
-                FrameStep::Uniform(_)
-            )));
-            self.scan_frame(source, delay, &mut now_ms, &mut observe)
-                .map_err(|primary| RefreshError::Frame {
-                    index,
-                    step,
-                    primary,
-                })?;
-        }
-        if let Err(reason) = check(started, now_ms()) {
-            return Err(RefreshError::Deadline {
-                completed: FULL_FRAMES,
-                reason,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        observe(ProfileEvent::ScanEnd);
-        self.finish(delay, now_ms).map_err(RefreshError::Finish)?;
-        observe(ProfileEvent::Finished);
-        Ok(())
     }
 }
 
@@ -168,7 +56,7 @@ pub(crate) enum ProfileEvent {
     Finished,
 }
 
-#[cfg(any(test, feature = "demo"))]
+#[cfg(any(test, feature = "diagnostics"))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FrameProfile {
     pub frames: usize,
@@ -181,7 +69,7 @@ pub struct FrameProfile {
     pub rail_after_us: u64,
 }
 
-#[cfg(any(test, feature = "demo"))]
+#[cfg(any(test, feature = "diagnostics"))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RefreshProfile {
     pub total_us: u64,
@@ -194,7 +82,7 @@ pub struct RefreshProfile {
     pub valid: bool,
 }
 
-#[cfg(any(test, feature = "demo"))]
+#[cfg(any(test, feature = "diagnostics"))]
 pub(crate) struct ProfileCollector {
     profile: RefreshProfile,
     start: u64,
@@ -205,7 +93,7 @@ pub(crate) struct ProfileCollector {
     uniform: bool,
 }
 
-#[cfg(any(test, feature = "demo"))]
+#[cfg(any(test, feature = "diagnostics"))]
 impl ProfileCollector {
     pub(crate) fn new() -> Self {
         Self {

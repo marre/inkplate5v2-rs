@@ -7,10 +7,7 @@
 //! clocks of the hardware-tested EPDPi baseline, not MicroPython's uniform
 //! fill of the entire DMA buffer. This is a pure plan, not a power operation.
 
-use crate::{
-    scanline::DMA_ROW_BYTES,
-    waveform::{DRIVE_ROW_BYTES, PHASES},
-};
+use crate::waveform::PHASES;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FrameStep {
@@ -53,13 +50,6 @@ pub(crate) fn full_step(mut index: usize) -> Option<FrameStep> {
     }
 }
 
-/// All four two-bit codes in a uniform byte are identical; reversing pixels
-/// and exchanging FIFO half-words has no effect. Padding is always zero.
-pub(crate) fn uniform_row(byte: u8, dma: &mut [u8; DMA_ROW_BYTES]) {
-    dma[..DRIVE_ROW_BYTES].fill(byte);
-    dma[DRIVE_ROW_BYTES..].fill(0);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,15 +75,5 @@ mod tests {
         assert_eq!(full_step(57), Some(FrameStep::Uniform(0xff)));
         assert_eq!(full_step(58), None);
         assert_eq!(full_step(usize::MAX), None);
-    }
-
-    #[test]
-    fn uniform_padding_matches_validated_baseline() {
-        let mut row = [0x12; DMA_ROW_BYTES];
-        for byte in [0xaa, 0x55, 0, 0xff] {
-            uniform_row(byte, &mut row);
-            assert_eq!(&row[..320], &[byte; 320]);
-            assert_eq!(&row[320..], &[0; 16]);
-        }
     }
 }

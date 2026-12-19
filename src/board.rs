@@ -3,12 +3,15 @@
 //! Target board API; owns all display resources even after a failed operation.
 
 use crate::{
-    BoardResources, DmaCapacityError, Frame,
+    BoardResources, Frame,
     power::lifecycle::{
         Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError,
     },
     transport::{self, PendingScan, ScanError, ScanSlot},
 };
+
+#[cfg(feature = "diagnostics")]
+use crate::power::lifecycle::{optical::ExplicitLogicError, refresh::ProfileCollector};
 use esp_hal::{
     Blocking,
     delay::Delay,
@@ -30,7 +33,6 @@ pub enum BoardState {
 #[allow(dead_code)]
 enum InitCause {
     InvalidState,
-    Capacity(DmaCapacityError),
     Bus(ConfigError),
     Power(InitError<Error, ScanError>),
 }
@@ -54,6 +56,16 @@ enum RefreshCause {
 #[allow(dead_code)]
 pub struct RefreshFailure(RefreshCause);
 
+#[cfg(feature = "diagnostics")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitRefreshFailure(Option<RefreshError<Error, ScanError>>);
+
+#[cfg(feature = "diagnostics")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitLogicFailure(Option<ExplicitLogicError<Error, ScanError>>);
+
 #[derive(Debug)]
 pub struct RecoveryOutcome {
     result: Result<Cleanup<Error, ScanError>, OperationError<Error, ScanError>>,
@@ -65,17 +77,6 @@ impl RecoveryOutcome {
         self.result.as_ref().is_ok_and(Cleanup::verified)
     }
 }
-
-#[cfg(feature = "demo")]
-#[derive(Debug)]
-#[allow(dead_code)]
-pub struct LogicCheckFailure(Option<crate::power::lifecycle::diagnostic::Error<Error, ScanError>>);
-
-/// Demo-only bias check error, including any attempted containment.
-#[cfg(feature = "demo")]
-#[derive(Debug)]
-#[allow(dead_code)]
-pub struct BiasCheckFailure(Option<OperationError<Error, ScanError>>);
 
 enum Owned<'d> {
     Pending(BoardResources<'d>),
@@ -97,6 +98,11 @@ fn now_ms() -> u64 {
     Instant::now().duration_since_epoch().as_millis()
 }
 
+#[cfg(feature = "diagnostics")]
+fn now_us() -> u64 {
+    Instant::now().duration_since_epoch().as_micros()
+}
+
 impl<'d> Inkplate5V2<'d> {
     /// Inert constructor. Does not access GPIO, I2C, I2S or panel power.
     pub fn new(resources: BoardResources<'d>) -> Self {
@@ -109,14 +115,8 @@ impl<'d> Inkplate5V2<'d> {
     /// standby before configuring detached scan pads. Never requests HV.
     /// On failure the board retains its resources and cannot refresh.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
-        match self.owned.as_ref() {
-            Some(Owned::Pending(resources)) => resources
-                .validate()
-                .map_err(|error| BoardInitError(InitCause::Capacity(error)))?,
-            _ => return Err(BoardInitError(InitCause::InvalidState)),
-        }
         let Some(Owned::Pending(resources)) = self.owned.take() else {
-            unreachable!("checked pending resources");
+            return Err(BoardInitError(InitCause::InvalidState));
         };
         let (bus, scan) = transport::split(resources);
         let config = Config::default()
@@ -161,106 +161,67 @@ pub struct Display<'a, 'd> {
 }
 
 impl<'d> Display<'_, 'd> {
-    /// Blocking full refresh; returns success only after checked shutdown.
-    /// Calling this method explicitly authorizes panel power-up. Applications
-    /// must first validate the board and supply an appropriate watchdog policy.
+    /// Blocking full grayscale refresh through the explicit 16-bit DMA engine.
+    /// Returns success only after verified digital shutdown and a released
+    /// session; the board is Idle and ready for another refresh. A failure
+    /// retains primary and cleanup evidence, leaves the board Faulted, and
+    /// never retries.
+    ///
+    /// Calling this method authorizes panel power-up. The application must
+    /// supply an appropriate independent watchdog policy before calling it.
     pub fn refresh(&mut self, frame: Frame<'_>) -> Result<(), RefreshFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
             return Err(RefreshFailure(RefreshCause::NotInitialized));
         };
         controller
-            .refresh(frame, &mut Delay::new(), now_ms)
+            .refresh_explicit_observed(
+                frame,
+                &mut Delay::new(),
+                now_ms,
+                || Instant::now().duration_since_epoch().as_micros(),
+                |_| {},
+            )
+            .map(|_| ())
             .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))
     }
 
-    /// Demo-only frame-boundary timing. Same blocking refresh and cleanup,
-    /// with diagnostic timestamps only; no application callback while live.
-    /// Returns statistics only after verified digital shutdown.
-    #[cfg(feature = "demo")]
+    /// Diagnostic profiled refresh (requires `diagnostics`). Same blocking
+    /// lifecycle and verified shutdown as `refresh`; reports timing only after
+    /// success. Consecutive calls are allowed while the board remains Idle.
+    #[cfg(feature = "diagnostics")]
     pub fn refresh_profiled(
         &mut self,
         frame: Frame<'_>,
-    ) -> Result<crate::RefreshProfile, RefreshFailure> {
+    ) -> Result<crate::ExplicitRefreshReport, ExplicitRefreshFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
-            return Err(RefreshFailure(RefreshCause::NotInitialized));
+            return Err(ExplicitRefreshFailure(None));
         };
-        let mut profile = crate::power::lifecycle::refresh::ProfileCollector::new();
-        controller
-            .refresh_observed(frame, &mut Delay::new(), now_ms, |event| {
-                profile.record(event, Instant::now().duration_since_epoch().as_micros());
+        let mut profile = ProfileCollector::new();
+        let cycle = controller
+            .refresh_explicit_observed(frame, &mut Delay::new(), now_ms, now_us, |event| {
+                profile.record(event, now_us())
             })
-            .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
-        Ok(profile.finish())
+            .map_err(|error| ExplicitRefreshFailure(Some(error)))?;
+        Ok(crate::ExplicitRefreshReport {
+            profile: profile.finish(),
+            cycle,
+        })
     }
 
-    /// Diagnostic encoded refresh; same power lifecycle and fixed waveform.
-    #[cfg(feature = "encoded-demo")]
-    pub fn refresh_encoded_profiled(
+    /// Routed logic-only self-check for the explicit engine (requires
+    /// `diagnostics`). Enables only logic and clock gate, never bias/OE/GMODE/
+    /// SPV, and always ends Faulted with checked cleanup.
+    #[cfg(feature = "diagnostics")]
+    pub fn explicit_logic_check(
         &mut self,
-        frame: crate::encoded::EncodedFrame<'_>,
-    ) -> Result<crate::RefreshProfile, RefreshFailure> {
+        frame: Frame<'_>,
+    ) -> Result<crate::ExplicitLogicReport, ExplicitLogicFailure> {
         let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
-            return Err(RefreshFailure(RefreshCause::NotInitialized));
-        };
-        let mut profile = crate::power::lifecycle::refresh::ProfileCollector::new();
-        controller
-            .refresh_encoded_observed(frame, &mut Delay::new(), now_ms, |event| {
-                profile.record(event, Instant::now().duration_since_epoch().as_micros());
-            })
-            .map_err(|error| RefreshFailure(RefreshCause::Refresh(error)))?;
-        Ok(profile.finish())
-    }
-
-    /// Demo-only fixed logic test. Does not request bias or enable OE.
-    /// Success is digital evidence, not physical pad-timing verification.
-    #[cfg(feature = "demo")]
-    pub fn logic_check(
-        &mut self,
-        counters: &mut crate::PadCounters<'d>,
-    ) -> Result<crate::LogicCheckReport, LogicCheckFailure> {
-        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
-            return Err(LogicCheckFailure(None));
-        };
-        let result = controller.logic_check(counters, &mut Delay::new(), now_ms);
-        counters.disconnect();
-        result.map_err(|error| LogicCheckFailure(Some(error)))
-    }
-
-    /// Demo-only bounded timing characterization; cannot arm a refresh.
-    /// Success means verified digital shutdown, not timing acceptance.
-    #[cfg(feature = "demo")]
-    pub fn timing_check(
-        &mut self,
-        counters: &mut crate::PadCounters<'d>,
-    ) -> Result<crate::TimingReport, LogicCheckFailure> {
-        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
-            return Err(LogicCheckFailure(None));
-        };
-        let result = controller.timing_check(counters, &mut Delay::new(), now_ms);
-        counters.disconnect();
-        result.map_err(|error| LogicCheckFailure(Some(error)))
-    }
-
-    /// Explicitly authorized demo-only bias ramp and immediate shutdown.
-    /// OE stays low, no rows or frame clocks are sent, and success is
-    /// digital evidence only. Never call before staged logic validation.
-    #[cfg(feature = "demo")]
-    pub fn bias_check(&mut self) -> Result<(), BiasCheckFailure> {
-        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
-            return Err(BiasCheckFailure(None));
+            return Err(ExplicitLogicFailure(None));
         };
         controller
-            .bias_check(&mut Delay::new(), now_ms)
-            .map_err(|error| BiasCheckFailure(Some(error)))
-    }
-
-    /// Demo-only row timings, available only after a successful shutdown.
-    #[cfg(feature = "transport-profile")]
-    pub fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
-        let Some(Owned::Controller(controller)) = self.board.owned.as_ref() else {
-            return None;
-        };
-        controller.transport_breakdown()
+            .explicit_logic_check(frame, &mut Delay::new(), now_ms)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.

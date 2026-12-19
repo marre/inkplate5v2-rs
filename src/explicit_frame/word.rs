@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Positioned LUT4 row fill. Only the active prefix is writable here.
+
+use super::{ACTIVE_BYTES, CKV, FusedPhase, ROW_BYTES, ROW_STREAM_BYTES, clock_pair};
+use crate::waveform::DRIVE_ROW_BYTES;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WordKernel {
+    Positioned4,
+}
+
+pub(crate) struct WordTables {
+    low: [u32; 256],
+    high: [u32; 256],
+}
+
+impl WordTables {
+    pub(crate) const EMPTY: Self = Self {
+        low: [0; 256],
+        high: [0; 256],
+    };
+
+    pub(crate) fn prepare(&mut self, phase: &FusedPhase) {
+        for i in 0..256 {
+            // The first contribution owns both clock levels and CKV.
+            self.low[i] = u32::from_le_bytes(clock_pair(CKV | u16::from(phase.low[i])));
+            let lanes = u32::from(phase.high[i]);
+            self.high[i] = lanes | (lanes << 16);
+        }
+    }
+}
+
+impl WordKernel {
+    pub(crate) const fn positioned(self) -> bool {
+        true
+    }
+
+    #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+    pub(crate) fn fill(
+        self,
+        _phase: &FusedPhase,
+        tables: &WordTables,
+        source: &[u8; ROW_BYTES],
+        row: &mut [u8; ROW_STREAM_BYTES],
+    ) -> Option<()> {
+        let words = active_words(row)?;
+        for (input, dest) in source
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .rev()
+            .zip(words.as_chunks_mut::<4>().0)
+        {
+            dest[0] =
+                (tables.low[usize::from(input[6])] | tables.high[usize::from(input[7])]).to_le();
+            dest[1] =
+                (tables.low[usize::from(input[4])] | tables.high[usize::from(input[5])]).to_le();
+            dest[2] =
+                (tables.low[usize::from(input[2])] | tables.high[usize::from(input[3])]).to_le();
+            dest[3] =
+                (tables.low[usize::from(input[0])] | tables.high[usize::from(input[1])]).to_le();
+        }
+        Some(())
+    }
+}
+
+#[inline(always)]
+#[allow(unsafe_code)]
+fn active_words(row: &mut [u8; ROW_STREAM_BYTES]) -> Option<&mut [u32; DRIVE_ROW_BYTES]> {
+    // SAFETY: u8 and u32 accept all bit patterns, have no padding or
+    // destructors, and the sole mutable borrow covers initialized bytes.
+    // align_to_mut provides aligned words and keeps the original lifetime.
+    // Reject partial views before writing. The tail is outside this borrow.
+    let (prefix, words, suffix) = unsafe { row[..ACTIVE_BYTES].align_to_mut::<u32>() };
+    if !prefix.is_empty() || !suffix.is_empty() {
+        return None;
+    }
+    words.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        explicit_frame::{encode_drive, initialize_tail},
+        waveform::{GrayPhase, PHASES},
+    };
+
+    #[repr(align(4))]
+    struct Aligned<const N: usize>([u8; N]);
+
+    #[test]
+    fn every_quad_in_all_four_positions_and_all_phases() {
+        let mut input = [0; ROW_BYTES];
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut expected = [0; ROW_STREAM_BYTES];
+        let mut actual = Aligned([0; ROW_STREAM_BYTES]);
+        let mut tables = WordTables::EMPTY;
+        for index in 0..PHASES {
+            let phase = FusedPhase::new(index).unwrap();
+            let reference = GrayPhase::new(index).unwrap();
+            tables.prepare(&phase);
+            for start in (0..=u16::MAX as usize).step_by(DRIVE_ROW_BYTES / 4) {
+                for (i, pair) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    let quad = (start + i / 4 + (i % 4) * 15713) as u16;
+                    *pair = quad.to_be_bytes();
+                }
+                reference.encode(&input, &mut logical);
+                encode_drive(&logical, &mut expected);
+                actual.0.fill(0xff);
+                initialize_tail(&mut actual.0);
+                WordKernel::Positioned4
+                    .fill(&phase, &tables, &input, &mut actual.0)
+                    .unwrap();
+                assert_eq!(actual.0, expected);
+            }
+        }
+    }
+}
