@@ -336,3 +336,24 @@ The SPV transition now uses the documented six-transaction check-frequency
 reduction and requires independent review; operator visual confirmation
 of the new panel outputs is pending. See
 [optimized evidence](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
+
+### 2026-12-19 repeatable same-boot explicit runs
+
+Final exact source `66e058b` / ELF `60a0456d…` (`explicit-optical-demo`,
+normal/40 MHz single-core/LUT4) passed fresh-boot non-powered detached and
+routed logic normal/inverted checks and then two powered refreshes on one
+flash/boot with no reset between them: `ARM EXPLICIT NORMAL` returned Ok
+2,519,920 us and `ARM EXPLICIT INVERT` returned Ok 2,519,876 us, both with
+verified digital shutdown, Idle before/after (`STATUS`) and the completion
+message `Explicit refresh complete; board Idle and ready for another
+explicit refresh`. Normal profile total 2,519,837 us (scan 1,734,538;
+shutdown 699,703); inverted 2,519,793 us (scan 1,734,543; shutdown
+699,703); cycle maxima 58 frames / 319 blocks, max refill 1,681/1,693 us,
+max late 0 us, min margin 154/133 us, max handoff 175 us. The HAL static
+DMA storage is initialised once per boot and reused after verified
+stop/detach/shutdown; the explicit microsecond helper is in IRAM to avoid
+flash-cache timing sensitivity; no waveform, row timing, guard, frame
+plan, DMA deadline or dwell changed. Operator visual confirmation of the
+final outputs, independent review of the SPV relaxation and XSTL/physical
+limits remain open. See
+[repeat evidence](evidence/explicit-optical-poc/README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).

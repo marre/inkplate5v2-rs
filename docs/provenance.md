@@ -235,7 +235,10 @@ streams, checked CKV GPIO/I2S matrix handover, session-scoped explicit
 optical lifecycle orchestration (persistent DMA storage claimed once per
 boot and reused only after verified stop/detach and shutdown), routed pad
 mask self-check and the small 5x7 text glyph
-table added to the demo chart are original code. Soldered Inkplate
+table added to the demo chart are original code. The explicit-build
+microsecond helper is placed in IRAM using the pinned HAL ram attribute
+and still reads the HAL LACT clock source; no shared clock configuration is
+modified. Soldered Inkplate
 MicroPython/Arduino drivers and the prior powered BSP implementation were
 compared for timing behavior only; no vendor source, table or code was
 copied. The XSTL discrepancy and functional-equivalence contract are

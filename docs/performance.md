@@ -109,6 +109,20 @@ inactive discharge sample before the 500 ms dwell. No waveform, row
 timing, frame plan, DMA deadline or shutdown dwell changed. See
 [result](evidence/explicit-optical-poc/RESULT.md#follow-up-optimization-2026-12-19-source-1128ac1).
 
+Final repeatable build `66e058b` (ELF `60a0456d…`) on the same hardware
+measured serial 2,519,920 us normal and 2,519,876 us inverted in one
+powered boot without reset; profile totals 2,519,837 / 2,519,793 us
+(power-up 85,596 / 85,547; scan 1,734,538 / 1,734,543; shutdown 699,703;
+valid=true). Uniform rows 851,383 / 851,385 us and image rows 572,455 us
+remain at vendor cadence; SPV 96,532 / 96,533 us and frame-boundary rail
+checks 147,197 / 147,214 us. The explicit-build microsecond helper moved
+to IRAM to remove flash-cache spin timing sensitivity; no timing bounds,
+waveform, frame plan or dwell changed. The HAL static DMA storage is
+initialised once per boot and reused across verified sessions. Operator
+visual confirmation of these final outputs, independent SPV review and
+physical/XSTL measurements remain open; see
+[repeat result](evidence/explicit-optical-poc/RESULT.md#repeatable-powered-refreshes-in-one-boot-2026-12-19-source-66e058b).
+
 ## Consolidation decisions
 
 - Retain the ordinary Gray4 path and its validated encoder; encoded image

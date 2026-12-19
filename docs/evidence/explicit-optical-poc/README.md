@@ -21,6 +21,15 @@ with verified digital shutdown at 2,519,834/2,519,840 us. Operator visual
 confirmation of these new outputs is pending; the per-transition SPV
 configuration-check tradeoff also requires independent review.
 
+The final follow-up on source `66e058b` (ELF `60a0456d…`) adds repeatable
+powered refreshes in one boot; see
+[Repeatable explicit refreshes](#repeatable-explicit-refreshes-66e058b-2026-12-19).
+On one flash/boot without reset, `ARM EXPLICIT NORMAL` returned 2,519,920 us
+and the immediately following `ARM EXPLICIT INVERT` returned 2,519,876 us,
+both with verified digital shutdown and Idle; non-powered stages passed on
+the same ELF. Operator visual confirmation of these final outputs is
+pending.
+
 ## Build and scope
 
 - Source revision: `4a75318`; archived dependency resolution
@@ -264,3 +273,79 @@ checks. Shutdown fell 2,154 us (699,676 vs 701,830) while retaining the
 1,424,007 us total). This is digital and CPU-observed evidence; physical
 timing, rails and optical appearance are not measured here. The operator's
 visual check of these optimized normal/inverted outputs remains pending.
+
+## Repeatable explicit refreshes (66e058b, 2026-12-19)
+
+Build and scope:
+
+- Source revision: `66e058b319e4081b50a33dfc0d332b4b0d0362cb`.
+- Archived ELF: `/tmp/inkplate-66e058b/demo`, SHA-256
+  `60a0456db05002dfcce7981a6b7867584846acf6afbf6941992c213c78e83e81`;
+  archived `Cargo.lock` SHA-256
+  `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`;
+  app/part size 220,048 / 4,128,768 bytes (5.33%); `.text` 154,433 B,
+  `.rwtext` 8,852 B, `.data` 5,060 B, `.bss` 146,416 B, stack 45,104 B.
+- Build unchanged: release `demo`, `explicit-optical-demo`, Normal single-core
+  40 MHz PSRAM, LUT4, target `xtensa-esp32-none-elf`, `-Zbuild-std=core
+  --locked`; boot preflight reported Idle, Normal 40 MHz PSRAM and both
+  2,109,440-byte probe generations.
+- The HAL static-cell DMA arena/descriptors are initialised once per boot;
+  the explicit session reuses the persistent raw storage only after verified
+  stop/detach and verified shutdown, gated by an active-session flag. The
+  global CLAIMED guard remains held to exclude unrelated one-shot users. A
+  completed refresh ends its session and returns Idle; a logic check or
+  fault remains Faulted and requires reset.
+- For explicit-frame builds the monotonic microsecond helper is in IRAM so
+  flash instruction-cache misses during bounded launch spins cannot consume
+  the documented microsecond timing envelope; it still uses the pinned HAL
+  LACT clock source and does not alter shared clock configuration. No
+  waveform, row cadence, timing guard, frame plan, DMA deadline or dwell
+  changed.
+
+Non-powered stages on fresh reset boots:
+
+| Command | Log | Result |
+| --- | --- | --- |
+| `DETACHED CYCLE` | [log](66e058b-detached-cycle-normal40.log) | Ok, Faulted; 58 frames / 319 blocks; max refill 1825 us, max late 16 us, min margin 53 us, max handoff 169 us; uniform 18,017–18,335 us, image 66,049–66,399 us; elapsed 1,566,501 us; stack 7,676 / 37,428 / 45,104 B |
+| `DETACHED CYCLE INVERT` | [log](66e058b-detached-cycle-invert-normal40.log) | Ok, Faulted; max refill 1821 us, max late 16 us, min margin 57 us, max handoff 169 us; uniform 18,017–18,348 us, image 66,049–66,378 us; elapsed 1,566,502 us |
+| `ARM EXPLICIT LOGIC NORMAL` | [log](66e058b-explicit-logic-normal40.log) | Ok, Faulted; masks 0x02/0x02/0x0a/0x0a/0x02/0x02; 30 blocks; max refill 1800 us, min margin 35 us, max late 0 us, max handoff 173 us; 675,737 us |
+| `ARM EXPLICIT LOGIC INVERT` | [log](66e058b-explicit-logic-invert-normal40.log) | Ok, Faulted; same masks; max refill 1800 us, min margin 35 us, max late 0 us, max handoff 173 us; 675,737 us |
+
+Powered same-boot sequence (one flash/boot; no reset between refreshes;
+`STATUS` reported Idle immediately before and after each):
+
+| Refresh | Command | Serial result | Profile total / power-up / scan / shutdown (us) | Cycle metrics |
+| --- | --- | --- | --- | --- |
+| Normal | `ARM EXPLICIT NORMAL` | Ok, 2,519,920 us, `state=Idle`, digital shutdown verified | 2,519,837 / 85,596 / 1,734,538 / 699,703 | 58 frames, 319 blocks, elapsed 1,734,539 us, max refill 1,681 us, max late 0 us, min margin 154 us, max handoff 175 us, uniform range 22,226–25,246 us, image range 71,059–71,413 us |
+| Inverted (same boot) | `ARM EXPLICIT INVERT` | Ok, 2,519,876 us, `state=Idle`, digital shutdown verified | 2,519,793 / 85,547 / 1,734,543 / 699,703 | 58 frames, 319 blocks, elapsed 1,734,544 us, max refill 1,693 us, max late 0 us, min margin 133 us, max handoff 175 us, uniform range 22,226–25,244 us, image range 71,061–71,416 us |
+
+Combined log: [66e058b-powered-repeat-normal-invert40.log](66e058b-powered-repeat-normal-invert40.log).
+Normal profile groups: uniform rail_before 2,451, setup 107,841 (SPV subset
+80,773), rows 851,383, settle 11,673, rail_after 119,598; image rail_before
+0, setup 40,017 (SPV subset 15,759), rows 572,455, settle 2,641, rail_after
+25,148. Inverted: uniform rail_before 2,451, setup 107,838 (SPV 80,773),
+rows 851,385, settle 11,673, rail_after 119,597; image setup 40,024 (SPV
+15,760), rows 572,455, settle 2,642, rail_after 25,149. Both printed
+`Explicit refresh complete; board Idle and ready for another explicit
+refresh`; no reset, fault or retry occurred. Both are still ~276 ms faster
+than `c69be52` (normal serial -275,990 us; invert -276,022 us).
+
+Two intermediate issues were found and resolved rather than worked around:
+
+- The first repeatability build (`5ac98a1`) shifted the detached-cycle code
+  relative to its timer/fill helpers and deterministically faulted at frame
+  48 block 20 `CycleTiming Handoff` at 42,411 us (1 us above the 10 us spin
+  envelope) on two fresh boots. No bound was loosened; moving the explicit
+  build's self-contained `now_us` helper to IRAM (`55fce80`) removed the
+  flash instruction-cache sensitivity, and detached qualification passed.
+- The intermediate `55fce80` design released `CLAIMED` and re-ran the HAL
+  `StaticCell` storage macro on the second session; the second powered
+  command panicked at `static_cell-2.1.1/src/lib.rs:188` and the independent
+  watchdog reset the MCU (panic handler captured in a temporary diagnostic
+  build; no retry was sent). The final `66e058b` design initialises the HAL
+  static storage once per boot and reuses the persistent storage only after
+  verified stop/detach and shutdown, avoiding re-claiming the static cells.
+
+Operator visual confirmation of the final normal/inverted outputs, physical
+timing/rail measurements, independent review of the SPV check-frequency
+relaxation and XSTL compliance remain open.

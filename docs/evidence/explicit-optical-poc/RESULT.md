@@ -189,9 +189,10 @@ proceeded on that basis.
   were captured.
 - Watchdog/reset behavior under longer stress, Wi-Fi/interrupt coexistence,
   endurance/repeated boots, deep sleep and physical shutdown discharge
-  remain open. The powered path is a one-shot PoC per boot (reset required
-  for another explicit attempt) and is not yet a production refresh default
-  or release-qualified feature.
+  remain open. Powered refreshes are now repeatable in one boot after
+  verified shutdown; a fault or terminal logic check still requires reset.
+  This remains an explicitly armed PoC path, not a production refresh
+  default or release-qualified feature.
 
 ## Follow-up optimization (2026-12-19, source 1128ac1)
 
@@ -246,3 +247,43 @@ These are CPU-observed/digital results. Operator visual confirmation of the
 new normal/inverted panel outputs remains pending; physical timing, rails,
 XSTL compliance and independent review of the SPV configuration-check
 relaxation remain open.
+
+## Repeatable powered refreshes in one boot (2026-12-19, source 66e058b)
+
+Source `66e058b319e4081b50a33dfc0d332b4b0d0362cb`, archived ELF
+`/tmp/inkplate-66e058b/demo` SHA-256
+`60a0456db05002dfcce7981a6b7867584846acf6afbf6941992c213c78e83e81`,
+archived lock SHA-256
+`dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`
+(app/part 220,048 / 4,128,768 bytes; `.text` 154,433 B, `.rwtext` 8,852 B,
+stack 45,104 B). Host checks passed (195 default/explicit-feature tests and
+200 transport-feature tests plus fmt, Clippy and ESP32 target builds).
+
+The HAL static-cell DMA storage is now initialised once per boot and reused
+only after verified stop/detach and shutdown, gated by an explicit active
+session flag; a completed refresh ends its session and returns Idle, while
+faults and the terminal logic check retain Faulted. The explicit build's
+microsecond helper is in IRAM after a detached-cycle layout/timing failure
+was resolved without loosening the documented launch envelope.
+
+On one flash/boot with no reset between commands and `STATUS` Idle before
+and after each, `ARM EXPLICIT NORMAL` returned Ok 2,519,920 us and the
+following `ARM EXPLICIT INVERT` returned Ok 2,519,876 us, both with
+`Digital shutdown verified` and `state=Idle`. Profiles: normal total
+2,519,837 us (power-up 85,596; scan 1,734,538; shutdown 699,703; valid),
+58 frames / 319 blocks, max refill 1,681 us, max late 0 us, min margin
+154 us, max handoff 175 us; inverted total 2,519,793 us (power-up 85,547;
+scan 1,734,543; shutdown 699,703; valid), max refill 1,693 us, max late
+0 us, min margin 133 us, max handoff 175 us. Fresh-boot non-powered
+detached normal/inverted and routed logic normal/inverted stages also
+passed on the exact ELF. Combined log and details:
+[evidence README](README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).
+
+Intermediate findings retained: `5ac98a1` detached-cycle layout drift
+deterministically faulted at frame 48 block 20 (Handoff at 42,411 us) and
+was fixed by IRAM clock placement, not a deadline change; an intermediate
+`55fce80` second session panicked in `static_cell` when the released claim
+re-ran the HAL storage macro and tripped the watchdog, leading to the
+persistent-storage design. No retry was sent on the panic. Operator visual
+confirmation of these final outputs, independent review of the SPV
+relaxation, physical timing/rails and XSTL compliance remain open.

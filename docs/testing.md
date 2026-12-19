@@ -271,3 +271,53 @@ Against `c69be52`, full refresh fell 276,076 us (9.87%), scan 273,940 us
 confirmation of these optimized outputs, physical pulse/rail measurements,
 independent review and XSTL datasheet compliance remain open; see
 [result](evidence/explicit-optical-poc/RESULT.md#follow-up-optimization-2026-12-19-source-1128ac1).
+
+## Repeatable explicit refreshes in one boot (2026-12-19)
+
+Final source `66e058b319e4081b50a33dfc0d332b4b0d0362cb`, archived ELF
+`60a0456d…`, archived lock `dfc1ea57…`, built with
+`explicit-optical-demo` (Normal 40 MHz single-core, LUT4); app/part
+220,048 / 4,128,768 bytes, `.text` 154,433 B, `.rwtext` 8,852 B, stack
+45,104 B. Host checks passed: fmt, Clippy, 195 default and explicit-feature
+tests, 200 transport-feature tests, ESP32 library check and release build.
+The HAL static-cell DMA storage is initialised once per boot and reused
+behind an active-session flag only after verified stop/detach and shutdown;
+the explicit-build microsecond helper is in IRAM (same pinned HAL LACT
+clock) after detached cycle layout sensitivity was resolved without
+loosening any timing bound.
+
+Fresh-boot non-powered stages:
+
+- `DETACHED CYCLE` / `INVERT`: Ok/Faulted; 58 frames / 319 blocks; normal
+  max refill 1825 us, max late 16 us, min margin 53 us, max handoff 169 us,
+  uniform 18,017–18,335 us, image 66,049–66,399 us, elapsed 1,566,501 us,
+  stack 7,676/37,428/45,104 B; inverted 1821/16/57/169 us,
+  18,017–18,348 / 66,049–66,378 us, 1,566,502 us.
+- `ARM EXPLICIT LOGIC NORMAL` / `INVERT`: Ok/Faulted; masks
+  `0x02/0x02/0x0a/0x0a/0x02/0x02`; 30 blocks; max refill 1800 us, min
+  margin 35 us, max late 0 us, max handoff 173 us; 675,737 us both.
+  Logs: [evidence README](evidence/explicit-optical-poc/README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).
+
+Powered same-boot sequence: one flash/boot, no reset between commands,
+`STATUS` Idle before and after each:
+
+- `ARM EXPLICIT NORMAL`: Ok 2,519,920 us; profile total 2,519,837
+  (power-up 85,596; scan 1,734,538; shutdown 699,703; valid=true);
+  58 frames / 319 blocks, max refill 1,681 us, max late 0 us, min margin
+  154 us, max handoff 175 us.
+- `ARM EXPLICIT INVERT`: Ok 2,519,876 us; profile total 2,519,793
+  (power-up 85,547; scan 1,734,543; shutdown 699,703; valid=true);
+  max refill 1,693 us, max late 0 us, min margin 133 us, max handoff
+  175 us. Both printed `Explicit refresh complete; board Idle and ready for
+  another explicit refresh` and verified digital shutdown. Combined log:
+  [repeat](evidence/explicit-optical-poc/66e058b-powered-repeat-normal-invert40.log).
+
+Intermediate issues retained: `5ac98a1` layout drift made detached frame 48
+block 20 fault deterministically at 42,411 us (Handoff) and was fixed by
+IRAM clock placement, not a deadline change; an intermediate `55fce80`
+release/reclaim design panicked in `static_cell` on the second session and
+tripped the watchdog, leading to persistent storage reuse; no retry was
+sent. Operator visual confirmation of the final outputs, physical
+pulse/rail measurements, independent review and XSTL compliance remain
+open; see
+[result](evidence/explicit-optical-poc/RESULT.md#repeatable-powered-refreshes-in-one-boot-2026-12-19-source-66e058b).

@@ -46,6 +46,17 @@ per-frame pre/post checks and full checked power transitions.
   confirmation of the new outputs, physical timing/rail measurements and
   independent review of the SPV check-frequency reduction remain open; see
   [optimized evidence](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
+- Final build `66e058b` / ELF `60a0456d…` adds in-boot repeatable sessions:
+  HAL static-cell storage is initialised once per boot and reused behind an
+  active-session flag only after verified stop/detach and shutdown. The
+  explicit-build microsecond clock is in IRAM to keep bounded launch-spin
+  timing independent of flash instruction-cache misses (same HAL LACT
+  clock, no bound change). Fresh-boot non-powered stages passed and two
+  powered refreshes (normal then inverted, no reset) completed in one boot
+  at 2,519,920 / 2,519,876 us serial with verified shutdown/Idle; see
+  [final evidence](evidence/explicit-optical-poc/README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).
+  Operator visual confirmation, SPV review and physical/XSTL measurements
+  remain open.
 
 ## Scope and evidence
 
