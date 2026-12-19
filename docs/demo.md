@@ -305,3 +305,11 @@ shutdown 701,830, valid) and cycle frames 58 / blocks 319 with max
 refill 1681 us, max late 1 us, min margin 142 us and max handoff 162 us.
 The inverted refresh remains separately gated; see
 [evidence](evidence/explicit-optical-poc/README.md).
+
+
+The separately authorized inverted run on the same ELF returned
+`Explicit refresh: Ok(()); 2795898 us; state=Idle`, `Digital shutdown
+verified`, profile total 2,795,822 us (scan 2,008,338, shutdown 701,830,
+valid) and cycle frames 58 / blocks 319 with max refill 1681 us, max late
+1 us, min margin 142 us, max handoff 163 us. See
+[evidence](evidence/explicit-optical-poc/README.md).

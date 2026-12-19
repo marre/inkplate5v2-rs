@@ -922,3 +922,14 @@ and 9 image frames (rows 572,372 us); explicit cycle frames 58, blocks
 162 us. No retry or fault occurred. See
 [evidence](evidence/explicit-optical-poc/README.md). Operator visual
 assessment and a separately authorized inverted refresh remain pending.
+
+
+The separately authorized inverted refresh on the same reviewed ELF
+returned Ok in 2,795,898 us with verified digital shutdown and Idle:
+profile total 2,795,822 us (power-up 85,654; scan 2,008,338; shutdown
+701,830; valid); 49 uniform frames (rows 851,638 us) and 9 image frames
+(rows 572,371 us); explicit cycle frames 58, blocks 319, max refill 1681
+us, max late 1 us, min margin 142 us, max handoff 163 us. No retry or
+fault occurred. See
+[evidence](evidence/explicit-optical-poc/README.md). Operator visual
+assessment of both images remains pending.

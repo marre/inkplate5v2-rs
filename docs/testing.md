@@ -192,7 +192,7 @@ physical timing measurement has been performed or authorized.** The XSTL
 equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19).
 
 
-## First powered explicit normal refresh (2026-12-19, pending visual report)
+## First powered explicit normal and inverted refreshes (2026-12-19, pending visual report)
 
 Operator confirmed fresh isolation/power cycle and authorized exactly one
 `ARM EXPLICIT NORMAL` on exact source `c69be52` / ELF `b2caa394…` after
@@ -210,3 +210,20 @@ retry, reset or fault occurred. Log:
 Operator visual assessment and the separately authorized inverted refresh
 remain pending; physical pulse/rail measurements and XSTL datasheet
 compliance remain open.
+
+
+The separately authorized inverted refresh on the same exact ELF
+(`b2caa394…`, source `c69be52`, fresh boot after the operator powered the
+board) returned `Ok(()); 2795898 us; state=Idle`, `Digital shutdown
+verified`, profile total 2,795,822 us (power-up 85,654; scan 2,008,338;
+shutdown 701,830; valid=true), 49 uniform frames (rows 851,638 us; SPV
+197,337 us; rail-before/after 117,200/118,694 us) and 9 image frames
+(rows 572,371 us; SPV 37,576 us; rail-before/after 21,717/25,069 us).
+Explicit cycle: frames 58, blocks 319, elapsed 2,008,346 us, max refill
+1681 us, max late 1 us, min margin 142 us, max handoff 163 us. One-shot
+notice printed; no reset, fault or retry occurred. Log:
+[powered inverted](evidence/explicit-optical-poc/c69be52-powered-invert40.log).
+Two pre-command espflash connection attempts failed while the board was
+powered off and sent nothing; after power-up the fresh run proceeded.
+Operator visual assessment of both images, physical pulse/rail
+measurements and XSTL datasheet compliance remain open.

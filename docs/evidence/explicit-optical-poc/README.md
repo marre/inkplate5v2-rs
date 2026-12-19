@@ -7,8 +7,10 @@ regressions passed on source commit
 independent Codex review on `c69be52`, the operator authorized and
 confirmed a fresh isolated board for the first powered normal refresh.
 That normal refresh returned Ok with verified digital shutdown and Idle;
-its serial log is recorded below. **Operator visual assessment and the
-separately authorized inverted refresh have not yet been reported.**
+the operator then separately authorized the inverted refresh, which also
+returned Ok with verified digital shutdown and Idle. Both serial logs are
+recorded below. **Operator visual assessment of both images has not yet
+been reported.**
 
 ## Build and scope
 
@@ -140,9 +142,24 @@ followed. Log: [c69be52-powered-normal40.log](c69be52-powered-normal40.log).
 - Explicit cycle: frames=58, blocks=319, elapsed 2,008,359 us, max_refill 1681 us, max_late 1 us, min_margin 142 us, max_handoff 162 us, uniform range 26,980–27,532 us, image range 75,887–76,240 us (frame-boundary interval including rails/setup/vertical/row/settle).
 - Watchdog was not fed inside the blocking refresh; no reset or fault occurred. These are CPU-observed/digital results, not physical pulse or analog rail measurements. The optical appearance still requires the operator's visual report.
 
-The inverted refresh (`ARM EXPLICIT INVERT`) remains gated on the
-operator's visual assessment of the normal result and a separate fresh
-boot/authorization.
+Two pre-command espflash connection attempts failed before any board
+command while the board was powered off (operator noted the omission); no
+powered command was sent. After the operator powered the board, a fresh
+boot/flash succeeded.
+
+## Powered inverted refresh (separately authorized, 2026-12-19)
+
+Fresh isolated boot and flash of the same exact ELF `b2caa394…`; boot
+preflight and STATUS reported Idle/Normal 40 MHz/both probes. Exactly one
+`ARM EXPLICIT INVERT` command was sent; no second command or retry
+followed. Log: [c69be52-powered-invert40.log](c69be52-powered-invert40.log).
+
+- Result: `Explicit refresh: Ok(()); 2795898 us; state=Idle`, `Digital shutdown verified`, one-shot terminal notice printed, board left Idle.
+- Profile (us): total 2,795,822; power-up 85,654; scan 2,008,338; shutdown 701,830; valid=true.
+- Uniform (49 frames): rail_before 117,200; setup 224,368 (SPV subset 197,337); rows 851,638; settle 11,415; rail_after 118,694.
+- Image (9 frames): rail_before 21,717; setup 61,945 (SPV subset 37,576); rows 572,371; settle 2,631; rail_after 25,069.
+- Explicit cycle: frames=58, blocks=319, elapsed 2,008,346 us, max_refill 1681 us, max_late 1 us, min_margin 142 us, max_handoff 163 us, uniform range 26,980–27,528 us, image range 75,887–76,239 us.
+- No reset, fault or retry occurred; these remain CPU-observed/digital results and do not establish physical timing, rail voltage or optical quality.
 
 ## Powered visual authorization request scope
 

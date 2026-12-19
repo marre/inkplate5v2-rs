@@ -70,3 +70,10 @@ reviewed ELF `b2caa394…` (`c69be52`) after fresh isolation and returned
 Ok / verified digital shutdown / Idle in 2.7959 s (2.0084 s scan); visual
 observation and the separately authorized inverted refresh remain
 pending. See [evidence](evidence/explicit-optical-poc/README.md).
+
+
+The separately authorized inverted refresh likewise returned Ok /
+verified digital shutdown / Idle in 2.7959 s (2.0083 s scan); both
+powered serial logs are recorded in
+[evidence](evidence/explicit-optical-poc/README.md), while operator
+visual assessment and physical measurements remain pending.
