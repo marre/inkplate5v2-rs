@@ -303,8 +303,9 @@ On exact reviewed ELF `b2caa394…` (`c69be52`) the operator authorized one
 `Digital shutdown verified`, profile total 2,795,834 us (scan 2,008,351,
 shutdown 701,830, valid) and cycle frames 58 / blocks 319 with max
 refill 1681 us, max late 1 us, min margin 142 us and max handoff 162 us.
-The inverted refresh remains separately gated; see
-[evidence](evidence/explicit-optical-poc/README.md).
+The operator separately authorized the inverted refresh, which returned
+the same Ok/verified-shutdown result, and judged both physical images
+acceptable. See [result](evidence/explicit-optical-poc/RESULT.md).
 
 
 The separately authorized inverted run on the same ELF returned

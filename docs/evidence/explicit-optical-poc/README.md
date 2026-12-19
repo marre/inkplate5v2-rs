@@ -9,8 +9,10 @@ confirmed a fresh isolated board for the first powered normal refresh.
 That normal refresh returned Ok with verified digital shutdown and Idle;
 the operator then separately authorized the inverted refresh, which also
 returned Ok with verified digital shutdown and Idle. Both serial logs are
-recorded below. **Operator visual assessment of both images has not yet
-been reported.**
+recorded below. The operator inspected both physical images and reported
+that they look acceptable ("I think it looks ok"). The consolidated
+result and full path to this point are in [RESULT.md](RESULT.md); this
+remains informal visual acceptance, not optical/electrical qualification.
 
 ## Build and scope
 
@@ -140,7 +142,8 @@ followed. Log: [c69be52-powered-normal40.log](c69be52-powered-normal40.log).
 - Uniform (49 frames): rail_before 117,194; setup 224,384 (SPV subset 197,341); rows 851,635; settle 11,420; rail_after 118,693.
 - Image (9 frames): rail_before 21,719; setup 61,943 (SPV subset 37,573); rows 572,372; settle 2,628; rail_after 25,069.
 - Explicit cycle: frames=58, blocks=319, elapsed 2,008,359 us, max_refill 1681 us, max_late 1 us, min_margin 142 us, max_handoff 162 us, uniform range 26,980–27,532 us, image range 75,887–76,240 us (frame-boundary interval including rails/setup/vertical/row/settle).
-- Watchdog was not fed inside the blocking refresh; no reset or fault occurred. These are CPU-observed/digital results, not physical pulse or analog rail measurements. The optical appearance still requires the operator's visual report.
+- Watchdog was not fed inside the blocking refresh; no reset or fault occurred. These are CPU-observed/digital results, not physical pulse or analog rail measurements. The operator subsequently reported that both normal and inverted images
+look acceptable.
 
 Two pre-command espflash connection attempts failed before any board
 command while the board was powered off (operator noted the omission); no
@@ -160,6 +163,14 @@ followed. Log: [c69be52-powered-invert40.log](c69be52-powered-invert40.log).
 - Image (9 frames): rail_before 21,717; setup 61,945 (SPV subset 37,576); rows 572,371; settle 2,631; rail_after 25,069.
 - Explicit cycle: frames=58, blocks=319, elapsed 2,008,346 us, max_refill 1681 us, max_late 1 us, min_margin 142 us, max_handoff 163 us, uniform range 26,980–27,528 us, image range 75,887–76,239 us.
 - No reset, fault or retry occurred; these remain CPU-observed/digital results and do not establish physical timing, rail voltage or optical quality.
+
+## Powered inverted refresh and visual acceptance (2026-12-19)
+
+The operator separately authorized and observed the inverted refresh on a
+fresh boot after powering the board; the serial result was Ok with
+verified shutdown and Idle (2,795,898 µs), and the operator judged both
+physical images acceptable. The complete narrative, timings, decisions and
+remaining limitations are in [RESULT.md](RESULT.md).
 
 ## Powered visual authorization request scope
 

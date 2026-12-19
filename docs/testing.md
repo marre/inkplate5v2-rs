@@ -192,7 +192,7 @@ physical timing measurement has been performed or authorized.** The XSTL
 equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19).
 
 
-## First powered explicit normal and inverted refreshes (2026-12-19, pending visual report)
+## First powered explicit normal and inverted refreshes (2026-12-19, operator visual acceptance)
 
 Operator confirmed fresh isolation/power cycle and authorized exactly one
 `ARM EXPLICIT NORMAL` on exact source `c69be52` / ELF `b2caa394…` after
@@ -225,5 +225,7 @@ notice printed; no reset, fault or retry occurred. Log:
 [powered inverted](evidence/explicit-optical-poc/c69be52-powered-invert40.log).
 Two pre-command espflash connection attempts failed while the board was
 powered off and sent nothing; after power-up the fresh run proceeded.
-Operator visual assessment of both images, physical pulse/rail
-measurements and XSTL datasheet compliance remain open.
+The operator inspected both physical images and reported that they look
+acceptable ("I think it looks ok"). Physical pulse/rail measurements,
+formal optical/grayscale scoring and XSTL datasheet compliance remain
+open; see the [result summary](evidence/explicit-optical-poc/RESULT.md).

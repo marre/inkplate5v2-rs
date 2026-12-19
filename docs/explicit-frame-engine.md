@@ -931,5 +931,7 @@ profile total 2,795,822 us (power-up 85,654; scan 2,008,338; shutdown
 (rows 572,371 us); explicit cycle frames 58, blocks 319, max refill 1681
 us, max late 1 us, min margin 142 us, max handoff 163 us. No retry or
 fault occurred. See
-[evidence](evidence/explicit-optical-poc/README.md). Operator visual
-assessment of both images remains pending.
+[evidence](evidence/explicit-optical-poc/README.md). The operator
+inspected both physical images and reported that they look acceptable
+("I think it looks ok"); formal optical/electrical measurement remains
+open. See [RESULT.md](evidence/explicit-optical-poc/RESULT.md).
