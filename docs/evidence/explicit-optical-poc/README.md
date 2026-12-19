@@ -14,6 +14,13 @@ that they look acceptable ("I think it looks ok"). The consolidated
 result and full path to this point are in [RESULT.md](RESULT.md); this
 remains informal visual acceptance, not optical/electrical qualification.
 
+A follow-up optimization on source `1128ac1` (ELF `c2e9af2c…`) is recorded
+in [Optimized explicit refresh results](#optimized-explicit-refresh-results-1128ac1-2026-12-19)
+below: non-powered stages passed, and powered normal/inverted completed Ok
+with verified digital shutdown at 2,519,834/2,519,840 us. Operator visual
+confirmation of these new outputs is pending; the per-transition SPV
+configuration-check tradeoff also requires independent review.
+
 ## Build and scope
 
 - Source revision: `4a75318`; archived dependency resolution
@@ -192,3 +199,63 @@ inverted is the exact complement. Remaining limitations: no scope/logic
 analyzer or rail-voltage measurement; XSTL 240-period datasheet bound
 unresolved; analog exposure/optical quality, temperature range, endurance,
 watchdog/reset behavior and application coexistence unverified.
+
+## Optimized explicit refresh results (1128ac1, 2026-12-19)
+
+Build and scope:
+
+- Source revision: `1128ac1cc63da48f7811afea2aa0b12129347e4d`.
+- Archived ELF: `/tmp/inkplate-1128ac1/demo`, SHA-256
+  `c2e9af2cce34a103bcb95c5da47975cdffbf3995671b3811953153428fe2cd3c`;
+  archived `Cargo.lock` SHA-256
+  `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`.
+- Build unchanged: release `demo`, `explicit-optical-demo`, Normal single-core
+  40 MHz PSRAM, LUT4, target `xtensa-esp32-none-elf`, `-Zbuild-std=core
+  --locked`; boot preflight reported Idle, Normal 40 MHz PSRAM and both
+  2,109,440-byte probe generations.
+- No waveform, row cadence, CL/SPH/LE timing, frame plan, DMA deadline,
+  500 ms dwell or vertical-start guard changed. The explicit path now uses
+  one shared full frame-boundary rail check (fresh before frame 0 and after
+  each frame), the six-transaction scan-only SPV transition, and reuses the
+  fresh inactive discharge sample before the settle delay. Full polarity,
+  latch and PGOOD pull configuration checks remain at every frame boundary;
+  per-transition SPV configuration loss can therefore escape until the next
+  boundary. This relaxation requires independent review.
+
+Non-powered stages on fresh reset boots:
+
+| Command | Log | Result |
+| --- | --- | --- |
+| `DETACHED CYCLE` | [log](1128ac1-detached-cycle-normal40.log) | Ok, Faulted; 58 frames / 319 blocks; max refill 1845 us, max late 19 us, min margin 26 us, max handoff 163 us; uniform 18,022–18,328 us, image 66,055–66,419 us; elapsed 1,567,525 us; stack 7,692 / 37,412 / 45,104 B |
+| `DETACHED CYCLE INVERT` | [log](1128ac1-detached-cycle-invert-normal40.log) | Ok, Faulted; max refill 1831 us, max late 19 us, min margin 40 us, max handoff 162 us; uniform 18,022–18,331 us, image 66,055–66,403 us; elapsed 1,567,501 us |
+| `ARM EXPLICIT LOGIC NORMAL` | [log](1128ac1-explicit-logic-normal40.log) | Ok, Faulted; pad masks 0x02/0x02/0x0a/0x0a/0x02/0x02; 30 blocks; max refill 1811 us, min margin 18 us, max late 1 us, max handoff 162 us; 675,775 us |
+| `ARM EXPLICIT LOGIC INVERT` | [log](1128ac1-explicit-logic-invert-normal40.log) | Ok, Faulted; same masks; max refill 1812 us, min margin 18 us, max late 1 us, max handoff 164 us; 675,770 us |
+
+Powered refreshes on separate fresh flashes/boots:
+
+| Refresh | Command | Serial result | Profile total / power-up / scan / shutdown (us) | Cycle metrics | Log |
+| --- | --- | --- | --- | --- | --- |
+| Normal | `ARM EXPLICIT NORMAL` | Ok, 2,519,834 us, `state=Idle`, digital shutdown verified | 2,519,752 / 85,665 / 1,734,411 / 699,676 | 58 frames, 319 blocks, elapsed 1,734,413 us, max refill 1,677 us, max late 4 us, min margin 147 us, max handoff 162 us, uniform range 22,222–25,199 us, image range 71,071–71,441 us | [log](1128ac1-powered-normal40.log) |
+| Inverted | `ARM EXPLICIT INVERT` | Ok, 2,519,840 us, `state=Idle`, digital shutdown verified | 2,519,758 / 85,664 / 1,734,418 / 699,676 | 58 frames, 319 blocks, elapsed 1,734,419 us, max refill 1,677 us, max late 4 us, min margin 147 us, max handoff 162 us, uniform range 22,222–25,203 us, image range 71,071–71,441 us | [log](1128ac1-powered-invert40.log) |
+
+Normal profile groups: uniform 49 frames rail_before 2,442, setup 107,778
+(SPV subset 80,602), rows 851,548, settle 11,433, rail_after 119,476;
+image 9 frames rail_before 0, setup 40,308 (SPV subset 15,818), rows
+572,392, settle 2,661, rail_after 25,074. Inverted: uniform rail_before
+2,443, setup 107,785 (SPV 80,602), rows 851,550, settle 11,431,
+rail_after 119,476; image setup 40,308 (SPV 15,818), rows 572,392, settle
+2,661, rail_after 25,074. `rail_before` is nonzero only on frame 0 because
+later frames share the preceding frame's fresh post-frame check; the
+shared checks are counted in `rail_after`. Both profiles reported
+`valid=true`, printed the one-shot notice and left the board Idle with
+verified digital shutdown; no retry, reset or fault occurred.
+
+Against `c69be52` (same exact board/build/feature), serial full-refresh time
+fell 276,076 us (9.87%), scan fell 273,940 us (13.6%), SPV transitions fell
+138,494 us (59.0%), and summed frame-boundary rail checks fell 135,683 us
+(48.0%) from 282,675 to 146,992 us after eliminating duplicate back-to-back
+checks. Shutdown fell 2,154 us (699,676 vs 701,830) while retaining the
+500 ms dwell. Row streams were effectively unchanged (1,423,940 vs
+1,424,007 us total). This is digital and CPU-observed evidence; physical
+timing, rails and optical appearance are not measured here. The operator's
+visual check of these optimized normal/inverted outputs remains pending.

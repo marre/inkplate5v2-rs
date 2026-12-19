@@ -192,3 +192,57 @@ proceeded on that basis.
   remain open. The powered path is a one-shot PoC per boot (reset required
   for another explicit attempt) and is not yet a production refresh default
   or release-qualified feature.
+
+## Follow-up optimization (2026-12-19, source 1128ac1)
+
+After the visible-image milestone, a follow-up optimization targeted the
+remaining scan overhead while keeping rows on vendor cadence:
+
+- One shared full rail verification per frame boundary: a fresh check is
+  retained before frame 0 and after every frame; the post-frame check of
+  frame N covers frame N+1's pre-scan state because no expander or PMIC
+  write occurs between them. Every checked field and the before/after
+  ordering around PMIC reads remain; only identical back-to-back snapshots
+  were removed.
+- The documented six-transaction scan-only SPV transition: output pair,
+  direction pair, input pair (including gate/PGOOD), masked port-0 write,
+  output pair readback, input pair readback. Polarity, latch and PGOOD pull
+  configuration checks remain at every full frame boundary, so a
+  configuration change between boundaries can escape until the next
+  boundary. Full transitions remain for ramp, OE activation and all other
+  power operations. This is a reviewable relaxation, not treated as
+  electrically proven.
+- Shutdown reuses the fresh inactive discharge sample returned by `wait` as
+  the pre-delay verification; the 500 ms dwell, post-delay sample, ENABLE
+  clear and final off check remain.
+
+New build: source `1128ac1cc63da48f7811afea2aa0b12129347e4d`, archived ELF
+`/tmp/inkplate-1128ac1/demo` SHA-256
+`c2e9af2cce34a103bcb95c5da47975cdffbf3995671b3811953153428fe2cd3c`,
+archived lock SHA-256
+`dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`.
+Host checks passed (194 default and 199 feature-matrix tests plus fmt,
+Clippy and the release target build). Fresh-boot non-powered stages passed
+(`DETACHED CYCLE` normal/inverted and `ARM EXPLICIT LOGIC` normal/inverted;
+logs in the [evidence README](README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19)).
+
+Powered results (one command per fresh flash/boot; normal then separate
+inverted, both Ok/verified shutdown/Idle):
+
+| Refresh | Serial result | Profile total / power-up / scan / shutdown (us) | Cycle metrics |
+| --- | --- | --- | --- |
+| Normal | 2,519,834 us | 2,519,752 / 85,665 / 1,734,411 / 699,676 | 58 frames, 319 blocks, max refill 1,677 us, max late 4 us, min margin 147 us, max handoff 162 us |
+| Inverted | 2,519,840 us | 2,519,758 / 85,664 / 1,734,418 / 699,676 | 58 frames, 319 blocks, max refill 1,677 us, max late 4 us, min margin 147 us, max handoff 162 us |
+
+Compared with `c69be52`: full refresh -276,076 us (9.87%), scan -273,940 us
+(13.6%), SPV -138,494 us (234,914→96,420), frame-boundary rail checks
+-135,683 us (282,675→146,992), shutdown -2,154 us; rows total 1,423,940 us
+essentially unchanged. Row streams remain at vendor cadence; remaining scan
+overhead is the retained safety checks and setup. Logs:
+[normal](1128ac1-powered-normal40.log),
+[inverted](1128ac1-powered-invert40.log).
+
+These are CPU-observed/digital results. Operator visual confirmation of the
+new normal/inverted panel outputs remains pending; physical timing, rails,
+XSTL compliance and independent review of the SPV configuration-check
+relaxation remain open.

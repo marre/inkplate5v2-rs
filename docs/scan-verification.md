@@ -38,6 +38,14 @@ per-frame pre/post checks and full checked power transitions.
   made. Hardware profile, optical and timing equivalence evidence for these
   changes is recorded separately when collected; host tests do not establish
   electrical behavior.
+- Measured on `1128ac1` / ELF `c2e9af2c…` (powered normal/inverted, fresh
+  boots, verified digital shutdown): scan 1,734.4 ms versus 2,008.4 ms on
+  `c69be52` (-13.6%), SPV 96.4 ms versus 234.9 ms, summed frame-boundary
+  rail checks 147.0 ms versus 282.7 ms, rows ~1,423.9 ms unchanged, full
+  refresh 2,519.8 ms versus 2,795.9 ms (-9.87%). Operator visual
+  confirmation of the new outputs, physical timing/rail measurements and
+  independent review of the SPV check-frequency reduction remain open; see
+  [optimized evidence](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
 
 ## Scope and evidence
 

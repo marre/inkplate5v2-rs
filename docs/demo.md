@@ -50,7 +50,7 @@ The new command is not permission to energize the panel. It uses the same intern
 
 ## Frame-boundary performance profile
 
-The demo uses the demo-only `refresh_profiled` entry point, which shares the normal refresh implementation and reports timing only after successful verified shutdown. The production `refresh` entry point supplies a statically dispatched no-op observer. No additional per-row time samples, logs while powered, DMA register changes, I2C changes or shortened timing guards. After `Refresh: Ok(())` and `Digital shutdown verified`, expect `Profile (us): total=... power_up=... scan=... shutdown=... valid=true` and separate `Uniform: FrameProfile {...}` (49 frames) and `Image: FrameProfile {...}` (9 frames). Each group gives summed pre-rail, setup (includes row/table preparation before scan, vertical start and SPV), rows (includes encoding, staging, transfers and latches), settle and post-rail elapsed microseconds. SPV time is a subset of setup; do not add it again. Whole-scan time also includes frame-loop bookkeeping. These are elapsed CPU-observed phase durations, not physical pulse measurements. A regressing diagnostic clock marks the profile invalid without changing driver deadlines. No profile is returned on failed refresh. Compiler layout and timestamp overhead can change timing: rerun strict logic/bias and compare optical output under the existing authorization gates. Compare to the unprofiled 4.646743 s baseline; do not assume timing equality.
+The demo uses the demo-only `refresh_profiled` entry point, which shares the normal refresh implementation and reports timing only after successful verified shutdown. The production `refresh` entry point supplies a statically dispatched no-op observer. No additional per-row time samples, logs while powered, DMA register changes, I2C changes or shortened timing guards. After `Refresh: Ok(())` and `Digital shutdown verified`, expect `Profile (us): total=... power_up=... scan=... shutdown=... valid=true` and separate `Uniform: FrameProfile {...}` (49 frames) and `Image: FrameProfile {...}` (9 frames). Each group gives summed pre-rail, setup (includes row/table preparation before scan, vertical start and SPV), rows (includes encoding, staging, transfers and latches), settle and post-rail elapsed microseconds. In the optimized explicit path only frame 0 has a separate `rail_before` check (the fresh `enable_output`/first-frame check); each later frame's post-frame check is also its next frame's pre-check because no expander or PMIC write intervenes, so those boundary checks are counted in `rail_after` and `rail_before` is 0. SPV time is a subset of setup; do not add it again. Whole-scan time also includes frame-loop bookkeeping. These are elapsed CPU-observed phase durations, not physical pulse measurements. A regressing diagnostic clock marks the profile invalid without changing driver deadlines. No profile is returned on failed refresh. Compiler layout and timestamp overhead can change timing: rerun strict logic/bias and compare optical output under the existing authorization gates. Compare to the unprofiled 4.646743 s baseline; do not assume timing equality.
 
 ## CPU-only row benchmark
 
@@ -314,3 +314,20 @@ verified`, profile total 2,795,822 us (scan 2,008,338, shutdown 701,830,
 valid) and cycle frames 58 / blocks 319 with max refill 1681 us, max late
 1 us, min margin 142 us, max handoff 163 us. See
 [evidence](evidence/explicit-optical-poc/README.md).
+
+### 2026-12-19 optimized explicit path run
+
+On exact source `1128ac1` / ELF `c2e9af2c…`, fresh-boot non-powered
+detached/routed checks passed and separately booted powered
+`ARM EXPLICIT NORMAL`/`ARM EXPLICIT INVERT` returned Ok with verified
+digital shutdown and Idle. Normal: serial 2,519,834 us, profile total
+2,519,752 us (power-up 85,665; scan 1,734,411; shutdown 699,676; valid),
+SPV 96,420 us and frame-boundary rail checks 146,992 us; inverted:
+2,519,840 us, profile total 2,519,758 us (scan 1,734,418; shutdown
+699,676), same cycle maxima (58 frames / 319 blocks, max refill 1,677 us,
+max late 4 us, min margin 147 us, max handoff 162 us). This is 276,076 us
+(9.87%) faster than `c69be52` with unchanged rows/waveform/timing guards.
+The SPV transition now uses the documented six-transaction check-frequency
+reduction and requires independent review; operator visual confirmation
+of the new panel outputs is pending. See
+[optimized evidence](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).

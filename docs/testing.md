@@ -229,3 +229,45 @@ The operator inspected both physical images and reported that they look
 acceptable ("I think it looks ok"). Physical pulse/rail measurements,
 formal optical/grayscale scoring and XSTL datasheet compliance remain
 open; see the [result summary](evidence/explicit-optical-poc/RESULT.md).
+
+## Explicit optical optimization checks (2026-12-19)
+
+Source `1128ac1cc63da48f7811afea2aa0b12129347e4d`, archived ELF
+`c2e9af2c…`, archived lock `dfc1ea57…`, built with
+`explicit-optical-demo` (Normal 40 MHz single-core, LUT4) after format,
+Clippy, 194 default and 199 feature-matrix host tests passed. The explicit
+path now shares one full frame-boundary rail verification (fresh before
+frame 0 and after each frame), uses the six-transaction scan-only SPV
+transition with full configuration checks retained at frame boundaries,
+and reuses the fresh inactive discharge sample before the 500 ms settle.
+The SPV check-frequency reduction requires independent review; no
+waveform, row cadence, timing guard, frame plan, DMA deadline or dwell
+changed.
+
+Fresh-boot non-powered stages passed: `DETACHED CYCLE` normal/inverted
+(58 frames / 319 blocks; max refill 1845/1831 us, max late 19 us, min
+margin 26/40 us, max handoff 163/162 us; elapsed 1,567,525/1,567,501 us),
+`ARM EXPLICIT LOGIC` normal/inverted (masks
+`0x02/0x02/0x0a/0x0a/0x02/0x02`; 30 blocks; max refill 1811/1812 us, min
+margin 18 us, max late 1 us, max handoff 162/164 us; 675,775/675,770 us).
+Logs: [evidence README](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
+
+Separate fresh-boot powered refreshes also passed with verified digital
+shutdown and Idle:
+
+- `ARM EXPLICIT NORMAL`: serial Ok 2,519,834 us; profile total 2,519,752
+  (power-up 85,665; scan 1,734,411; shutdown 699,676; valid=true); 49
+  uniform + 9 image frames; cycle 58 frames / 319 blocks, max refill 1,677
+  us, max late 4 us, min margin 147 us, max handoff 162 us. Log:
+  [normal](evidence/explicit-optical-poc/1128ac1-powered-normal40.log).
+- `ARM EXPLICIT INVERT`: serial Ok 2,519,840 us; profile total 2,519,758
+  (power-up 85,664; scan 1,734,418; shutdown 699,676; valid=true); same
+  cycle maxima. Log:
+  [invert](evidence/explicit-optical-poc/1128ac1-powered-invert40.log).
+
+Against `c69be52`, full refresh fell 276,076 us (9.87%), scan 273,940 us
+(13.6%), SPV 138,494 us, frame-boundary rail checks 135,683 us, shutdown
+2,154 us; rows were unchanged (1,423,940 us total). Operator visual
+confirmation of these optimized outputs, physical pulse/rail measurements,
+independent review and XSTL datasheet compliance remain open; see
+[result](evidence/explicit-optical-poc/RESULT.md#follow-up-optimization-2026-12-19-source-1128ac1).

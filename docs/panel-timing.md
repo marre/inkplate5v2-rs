@@ -126,9 +126,14 @@ and vendor clarification establish a compatible contract.
 ## Powered explicit vertical and handover contract
 
 For the powered explicit PoC the vertical start keeps the existing
-`FRAME_START` CKV/SPV cadence with checked shared-I2C SPV transitions.
-CKV is temporarily driven from its owned GPIO latch for that sequence;
-an idle/pre-roll word (`0x0500`: CKV and SPH high, LE/CL/data low) is sent
+`FRAME_START` CKV/SPV cadence. The explicit scan-only SPV transition uses
+the six-transaction output/direction/input check path; full polarity,
+latch and pull configuration checks remain at every frame boundary.
+Shorter SPV I2C reduces the actual CKV high dwell but not the programmed
+minimum guards; optical/timing equivalence for the `1128ac1` optimization
+still requires operator visual confirmation and scope measurement where
+available. CKV is temporarily driven from its owned GPIO latch for that
+sequence; an idle/pre-roll word (`0x0500`: CKV and SPH high, LE/CL/data low) is sent
 through the explicit word stream first, then the CKV pin is switched from
 the GPIO latch to I2S `DATA18` while both sources are high, checked by
 `GPIO_FUNC32_OUT_SEL_CFG` readback. Row zero therefore continues from the
