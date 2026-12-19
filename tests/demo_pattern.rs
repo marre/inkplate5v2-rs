@@ -3,7 +3,7 @@
 #[path = "../examples/demo/pattern.rs"]
 mod pattern;
 
-use inkplate5v2::{FRAME_BYTES, Framebuffer, WIDTH};
+use inkplate5v2::{FRAME_BYTES, Framebuffer, HEIGHT, WIDTH};
 
 fn pixel(bytes: &[u8], x: usize, y: usize) -> u8 {
     let byte = bytes[y * (WIDTH / 2) + x / 2];
@@ -32,6 +32,20 @@ fn chart_covers_all_shades_and_native_detail() {
     assert_eq!(pixel(&image, 12, 12), 0);
     assert_eq!(pixel(&image, 32, 32), 0);
     assert_eq!(pixel(&image, 1200, 32), 15);
+    // Distinct single-pixel edge features on all four sides.
+    assert_eq!(pixel(&image, 32, 18), 0);
+    assert_eq!(pixel(&image, 48, 18), 15);
+    assert_eq!(pixel(&image, 32, HEIGHT - 18), 0);
+    assert_eq!(pixel(&image, 40, HEIGHT - 18), 15);
+    assert_eq!(pixel(&image, 18, 288), 0);
+    assert_eq!(pixel(&image, 18, 300), 15);
+    assert_eq!(pixel(&image, WIDTH - 18, 280), 0);
+    assert_eq!(pixel(&image, WIDTH - 18, 290), 15);
+    // Fine text line: first glyph 'I' has a solid top row at (544,646),
+    // and the inter-glyph gap is white.
+    assert_eq!(pixel(&image, 544, 646), 0);
+    assert_eq!(pixel(&image, 554, 646), 15);
+    assert_eq!(pixel(&image, 550, 695), 0);
 
     let normal = image.clone();
     pattern::draw(&mut Framebuffer::new(&mut image).unwrap(), true);

@@ -88,3 +88,58 @@ bounds and checked stop. The cycle path uses synchronous CPU-cycle
 nominal 1 µs guards for its reset/TX_START holds. This is detached
 software scheduling evidence only; fixed physical TX edges, handover
 seams, panel exposure and the XSTL hold conflict remain unverified.
+
+## XSTL hold contract for the optical proof of concept (2026-12-19)
+
+The concrete blocker is the ED052TC4 v2.0 `tstlh` upper bound
+`240·tcy − tstls` (about 14.95 us at 16 MHz) against the 320 XCL periods
+(about 20 us) for which XSTL/SPH is low while the 1280 source columns are
+shifted. The previously operator-accepted powered 8-bit BSP sent 336
+clocks per row with SPH released at DMA EOF plus the nominal source-period
+guard, measuring 320 SPH-low clocks and 16 trailing high clocks. Soldered's
+MicroPython `epd_i2s.c` and Arduino `UtilI2S.cpp` / `Inkplate5V2Driver.cpp`
+use the same 320 active-clock low window with 16 zero padding clocks and a
+336-clock row; their `vscan_start` sequence is the same 7/10/8/10/18/18 us
+vertical pattern copied into `timing.rs`. The explicit 16-bit word stream
+emits the same 320 active pairs with SPH low, then 16 padding pairs with
+SPH high and 96 guard words carrying the CKV-low/LE/SPH-high tail. The
+countable clock split is therefore functionally equivalent to the prior
+successful powered implementation and vendor reference; it is not evidence
+that the datasheet upper bound is met.
+
+No oscilloscope or logic analyzer is available. The blocker cannot be
+resolved by host tests or PCNT: the datasheet low-pulse width and pad
+setup/hold require physical measurement, and a strict 240-period window
+would conflict with the 320-clock source shift required by the existing
+1280-pixel, 8-bit data mapping and would require vendor clarification or a
+different validated waveform/scan schedule. For the initial optical PoC
+only, the evidence-based alternative proposed for operator acceptance is a
+functional-equivalence timing contract: keep the 336/320/1 row split,
+16 MHz XCL nominal (62.5 ns period, above the 16.67 ns minimum), the
+encoded 1 us CKV-low/LE/output-off guard sequence, the existing vertical
+`FRAME_START`/checked SPV order and 230 us settle, and document the
+datasheet upper-bound conflict as an unresolved electrical-compliance
+limitation. This is not a silent waiver and grants no electrical
+qualification. Strict compliance remains blocked until scope measurement
+and vendor clarification establish a compatible contract.
+
+## Powered explicit vertical and handover contract
+
+For the powered explicit PoC the vertical start keeps the existing
+`FRAME_START` CKV/SPV cadence. The explicit scan-only SPV transition uses
+the six-transaction output/direction/input check path; full polarity,
+latch and pull configuration checks remain at every frame boundary.
+Shorter SPV I2C reduces the actual CKV high dwell but not the programmed
+minimum guards; optical/timing equivalence for the `1128ac1` optimization
+still requires operator visual confirmation and scope measurement where
+available. CKV is temporarily driven from its owned GPIO latch for that
+sequence; an idle/pre-roll word (`0x0500`: CKV and SPH high, LE/CL/data low) is sent
+through the explicit word stream first, then the CKV pin is switched from
+the GPIO latch to I2S `DATA18` while both sources are high, checked by
+`GPIO_FUNC32_OUT_SEL_CFG` readback. Row zero therefore continues from the
+final vertical high without a second rising edge. Before each frame a
+reset/pre-roll word `0x0100` (SPH high, CKV/LE/CL/data low) is also
+verified through the routed logic-only pad sample. Row ends retain CKV
+low, LE pulse, SPH high and clock/data low; the frame settles 230 us and
+SPV remains high. These are software-sequence and pad-level checks, not
+scope measurements.

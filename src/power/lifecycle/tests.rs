@@ -136,6 +136,7 @@ pub(super) struct Bus<'a> {
     writes: usize,
     fail_read: bool,
     lose_pg: bool,
+    force_pg_low: Option<&'a Cell<bool>>,
     pub(super) forbid_bias: bool,
     pub(super) forbid_oe: bool,
     fail_after_pwrup: bool,
@@ -155,6 +156,7 @@ impl<'a> Bus<'a> {
             writes: 0,
             fail_read: false,
             lose_pg: false,
+            force_pg_low: None,
             forbid_bias: false,
             forbid_oe: false,
             fail_after_pwrup: false,
@@ -164,7 +166,11 @@ impl<'a> Bus<'a> {
     }
 
     fn pg(&self) -> bool {
-        self.out & 0x10 != 0 && !self.lose_pg
+        self.out & 0x10 != 0 && !self.lose_pg && !self.force_pg_low.is_some_and(|flag| flag.get())
+    }
+
+    pub(super) fn force_pg_low_on(&mut self, flag: &'a Cell<bool>) {
+        self.force_pg_low = Some(flag);
     }
 }
 

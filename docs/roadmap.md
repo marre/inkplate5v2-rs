@@ -50,3 +50,30 @@ test logs and PR discussions before pruning branches.
   and [#66](https://github.com/marre/inkplate5v2-rs/blob/637b19f46a1ec902e5d373679d81fa285cd07d89/docs/power-performance-audit.md)
   for independent power, GPIO34 and measurement-boundary review.
   Interrupt counts cannot replace active checks.
+
+## Optical proof-of-concept status (2026-12-19)
+
+The powered explicit integration and routed logic-only checks are
+implemented under `explicit-optical-demo`; non-powered detached/routed
+regressions passed on `4a75318` with archived ELF `b2caa394…` (Normal
+40 MHz single-core LUT4). The chart now includes fine text and four-edge
+features, and normal/inverted detached and routed-logic content controls
+exist. The ED052TC4 XSTL hold discrepancy is documented as a
+functional-equivalence contract pending operator disposition; strict
+electrical compliance still needs scope/vendor evidence. No powered
+visual test has been run or authorized; see
+[evidence](evidence/explicit-optical-poc/README.md).
+
+
+Powered normal explicit refresh was subsequently authorized on exact
+reviewed ELF `b2caa394…` (`c69be52`) after fresh isolation and returned
+Ok / verified digital shutdown / Idle in 2.7959 s (2.0084 s scan); visual
+observation and the separately authorized inverted refresh remain
+pending. See [evidence](evidence/explicit-optical-poc/README.md).
+
+
+The separately authorized inverted refresh likewise returned Ok /
+verified digital shutdown / Idle in 2.7959 s (2.0083 s scan); both
+powered serial logs are recorded in
+[evidence](evidence/explicit-optical-poc/README.md), while operator
+visual assessment and physical measurements remain pending.

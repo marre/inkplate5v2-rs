@@ -70,6 +70,59 @@ boundary) and ~24.2 us per row-equivalent of vendor uniform frame time.
 Nominal raw clocks take 21 us for 336 clocks at 16 MHz; real bus timing
 and minimum physical guards must be verified, not inferred.
 
+## Explicit optical PoC optimization (2026-12-19)
+
+Source `1128ac1`, released ELF `c2e9af2c…` (`explicit-optical-demo`,
+Normal single-core 40 MHz PSRAM, LUT4). Powered normal and inverted
+fresh-boot commands returned Ok/verified digital shutdown; operator visual
+confirmation of these new outputs is pending. The change is opt-in and
+retains the native path unchanged.
+
+| Phase | c69be52 normal (ms) | 1128ac1 normal (ms) | Delta (ms) |
+| --- | ---: | ---: | ---: |
+| Power-up | 85.653 | 85.665 | +0.012 |
+| Uniform rows (49 x 720) | 851.635 | 851.548 | -0.087 |
+| Image rows (9 x 720) | 572.372 | 572.392 | +0.020 |
+| Frame-boundary rail checks | 282.675 | 146.992 | -135.683 |
+| SPV transitions (subset of setup) | 234.914 | 96.420 | -138.494 |
+| Full scan | 2008.351 | 1734.411 | -273.940 |
+| Shutdown | 701.830 | 699.676 | -2.154 |
+| Profile total | 2795.834 | 2519.752 | -276.082 (-9.9%) |
+| Serial full refresh | 2795.910 | 2519.834 | -276.076 (-9.9%) |
+
+Inverted on the same new ELF measured 2,519,840 us serial, 2,519,758 us
+profile total, 1,734,418 us scan, and 699,676 us shutdown, with identical
+SPV 96,420 us and rail-check total 146,993 us. Row streams were already at
+vendor cadence (1,423,940 us versus vendor 49 uniform ~853.8 ms + 9 image
+~575–584 ms); the remaining ~294–304 ms gap to the vendor scan-only
+reference is retained safety/setup overhead: ~147 ms frame-boundary rail
+verification, ~96 ms SPV transitions, ~51.7 ms other setup, ~14.1 ms
+settle and scan bookkeeping. The vendor reference uses different pulse
+timing and checks and omits power-up/shutdown, so boundaries are not
+equivalent. Versus historical EPDPi best (full 2923.7 ms, scan 2070.4 ms),
+this explicit full refresh is ~13.8% faster and scan ~16.2% faster, with
+different checks/timing. The optimization removed duplicate back-to-back
+frame checks, shortened only the explicit scan-only SPV transition (full
+frame-boundary configuration checks retained, detection interval up to
+the next boundary; independent review required), and reused the fresh
+inactive discharge sample before the 500 ms dwell. No waveform, row
+timing, frame plan, DMA deadline or shutdown dwell changed. See
+[result](evidence/explicit-optical-poc/RESULT.md#follow-up-optimization-2026-12-19-source-1128ac1).
+
+Final repeatable build `66e058b` (ELF `60a0456d…`) on the same hardware
+measured serial 2,519,920 us normal and 2,519,876 us inverted in one
+powered boot without reset; profile totals 2,519,837 / 2,519,793 us
+(power-up 85,596 / 85,547; scan 1,734,538 / 1,734,543; shutdown 699,703;
+valid=true). Uniform rows 851,383 / 851,385 us and image rows 572,455 us
+remain at vendor cadence; SPV 96,532 / 96,533 us and frame-boundary rail
+checks 147,197 / 147,214 us. The explicit-build microsecond helper moved
+to IRAM to remove flash-cache spin timing sensitivity; no timing bounds,
+waveform, frame plan or dwell changed. The HAL static DMA storage is
+initialised once per boot and reused across verified sessions. Operator
+visual confirmation of these final outputs, independent SPV review and
+physical/XSTL measurements remain open; see
+[repeat result](evidence/explicit-optical-poc/RESULT.md#repeatable-powered-refreshes-in-one-boot-2026-12-19-source-66e058b).
+
 ## Consolidation decisions
 
 - Retain the ordinary Gray4 path and its validated encoder; encoded image

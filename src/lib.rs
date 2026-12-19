@@ -7,6 +7,9 @@
 //! The portable image types are available on the host. The target-only board API provides checked
 //! initialization and blocking full refresh.
 
+#[cfg(all(feature = "explicit-optical-demo", feature = "explicit-psram-80"))]
+compile_error!("explicit-optical-demo requires the 40 MHz PSRAM profile");
+
 #[cfg(feature = "encoded-demo")]
 pub mod encoded;
 pub mod framebuffer;
@@ -18,8 +21,15 @@ pub use row_profile::{RowBreakdown, TransportBreakdown};
 
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use board::{BiasCheckFailure, LogicCheckFailure};
+#[cfg(all(feature = "explicit-optical-demo", target_arch = "xtensa"))]
+pub use board::{ExplicitLogicFailure, ExplicitRefreshFailure};
+#[cfg(all(feature = "explicit-input-controls", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::cadence::CycleReport;
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
+#[cfg(all(feature = "explicit-optical-demo", target_arch = "xtensa"))]
+pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]
 pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
 #[cfg(all(feature = "demo", target_arch = "xtensa"))]

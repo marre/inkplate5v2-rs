@@ -225,3 +225,24 @@ helpers with linker stack bounds; `tests/stack_watermark.rs` covers the
 scan logic. The cycle-path nominal 1 µs guards use the same pinned
 `xtensa_lx::timer::delay` helper as the HAL I2S implementation and the
 existing SPH guard.
+
+## Explicit optical proof of concept
+
+Original Apache-2.0 composition of the existing BSP modules, MIT-derived
+grayscale waveform table, fixed refresh plan, pinned HAL I2S/GPIO/PCNT
+interfaces and the existing power supervisor. The idle/pre-roll word
+streams, checked CKV GPIO/I2S matrix handover, session-scoped explicit
+optical lifecycle orchestration (persistent DMA storage claimed once per
+boot and reused only after verified stop/detach and shutdown), routed pad
+mask self-check and the small 5x7 text glyph
+table added to the demo chart are original code. The explicit-build
+microsecond helper is placed in IRAM using the pinned HAL ram attribute
+and still reads the HAL LACT clock source; no shared clock configuration is
+modified. Soldered Inkplate
+MicroPython/Arduino drivers and the prior powered BSP implementation were
+compared for timing behavior only; no vendor source, table or code was
+copied. The XSTL discrepancy and functional-equivalence contract are
+documented in [panel timing](panel-timing.md) and
+[evidence](evidence/explicit-optical-poc/README.md); hardware evidence is
+limited to the recorded non-powered checks and awaits separately authorized
+powered optical observation.

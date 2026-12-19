@@ -160,3 +160,164 @@ reports a truncated microsecond deadline. Exercise the shared DMA wait
 across 2^32 µs, above it and near u64 exhaustion. Regression fails closed.
 Require separate authorized soak evidence across 71.6 minutes and beyond
 the reported failure window. These are behavioral regression inputs only.
+
+## Explicit optical proof-of-concept non-powered evidence (2026-12-19)
+
+Source `4a7531834b6be6120d3fe61d4536eb95e85d8371`, archived lock
+`9acbab9a…`, release ELF `b2caa394…` (`explicit-optical-demo`, Normal
+single-core 40 MHz PSRAM, LUT4) booted with `Initialize: Ok(()); state=Idle`
+and both 4 MiB PSRAM probes on the ESP32 v3.1 board. One command per fresh
+reset boot:
+
+- `DETACHED CYCLE` (normal) and `DETACHED CYCLE INVERT`: Ok/Faulted,
+  58 frames / 319 blocks. Normal: max refill 1838 us, max late 10 us, min
+  margin 47 us, max handoff 191 us, uniform 18,004–18,350 us, image
+  66,029–66,394 us, elapsed 1,564,919 us; inverted: 1830/10/55/191 us,
+  18,004–18,344 / 66,029–66,376 us, 1,564,895 us. No panel power or pad
+  routing.
+- `ARM EXPLICIT LOGIC NORMAL` and `... INVERT`: Ok/Faulted; pad masks
+  `idle=0x02`, `begin=0x02`, `vertical=0x0a`, `handover=0x0a`, `rows=0x02`,
+  `second_begin=0x02`; 30 LUT4 image blocks, max refill 1809 us, min margin
+  19 us, max late 1 us, max handoff 160 us; 677,913/677,915 us whole
+  operation including logic cleanup. Bias, OE, GMODE and SPV were never
+  requested; both normal/inverted chart frames exercised the changed image
+  path. Logs and details: [explicit optical PoC evidence](evidence/explicit-optical-poc/README.md).
+
+Host checks: fmt, Clippy, 189 default and 194 profiled tests, plus the
+ESP32 library/examples feature matrix passed. The chart's fine text/four
+edge features, bytewise inversion and independent lane histogram are
+host-tested. **No powered refresh, visual observation, rail-voltage or
+physical timing measurement has been performed or authorized.** The XSTL
+240-period datasheet bound remains unresolved; see the functional
+equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19).
+
+
+## First powered explicit normal and inverted refreshes (2026-12-19, operator visual acceptance)
+
+Operator confirmed fresh isolation/power cycle and authorized exactly one
+`ARM EXPLICIT NORMAL` on exact source `c69be52` / ELF `b2caa394…` after
+green CI and independent Codex review (no findings). Boot was Idle with
+Normal 40 MHz PSRAM and both probes passed. The refresh returned
+`Ok(()); 2795910 us; state=Idle`, `Digital shutdown verified`, profile
+total 2,795,834 us (power-up 85,653; scan 2,008,351; shutdown 701,830;
+valid=true), 49 uniform frames (rows 851,635 us; SPV 197,341 us;
+rail-before/after 117,194/118,693 us) and 9 image frames (rows 572,372 us;
+SPV 37,573 us; rail-before/after 21,719/25,069 us). Explicit cycle:
+frames 58, blocks 319, elapsed 2,008,359 us, max refill 1681 us, max late
+1 us, min margin 142 us, max handoff 162 us. One-shot notice printed; no
+retry, reset or fault occurred. Log:
+[powered normal](evidence/explicit-optical-poc/c69be52-powered-normal40.log).
+Operator visual assessment and the separately authorized inverted refresh
+remain pending; physical pulse/rail measurements and XSTL datasheet
+compliance remain open.
+
+
+The separately authorized inverted refresh on the same exact ELF
+(`b2caa394…`, source `c69be52`, fresh boot after the operator powered the
+board) returned `Ok(()); 2795898 us; state=Idle`, `Digital shutdown
+verified`, profile total 2,795,822 us (power-up 85,654; scan 2,008,338;
+shutdown 701,830; valid=true), 49 uniform frames (rows 851,638 us; SPV
+197,337 us; rail-before/after 117,200/118,694 us) and 9 image frames
+(rows 572,371 us; SPV 37,576 us; rail-before/after 21,717/25,069 us).
+Explicit cycle: frames 58, blocks 319, elapsed 2,008,346 us, max refill
+1681 us, max late 1 us, min margin 142 us, max handoff 163 us. One-shot
+notice printed; no reset, fault or retry occurred. Log:
+[powered inverted](evidence/explicit-optical-poc/c69be52-powered-invert40.log).
+Two pre-command espflash connection attempts failed while the board was
+powered off and sent nothing; after power-up the fresh run proceeded.
+The operator inspected both physical images and reported that they look
+acceptable ("I think it looks ok"). Physical pulse/rail measurements,
+formal optical/grayscale scoring and XSTL datasheet compliance remain
+open; see the [result summary](evidence/explicit-optical-poc/RESULT.md).
+
+## Explicit optical optimization checks (2026-12-19)
+
+Source `1128ac1cc63da48f7811afea2aa0b12129347e4d`, archived ELF
+`c2e9af2c…`, archived lock `dfc1ea57…`, built with
+`explicit-optical-demo` (Normal 40 MHz single-core, LUT4) after format,
+Clippy, 194 default and 199 feature-matrix host tests passed. The explicit
+path now shares one full frame-boundary rail verification (fresh before
+frame 0 and after each frame), uses the six-transaction scan-only SPV
+transition with full configuration checks retained at frame boundaries,
+and reuses the fresh inactive discharge sample before the 500 ms settle.
+The SPV check-frequency reduction requires independent review; no
+waveform, row cadence, timing guard, frame plan, DMA deadline or dwell
+changed.
+
+Fresh-boot non-powered stages passed: `DETACHED CYCLE` normal/inverted
+(58 frames / 319 blocks; max refill 1845/1831 us, max late 19 us, min
+margin 26/40 us, max handoff 163/162 us; elapsed 1,567,525/1,567,501 us),
+`ARM EXPLICIT LOGIC` normal/inverted (masks
+`0x02/0x02/0x0a/0x0a/0x02/0x02`; 30 blocks; max refill 1811/1812 us, min
+margin 18 us, max late 1 us, max handoff 162/164 us; 675,775/675,770 us).
+Logs: [evidence README](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
+
+Separate fresh-boot powered refreshes also passed with verified digital
+shutdown and Idle:
+
+- `ARM EXPLICIT NORMAL`: serial Ok 2,519,834 us; profile total 2,519,752
+  (power-up 85,665; scan 1,734,411; shutdown 699,676; valid=true); 49
+  uniform + 9 image frames; cycle 58 frames / 319 blocks, max refill 1,677
+  us, max late 4 us, min margin 147 us, max handoff 162 us. Log:
+  [normal](evidence/explicit-optical-poc/1128ac1-powered-normal40.log).
+- `ARM EXPLICIT INVERT`: serial Ok 2,519,840 us; profile total 2,519,758
+  (power-up 85,664; scan 1,734,418; shutdown 699,676; valid=true); same
+  cycle maxima. Log:
+  [invert](evidence/explicit-optical-poc/1128ac1-powered-invert40.log).
+
+Against `c69be52`, full refresh fell 276,076 us (9.87%), scan 273,940 us
+(13.6%), SPV 138,494 us, frame-boundary rail checks 135,683 us, shutdown
+2,154 us; rows were unchanged (1,423,940 us total). Operator visual
+confirmation of these optimized outputs, physical pulse/rail measurements,
+independent review and XSTL datasheet compliance remain open; see
+[result](evidence/explicit-optical-poc/RESULT.md#follow-up-optimization-2026-12-19-source-1128ac1).
+
+## Repeatable explicit refreshes in one boot (2026-12-19)
+
+Final source `66e058b319e4081b50a33dfc0d332b4b0d0362cb`, archived ELF
+`60a0456d…`, archived lock `dfc1ea57…`, built with
+`explicit-optical-demo` (Normal 40 MHz single-core, LUT4); app/part
+220,048 / 4,128,768 bytes, `.text` 154,433 B, `.rwtext` 8,852 B, stack
+45,104 B. Host checks passed: fmt, Clippy, 195 default and explicit-feature
+tests, 200 transport-feature tests, ESP32 library check and release build.
+The HAL static-cell DMA storage is initialised once per boot and reused
+behind an active-session flag only after verified stop/detach and shutdown;
+the explicit-build microsecond helper is in IRAM (same pinned HAL LACT
+clock) after detached cycle layout sensitivity was resolved without
+loosening any timing bound.
+
+Fresh-boot non-powered stages:
+
+- `DETACHED CYCLE` / `INVERT`: Ok/Faulted; 58 frames / 319 blocks; normal
+  max refill 1825 us, max late 16 us, min margin 53 us, max handoff 169 us,
+  uniform 18,017–18,335 us, image 66,049–66,399 us, elapsed 1,566,501 us,
+  stack 7,676/37,428/45,104 B; inverted 1821/16/57/169 us,
+  18,017–18,348 / 66,049–66,378 us, 1,566,502 us.
+- `ARM EXPLICIT LOGIC NORMAL` / `INVERT`: Ok/Faulted; masks
+  `0x02/0x02/0x0a/0x0a/0x02/0x02`; 30 blocks; max refill 1800 us, min
+  margin 35 us, max late 0 us, max handoff 173 us; 675,737 us both.
+  Logs: [evidence README](evidence/explicit-optical-poc/README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).
+
+Powered same-boot sequence: one flash/boot, no reset between commands,
+`STATUS` Idle before and after each:
+
+- `ARM EXPLICIT NORMAL`: Ok 2,519,920 us; profile total 2,519,837
+  (power-up 85,596; scan 1,734,538; shutdown 699,703; valid=true);
+  58 frames / 319 blocks, max refill 1,681 us, max late 0 us, min margin
+  154 us, max handoff 175 us.
+- `ARM EXPLICIT INVERT`: Ok 2,519,876 us; profile total 2,519,793
+  (power-up 85,547; scan 1,734,543; shutdown 699,703; valid=true);
+  max refill 1,693 us, max late 0 us, min margin 133 us, max handoff
+  175 us. Both printed `Explicit refresh complete; board Idle and ready for
+  another explicit refresh` and verified digital shutdown. Combined log:
+  [repeat](evidence/explicit-optical-poc/66e058b-powered-repeat-normal-invert40.log).
+
+Intermediate issues retained: `5ac98a1` layout drift made detached frame 48
+block 20 fault deterministically at 42,411 us (Handoff) and was fixed by
+IRAM clock placement, not a deadline change; an intermediate `55fce80`
+release/reclaim design panicked in `static_cell` on the second session and
+tripped the watchdog, leading to persistent storage reuse; no retry was
+sent. Operator visual confirmation of the final outputs, physical
+pulse/rail measurements, independent review and XSTL compliance remain
+open; see
+[result](evidence/explicit-optical-poc/RESULT.md#repeatable-powered-refreshes-in-one-boot-2026-12-19-source-66e058b).

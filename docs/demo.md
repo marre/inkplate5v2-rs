@@ -50,7 +50,7 @@ The new command is not permission to energize the panel. It uses the same intern
 
 ## Frame-boundary performance profile
 
-The demo uses the demo-only `refresh_profiled` entry point, which shares the normal refresh implementation and reports timing only after successful verified shutdown. The production `refresh` entry point supplies a statically dispatched no-op observer. No additional per-row time samples, logs while powered, DMA register changes, I2C changes or shortened timing guards. After `Refresh: Ok(())` and `Digital shutdown verified`, expect `Profile (us): total=... power_up=... scan=... shutdown=... valid=true` and separate `Uniform: FrameProfile {...}` (49 frames) and `Image: FrameProfile {...}` (9 frames). Each group gives summed pre-rail, setup (includes row/table preparation before scan, vertical start and SPV), rows (includes encoding, staging, transfers and latches), settle and post-rail elapsed microseconds. SPV time is a subset of setup; do not add it again. Whole-scan time also includes frame-loop bookkeeping. These are elapsed CPU-observed phase durations, not physical pulse measurements. A regressing diagnostic clock marks the profile invalid without changing driver deadlines. No profile is returned on failed refresh. Compiler layout and timestamp overhead can change timing: rerun strict logic/bias and compare optical output under the existing authorization gates. Compare to the unprofiled 4.646743 s baseline; do not assume timing equality.
+The demo uses the demo-only `refresh_profiled` entry point, which shares the normal refresh implementation and reports timing only after successful verified shutdown. The production `refresh` entry point supplies a statically dispatched no-op observer. No additional per-row time samples, logs while powered, DMA register changes, I2C changes or shortened timing guards. After `Refresh: Ok(())` and `Digital shutdown verified`, expect `Profile (us): total=... power_up=... scan=... shutdown=... valid=true` and separate `Uniform: FrameProfile {...}` (49 frames) and `Image: FrameProfile {...}` (9 frames). Each group gives summed pre-rail, setup (includes row/table preparation before scan, vertical start and SPV), rows (includes encoding, staging, transfers and latches), settle and post-rail elapsed microseconds. In the optimized explicit path only frame 0 has a separate `rail_before` check (the fresh `enable_output`/first-frame check); each later frame's post-frame check is also its next frame's pre-check because no expander or PMIC write intervenes, so those boundary checks are counted in `rail_after` and `rail_before` is 0. SPV time is a subset of setup; do not add it again. Whole-scan time also includes frame-loop bookkeeping. These are elapsed CPU-observed phase durations, not physical pulse measurements. A regressing diagnostic clock marks the profile invalid without changing driver deadlines. No profile is returned on failed refresh. Compiler layout and timestamp overhead can change timing: rerun strict logic/bias and compare optical output under the existing authorization gates. Compare to the unprofiled 4.646743 s baseline; do not assume timing equality.
 
 ## CPU-only row benchmark
 
@@ -243,3 +243,117 @@ DMA and pin operations. This is a timing-sensitive refactor; repeat strict
 logic checks and optical validation after local checks and review of the exact revision.
 
 See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
+
+## Explicit optical proof-of-concept demo (feature `explicit-optical-demo`)
+
+Build the standalone optical PoC firmware (single-core Normal 40 MHz PSRAM,
+LUT4 explicit DMA, native waveform and power lifecycle):
+
+```sh
+cargo +esp build --release --example demo \
+  --features explicit-optical-demo \
+  --target xtensa-esp32-none-elf -Zbuild-std=core --locked
+```
+
+Enabling `explicit-optical-demo` together with `explicit-psram-80` is a
+compile error; the feature implies `explicit-input-controls`,
+`explicit-normal-control` and `explicit-uniform-logic` and keeps APP off.
+The example still boots inert, performs checked standby/PSRAM probes and
+never refreshes automatically. Its menu adds:
+
+- `ARM EXPLICIT LOGIC NORMAL` / `ARM EXPLICIT LOGIC INVERT`: one-shot
+  routed logic-only check (3.3 V logic + clock gate, twelve explicit lanes
+  driven, bias/OE/GMODE/SPV inactive). It reports pad masks, a complete
+  30-block LUT4 image frame, scheduling margins and terminal Faulted
+  cleanup. Reset is required afterwards.
+- `ARM EXPLICIT NORMAL` / `ARM EXPLICIT INVERT`: powered refresh of the
+  native grayscale chart using the explicit engine. These are
+  independently armed commands, not boot behavior; each requires explicit
+  operator authorization after prior staged validation and an independent
+  30 s watchdog. After a successful refresh, verified shutdown plus
+  confirmed DMA stop/pad detach ends the active session and returns the
+  board to Idle, so another explicit refresh can run during the same boot
+  without a reset, reusing the persistent DMA storage initialized once per
+  boot. A failure remains Faulted and requires reset. A successful result reports `Explicit refresh: Ok`, the
+  refresher profile, uniform/image frame groups, explicit cycle metrics
+  (frames, blocks, elapsed, max refill, max lateness, minimum producer
+  margin, max handoff and per-frame ranges), `Digital shutdown verified`
+  and `state=Idle`. Failures retain primary and cleanup evidence and never
+  retry.
+- After a terminal logic check or fault, `STATUS`/`RECOVER` remain
+  available and reset is required; completed powered refreshes remain
+  repeatable while Idle.
+
+The native chart now adds three lines of fine text near the bottom and
+distinct single-pixel features along all four inner edges in addition to
+the white margin, black border, eight grayscale patches, one-pixel stripes,
+8-pixel checkerboard, bars and corner markers. `ARM ... INVERT` produces
+its exact complement. `DETACHED CYCLE INVERT` and `DETACHED PREFILL
+INVERT` provide the corresponding detached changed-content controls.
+
+Before the first powered visual test: run the detached normal/inverted and
+routed logic normal/inverted checks on the exact build, record the ELF
+SHA-256, then obtain explicit operator authorization (normal and inverted
+are separate stages). Do not send a powered command while the board is
+Faulted or without the reviewed authorization. See the
+[optical evidence record](evidence/explicit-optical-poc/README.md) for the
+recorded non-powered results and remaining XSTL/measurement limitations.
+
+
+### 2026-12-19 powered normal run
+
+On exact reviewed ELF `b2caa394…` (`c69be52`) the operator authorized one
+`ARM EXPLICIT NORMAL` after fresh isolation. It reported
+`Explicit refresh: Ok(()); 2795910 us; state=Idle`,
+`Digital shutdown verified`, profile total 2,795,834 us (scan 2,008,351,
+shutdown 701,830, valid) and cycle frames 58 / blocks 319 with max
+refill 1681 us, max late 1 us, min margin 142 us and max handoff 162 us.
+The operator separately authorized the inverted refresh, which returned
+the same Ok/verified-shutdown result, and judged both physical images
+acceptable. See [result](evidence/explicit-optical-poc/RESULT.md).
+
+
+The separately authorized inverted run on the same ELF returned
+`Explicit refresh: Ok(()); 2795898 us; state=Idle`, `Digital shutdown
+verified`, profile total 2,795,822 us (scan 2,008,338, shutdown 701,830,
+valid) and cycle frames 58 / blocks 319 with max refill 1681 us, max late
+1 us, min margin 142 us, max handoff 163 us. See
+[evidence](evidence/explicit-optical-poc/README.md).
+
+### 2026-12-19 optimized explicit path run
+
+On exact source `1128ac1` / ELF `c2e9af2c…`, fresh-boot non-powered
+detached/routed checks passed and separately booted powered
+`ARM EXPLICIT NORMAL`/`ARM EXPLICIT INVERT` returned Ok with verified
+digital shutdown and Idle. Normal: serial 2,519,834 us, profile total
+2,519,752 us (power-up 85,665; scan 1,734,411; shutdown 699,676; valid),
+SPV 96,420 us and frame-boundary rail checks 146,992 us; inverted:
+2,519,840 us, profile total 2,519,758 us (scan 1,734,418; shutdown
+699,676), same cycle maxima (58 frames / 319 blocks, max refill 1,677 us,
+max late 4 us, min margin 147 us, max handoff 162 us). This is 276,076 us
+(9.87%) faster than `c69be52` with unchanged rows/waveform/timing guards.
+The SPV transition now uses the documented six-transaction check-frequency
+reduction and requires independent review; operator visual confirmation
+of the new panel outputs is pending. See
+[optimized evidence](evidence/explicit-optical-poc/README.md#optimized-explicit-refresh-results-1128ac1-2026-12-19).
+
+### 2026-12-19 repeatable same-boot explicit runs
+
+Final exact source `66e058b` / ELF `60a0456d…` (`explicit-optical-demo`,
+normal/40 MHz single-core/LUT4) passed fresh-boot non-powered detached and
+routed logic normal/inverted checks and then two powered refreshes on one
+flash/boot with no reset between them: `ARM EXPLICIT NORMAL` returned Ok
+2,519,920 us and `ARM EXPLICIT INVERT` returned Ok 2,519,876 us, both with
+verified digital shutdown, Idle before/after (`STATUS`) and the completion
+message `Explicit refresh complete; board Idle and ready for another
+explicit refresh`. Normal profile total 2,519,837 us (scan 1,734,538;
+shutdown 699,703); inverted 2,519,793 us (scan 1,734,543; shutdown
+699,703); cycle maxima 58 frames / 319 blocks, max refill 1,681/1,693 us,
+max late 0 us, min margin 154/133 us, max handoff 175 us. The HAL static
+DMA storage is initialised once per boot and reused after verified
+stop/detach/shutdown; the explicit microsecond helper is in IRAM to avoid
+flash-cache timing sensitivity; no waveform, row timing, guard, frame
+plan, DMA deadline or dwell changed. Operator visual confirmation of the
+final outputs, independent review of the SPV relaxation and XSTL/physical
+limits remain open. See
+[repeat evidence](evidence/explicit-optical-poc/README.md#repeatable-explicit-refreshes-66e058b-2026-12-19).
