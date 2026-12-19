@@ -293,3 +293,15 @@ are separate stages). Do not send a powered command while the board is
 Faulted or without the reviewed authorization. See the
 [optical evidence record](evidence/explicit-optical-poc/README.md) for the
 recorded non-powered results and remaining XSTL/measurement limitations.
+
+
+### 2026-12-19 powered normal run
+
+On exact reviewed ELF `b2caa394…` (`c69be52`) the operator authorized one
+`ARM EXPLICIT NORMAL` after fresh isolation. It reported
+`Explicit refresh: Ok(()); 2795910 us; state=Idle`,
+`Digital shutdown verified`, profile total 2,795,834 us (scan 2,008,351,
+shutdown 701,830, valid) and cycle frames 58 / blocks 319 with max
+refill 1681 us, max late 1 us, min margin 142 us and max handoff 162 us.
+The inverted refresh remains separately gated; see
+[evidence](evidence/explicit-optical-poc/README.md).

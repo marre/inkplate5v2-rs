@@ -63,3 +63,10 @@ functional-equivalence contract pending operator disposition; strict
 electrical compliance still needs scope/vendor evidence. No powered
 visual test has been run or authorized; see
 [evidence](evidence/explicit-optical-poc/README.md).
+
+
+Powered normal explicit refresh was subsequently authorized on exact
+reviewed ELF `b2caa394…` (`c69be52`) after fresh isolation and returned
+Ok / verified digital shutdown / Idle in 2.7959 s (2.0084 s scan); visual
+observation and the separately authorized inverted refresh remain
+pending. See [evidence](evidence/explicit-optical-poc/README.md).

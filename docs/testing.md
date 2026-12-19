@@ -190,3 +190,23 @@ host-tested. **No powered refresh, visual observation, rail-voltage or
 physical timing measurement has been performed or authorized.** The XSTL
 240-period datasheet bound remains unresolved; see the functional
 equivalence contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19).
+
+
+## First powered explicit normal refresh (2026-12-19, pending visual report)
+
+Operator confirmed fresh isolation/power cycle and authorized exactly one
+`ARM EXPLICIT NORMAL` on exact source `c69be52` / ELF `b2caa394…` after
+green CI and independent Codex review (no findings). Boot was Idle with
+Normal 40 MHz PSRAM and both probes passed. The refresh returned
+`Ok(()); 2795910 us; state=Idle`, `Digital shutdown verified`, profile
+total 2,795,834 us (power-up 85,653; scan 2,008,351; shutdown 701,830;
+valid=true), 49 uniform frames (rows 851,635 us; SPV 197,341 us;
+rail-before/after 117,194/118,693 us) and 9 image frames (rows 572,372 us;
+SPV 37,573 us; rail-before/after 21,719/25,069 us). Explicit cycle:
+frames 58, blocks 319, elapsed 2,008,359 us, max refill 1681 us, max late
+1 us, min margin 142 us, max handoff 162 us. One-shot notice printed; no
+retry, reset or fault occurred. Log:
+[powered normal](evidence/explicit-optical-poc/c69be52-powered-normal40.log).
+Operator visual assessment and the separately authorized inverted refresh
+remain pending; physical pulse/rail measurements and XSTL datasheet
+compliance remain open.

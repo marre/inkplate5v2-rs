@@ -3,11 +3,12 @@
 Status 2026-12-19 UTC: the powered explicit engine and its independently
 armed demonstration commands are implemented and the staged non-powered
 regressions passed on source commit
-`4a7531834b6be6120d3fe61d4536eb95e85d8371`. **No powered refresh,
-bias/OE assertion, SPV vertical start or optical observation has been
-performed in this work.** The first powered visual test remains gated on
-explicit operator authorization after exact-head CI and independent Codex
-review.
+`4a7531834b6be6120d3fe61d4536eb95e85d8371`. After exact-head CI and
+independent Codex review on `c69be52`, the operator authorized and
+confirmed a fresh isolated board for the first powered normal refresh.
+That normal refresh returned Ok with verified digital shutdown and Idle;
+its serial log is recorded below. **Operator visual assessment and the
+separately authorized inverted refresh have not yet been reported.**
 
 ## Build and scope
 
@@ -122,6 +123,26 @@ matrix passed. Host tests now cover the fine text and four-edge chart
 features, exact bytewise inversion, an independently calculated 58-frame
 native-chart lane histogram, the powered lifecycle mock (profile/events,
 failure cleanup retention and pad mismatch), and chart locality windows.
+
+## First powered normal refresh (authorized, 2026-12-19)
+
+One fresh isolated boot on source `c69be5233e9df0703b36d9347555c398f783f3ab`
+with the exact archived ELF `b2caa394…` (SHA-256 verified before flash);
+boot preflight reported `Initialize: Ok(()); state=Idle`, Normal 40 MHz
+PSRAM and both probes, then `STATUS` confirmed `State: Idle`. Exactly one
+`ARM EXPLICIT NORMAL` command was sent; no second command or retry
+followed. Log: [c69be52-powered-normal40.log](c69be52-powered-normal40.log).
+
+- Result: `Explicit refresh: Ok(()); 2795910 us; state=Idle`, `Digital shutdown verified`, one-shot terminal notice printed, board left Idle.
+- Profile (us): total 2,795,834; power-up 85,653; scan 2,008,351; shutdown 701,830; valid=true.
+- Uniform (49 frames): rail_before 117,194; setup 224,384 (SPV subset 197,341); rows 851,635; settle 11,420; rail_after 118,693.
+- Image (9 frames): rail_before 21,719; setup 61,943 (SPV subset 37,573); rows 572,372; settle 2,628; rail_after 25,069.
+- Explicit cycle: frames=58, blocks=319, elapsed 2,008,359 us, max_refill 1681 us, max_late 1 us, min_margin 142 us, max_handoff 162 us, uniform range 26,980–27,532 us, image range 75,887–76,240 us (frame-boundary interval including rails/setup/vertical/row/settle).
+- Watchdog was not fed inside the blocking refresh; no reset or fault occurred. These are CPU-observed/digital results, not physical pulse or analog rail measurements. The optical appearance still requires the operator's visual report.
+
+The inverted refresh (`ARM EXPLICIT INVERT`) remains gated on the
+operator's visual assessment of the normal result and a separate fresh
+boot/authorization.
 
 ## Powered visual authorization request scope
 

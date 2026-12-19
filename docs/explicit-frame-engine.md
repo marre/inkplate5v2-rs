@@ -910,3 +910,15 @@ The ED052TC4 XSTL hold discrepancy is recorded as a functional-equivalence
 contract in [panel timing](panel-timing.md#xstl-hold-contract-for-the-optical-proof-of-concept-2026-12-19);
 electrical compliance remains unresolved without a scope/vendor
 clarification. **No powered visual test has been run or authorized yet.**
+
+
+On 2026-12-19 the operator authorized and confirmed fresh isolation for
+one powered normal refresh of the reviewed exact ELF (`c69be52` /
+`b2caa394…`). It returned Ok in 2,795,910 us with verified digital
+shutdown and Idle: profile total 2,795,834 us (power-up 85,653; scan
+2,008,351; shutdown 701,830; valid), 49 uniform frames (rows 851,635 us)
+and 9 image frames (rows 572,372 us); explicit cycle frames 58, blocks
+319, max refill 1681 us, max late 1 us, min margin 142 us, max handoff
+162 us. No retry or fault occurred. See
+[evidence](evidence/explicit-optical-poc/README.md). Operator visual
+assessment and a separately authorized inverted refresh remain pending.
