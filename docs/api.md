@@ -72,7 +72,7 @@ The opt-in `explicit-optical-demo` feature adds two hidden/demo-only
 methods on `Display`, retaining the board ownership and failure model:
 
 - `refresh_explicit_profiled(Frame<'_>) -> Result<ExplicitRefreshReport, ExplicitRefreshFailure>`
-  performs one blocking 58-frame refresh using the powered explicit engine. It uses the existing verified logic/bias/rail and shutdown lifecycle and returns profile groups plus `CycleReport` scheduling metrics only after verified digital shutdown. On success the session DMA storage is released only after verified shutdown plus confirmed stop/detach, and the board returns to Idle for another explicit refresh; a fault remains Faulted and requires reset. This is an explicitly armed PoC entry point, not a production default; initial powered use requires operator authorization.
+  performs one blocking 58-frame refresh using the powered explicit engine. It uses the existing verified logic/bias/rail and shutdown lifecycle and returns profile groups plus `CycleReport` scheduling metrics only after verified digital shutdown. The HAL DMA storage is initialized once per boot; after verified shutdown plus confirmed stop/detach the active session ends, the board returns to Idle and another explicit refresh reuses that persistent storage; a fault remains Faulted and requires reset. This is an explicitly armed PoC entry point, not a production default; initial powered use requires operator authorization.
 - `explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
   runs the routed logic-only self-check with bias/OE/GMODE/SPV inactive and always ends Faulted with checked cleanup; reset is required afterwards. It reports sampled pad masks, the 30-block image count and scheduling margins.
 

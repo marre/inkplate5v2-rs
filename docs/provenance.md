@@ -232,8 +232,9 @@ Original Apache-2.0 composition of the existing BSP modules, MIT-derived
 grayscale waveform table, fixed refresh plan, pinned HAL I2S/GPIO/PCNT
 interfaces and the existing power supervisor. The idle/pre-roll word
 streams, checked CKV GPIO/I2S matrix handover, session-scoped explicit
-optical lifecycle orchestration (DMA storage released only after verified
-stop/detach and shutdown), routed pad mask self-check and the small 5x7 text glyph
+optical lifecycle orchestration (persistent DMA storage claimed once per
+boot and reused only after verified stop/detach and shutdown), routed pad
+mask self-check and the small 5x7 text glyph
 table added to the demo chart are original code. Soldered Inkplate
 MicroPython/Arduino drivers and the prior powered BSP implementation were
 compared for timing behavior only; no vendor source, table or code was

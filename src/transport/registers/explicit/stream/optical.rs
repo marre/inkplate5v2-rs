@@ -63,6 +63,7 @@ fn storage_ptrs(scan: &DetachedScan<'_>) -> Result<(usize, usize, usize, usize),
     let storage = scan
         .optical_storage
         .as_ref()
+        .filter(|_| scan.optical_session_active)
         .ok_or(TransferError::InvalidState)?;
     Ok((
         storage.arena as usize,
@@ -107,28 +108,38 @@ impl DetachedScan<'_> {
             || self.routed
             || !self.explicit_routed
             || self.dma_pending
-            || self.optical_storage.is_some()
+            || self.optical_session_active
             || self.ckv_direct
         {
             return Err(invalid());
         }
         self.state = crate::row_attempt::TransferState::Faulted;
-        if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
+        if self.optical_storage.is_none() {
+            if CLAIMED.swap(1, Ordering::AcqRel) != 0 {
+                return Err(explicit(TransferError::ExplicitStorage));
+            }
+            let (arena, descriptors) = claim_storage();
+            self.optical_storage = Some(OpticalStorage {
+                arena: arena.as_mut_ptr(),
+                arena_len: arena.len(),
+                descriptors: descriptors.as_mut_ptr(),
+                descriptor_count: descriptors.len(),
+            });
+        } else if CLAIMED.load(Ordering::Acquire) != 1 {
             return Err(explicit(TransferError::ExplicitStorage));
         }
-        let (arena, descriptors) = claim_storage();
-        self.optical_storage = Some(OpticalStorage {
-            arena: arena.as_mut_ptr(),
-            arena_len: arena.len(),
-            descriptors: descriptors.as_mut_ptr(),
-            descriptor_count: descriptors.len(),
-        });
-        if arena.len() < SLOTS_BYTES || descriptors.len() < HEIGHT {
+        let (arena_len, descriptor_count) = self
+            .optical_storage
+            .as_ref()
+            .map(|s| (s.arena_len, s.descriptor_count))
+            .ok_or_else(|| explicit(TransferError::ExplicitStorage))?;
+        if arena_len < SLOTS_BYTES || descriptor_count < HEIGHT {
             return Err(explicit(TransferError::ExplicitStorage));
         }
         prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
         self.verify_stopped().map_err(stopped)?;
         reset_stopped_cycles();
+        self.optical_session_active = true;
         self.run_idle_word(0x0100)?;
         self.state = crate::row_attempt::TransferState::Ready;
         Ok(())
@@ -195,7 +206,7 @@ impl DetachedScan<'_> {
             || self.routed
             || !self.explicit_routed
             || self.dma_pending
-            || self.optical_storage.is_none()
+            || !self.optical_session_active
             || self.ckv_direct
         {
             return Err(invalid());
@@ -216,10 +227,7 @@ impl DetachedScan<'_> {
         frame: Frame<'_>,
         step: FrameStep,
     ) -> Result<(), ScanError> {
-        if self.routed
-            || !self.explicit_routed
-            || !self.ckv_direct
-            || self.optical_storage.is_none()
+        if self.routed || !self.explicit_routed || !self.ckv_direct || !self.optical_session_active
         {
             return Err(invalid());
         }
@@ -338,7 +346,7 @@ impl DetachedScan<'_> {
             || !self.explicit_routed
             || self.ckv_direct
             || self.dma_pending
-            || self.optical_storage.is_none()
+            || !self.optical_session_active
         {
             return Err(invalid());
         }
@@ -552,16 +560,13 @@ impl DetachedScan<'_> {
             || self.explicit_routed
             || self.ckv_direct
             || self.dma_pending
+            || !self.optical_session_active
             || self.optical_storage.is_none()
         {
             return Err(invalid());
         }
         self.verify_stopped().map_err(stopped)?;
-        let storage = self.optical_storage.take().ok_or_else(invalid)?;
-        if CLAIMED.swap(0, Ordering::AcqRel) != 1 {
-            self.optical_storage = Some(storage);
-            return Err(explicit(TransferError::ExplicitStorage));
-        }
+        self.optical_session_active = false;
         self.state = crate::row_attempt::TransferState::Ready;
         Ok(())
     }

@@ -89,10 +89,12 @@ pub(crate) struct UniformStorage {
     pub(crate) reusable: bool,
 }
 
-/// Session-scoped internal DMA arena and descriptor storage for the powered
-/// explicit path. Stored as raw pointers so each operation creates a
-/// short-lived exclusive borrow; the global CLAIMED guard prevents reuse until
-/// a verified stop/detach and end-of-session release.
+/// Persistent internal DMA arena and descriptor storage for the powered
+/// explicit path. The HAL static cells initialise this storage once per boot;
+/// raw pointers are stored so each operation creates a short-lived exclusive
+/// borrow only while the session is active and after verified DMA stop.
+/// CLAIMED remains held after the first claim to exclude unrelated one-shot
+/// users, while the explicit session is gated by `optical_session_active`.
 #[cfg(feature = "explicit-optical-demo")]
 pub(crate) struct OpticalStorage {
     pub(crate) arena: *mut u8,
@@ -116,6 +118,8 @@ pub(crate) struct DetachedScan<'d> {
     uniform_storage: Option<UniformStorage>,
     #[cfg(feature = "explicit-optical-demo")]
     optical_storage: Option<OpticalStorage>,
+    #[cfg(feature = "explicit-optical-demo")]
+    optical_session_active: bool,
     #[cfg(feature = "explicit-optical-demo")]
     ckv_direct: bool,
     #[cfg(feature = "transport-profile")]
@@ -165,6 +169,8 @@ impl<'d> PendingScan<'d> {
             uniform_storage: None,
             #[cfg(feature = "explicit-optical-demo")]
             optical_storage: None,
+            #[cfg(feature = "explicit-optical-demo")]
+            optical_session_active: false,
             #[cfg(feature = "explicit-optical-demo")]
             ckv_direct: false,
             #[cfg(feature = "transport-profile")]

@@ -271,10 +271,10 @@ never refreshes automatically. Its menu adds:
   independently armed commands, not boot behavior; each requires explicit
   operator authorization after prior staged validation and an independent
   30 s watchdog. After a successful refresh, verified shutdown plus
-  confirmed DMA stop/pad detach releases the session DMA storage and
-  returns the board to Idle, so another explicit refresh can run during
-  the same boot without a reset. A failure remains Faulted and requires
-  reset. A successful result reports `Explicit refresh: Ok`, the
+  confirmed DMA stop/pad detach ends the active session and returns the
+  board to Idle, so another explicit refresh can run during the same boot
+  without a reset, reusing the persistent DMA storage initialized once per
+  boot. A failure remains Faulted and requires reset. A successful result reports `Explicit refresh: Ok`, the
   refresher profile, uniform/image frame groups, explicit cycle metrics
   (frames, blocks, elapsed, max refill, max lateness, minimum producer
   margin, max handoff and per-frame ranges), `Digital shutdown verified`

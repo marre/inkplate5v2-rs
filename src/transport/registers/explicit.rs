@@ -72,8 +72,9 @@ const CHAIN_TIMEOUT_US: u64 = 50_000;
 // HAL macro allocations are singleton static internal memory. A terminal
 // attempt never returns a reference, even if stop cannot be established.
 // Singleton static-storage claim. Detached experiments and uniform sessions
-// keep the one-shot claim; the powered optical session releases it only after
-// verified stop/detach and verified shutdown.
+// keep the one-shot claim; the powered optical session keeps the claim once
+// acquired and reuses its persistent storage across sessions only after
+// verified stop/detach and shutdown.
 static CLAIMED: AtomicU32 = AtomicU32::new(0);
 // One-shot diagnostic report storage; CLAIMED guarantees no second write
 // while a returned reference exists.

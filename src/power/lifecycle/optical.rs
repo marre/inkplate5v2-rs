@@ -94,8 +94,9 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     /// Sample the routed CL/SPH/LE/CKV/D0/D1 pad levels without driving a
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
     fn optical_sample_pads(&mut self) -> Result<u8, Self::Error>;
-    /// Release the session DMA storage after verified shutdown and confirmed
-    /// stop/detach, restoring the transport to the Idle preparation state.
+    /// End the active explicit session after verified shutdown and confirmed
+    /// stop/detach, restoring the transport to the Idle preparation state for
+    /// reuse of the persistent session storage on another refresh.
     fn optical_end_session(&mut self) -> Result<(), Self::Error>;
 }
 
@@ -157,9 +158,9 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
     /// covers the next frame's pre-scan state instead of repeating an
     /// identical back-to-back snapshot. Failures retain the primary error
     /// and complete cleanup, never retrying or rearming. A successful
-    /// verified shutdown releases the session DMA storage and returns the
-    /// controller to Idle for another explicit refresh; any fault remains
-    /// Faulted and requires reset.
+    /// verified shutdown ends the active session and returns the controller
+    /// to Idle for another explicit refresh reusing the persistent DMA
+    /// storage; any fault remains Faulted and requires reset.
     pub(crate) fn refresh_explicit_observed<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,
