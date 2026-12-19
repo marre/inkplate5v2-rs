@@ -306,6 +306,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
         Ok(cycle)
     }
 
+    #[inline(never)]
     fn finish_explicit<D: DelayNs>(
         &mut self,
         delay: &mut D,

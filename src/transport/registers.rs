@@ -286,6 +286,14 @@ pub(crate) enum TransferError {
 
 pub(crate) type FailedTransfer = row_attempt::Failure<TransferError, StopFailure>;
 
+// Keep the monotonic microsecond helper in IRAM for explicit-frame builds so
+// flash instruction-cache misses during bounded launch spins cannot consume
+// the documented microsecond timing envelope. It still uses the pinned HAL
+// LACT clock source and does not alter shared clock configuration.
+#[cfg_attr(
+    all(target_arch = "xtensa", feature = "explicit-frame-demo"),
+    esp_hal::ram
+)]
 fn now_us() -> u64 {
     Instant::now().duration_since_epoch().as_micros()
 }
