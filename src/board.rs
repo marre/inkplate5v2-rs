@@ -56,7 +56,7 @@ enum RefreshCause {
 #[allow(dead_code)]
 pub struct RefreshFailure(RefreshCause);
 
-/// A failed one-shot powered explicit refresh; no automatic retry is implied.
+/// A failed powered explicit refresh; no automatic retry is implied.
 #[cfg(feature = "explicit-optical-demo")]
 #[derive(Debug)]
 #[allow(dead_code)]
@@ -235,10 +235,11 @@ impl<'d> Display<'_, 'd> {
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
-    /// One-shot powered explicit 16-bit grayscale refresh. Uses the existing
-    /// power supervisor, checked SPV vertical start, per-frame rail checks and
-    /// verified shutdown. The single static DMA storage is claimed once per
-    /// boot; reset is required before another explicit attempt.
+    /// Powered explicit 16-bit grayscale refresh. Uses the existing power
+    /// supervisor, checked SPV vertical start, per-frame rail checks and
+    /// verified shutdown. The session DMA storage is released only after
+    /// verified shutdown and confirmed stop/detach, returning the board to
+    /// Idle for another explicit refresh; a fault remains Faulted.
     #[cfg(feature = "explicit-optical-demo")]
     pub fn refresh_explicit_profiled(
         &mut self,

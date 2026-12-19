@@ -69,7 +69,7 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     fn optical_configure(&mut self) -> Result<(), Self::Error>;
     /// Route all twelve explicit word lanes at idle levels while OE/bias are off.
     fn optical_route_idle(&mut self) -> Result<(), Self::Error>;
-    /// Claim the one-shot internal DMA storage and establish the idle word.
+    /// Claim the session DMA storage and establish the idle word.
     fn optical_begin_session(&mut self) -> Result<(), Self::Error>;
     /// Prepare a frame's data/descriptors and switch CKV to checked GPIO low.
     fn optical_begin_frame(&mut self) -> Result<(), Self::Error>;
@@ -94,6 +94,9 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     /// Sample the routed CL/SPH/LE/CKV/D0/D1 pad levels without driving a
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
     fn optical_sample_pads(&mut self) -> Result<u8, Self::Error>;
+    /// Release the session DMA storage after verified shutdown and confirmed
+    /// stop/detach, restoring the transport to the Idle preparation state.
+    fn optical_end_session(&mut self) -> Result<(), Self::Error>;
 }
 
 #[cfg(any(test, feature = "explicit-optical-demo"))]
@@ -153,7 +156,10 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
     /// post-frame check and the next frame's start, that single check also
     /// covers the next frame's pre-scan state instead of repeating an
     /// identical back-to-back snapshot. Failures retain the primary error
-    /// and complete cleanup, never retrying or rearming.
+    /// and complete cleanup, never retrying or rearming. A successful
+    /// verified shutdown releases the session DMA storage and returns the
+    /// controller to Idle for another explicit refresh; any fault remains
+    /// Faulted and requires reset.
     pub(crate) fn refresh_explicit_observed<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,
@@ -294,10 +300,29 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
         }
         cycle.elapsed_us = now_us().saturating_sub(session_us);
         observe(ProfileEvent::ScanEnd);
-        self.finish(delay, &mut now_ms)
+        self.finish_explicit(delay, &mut now_ms)
             .map_err(RefreshError::Finish)?;
         observe(ProfileEvent::Finished);
         Ok(cycle)
+    }
+
+    fn finish_explicit<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<(), OperationError<I::Error, T::Error>> {
+        if self.state != State::On {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        let cleanup = self.cleanup(delay, now_ms);
+        if !cleanup.verified() {
+            return Err(OperationError::Shutdown(cleanup));
+        }
+        if let Err(primary) = self.scan.optical_end_session() {
+            return Err(OperationError::Transport { primary, cleanup });
+        }
+        self.state = State::Idle;
+        Ok(())
     }
     /// Routed logic-only self-check for the powered explicit engine. Enables
     /// only the 3.3 V logic supply and clock gate, never bias, OE, GMODE or
@@ -443,6 +468,7 @@ mod tests {
         Direct,
         EndVertical,
         Rows,
+        EndSession,
     }
 
     struct MockOptical<'a> {
@@ -458,6 +484,7 @@ mod tests {
         rows_calls: usize,
         sample_calls: usize,
         quiesce_calls: usize,
+        end_session_calls: usize,
         lose_pg_after_frame: Option<(usize, &'a Cell<bool>)>,
     }
 
@@ -476,6 +503,7 @@ mod tests {
                 rows_calls: 0,
                 sample_calls: 0,
                 quiesce_calls: 0,
+                end_session_calls: 0,
                 lose_pg_after_frame: None,
             }
         }
@@ -497,7 +525,8 @@ mod tests {
 
     impl ExplicitOpticalScan for MockOptical<'_> {
         fn optical_configure(&mut self) -> Result<(), Self::Error> {
-            assert_eq!(self.route_calls, 0);
+            assert_eq!(self.configure_calls, self.route_calls);
+            assert_eq!(self.session_calls, self.route_calls);
             self.configure_calls += 1;
             if self.fail == Some(Fail::Configure) {
                 Err(ErrorKind::Other)
@@ -507,7 +536,8 @@ mod tests {
         }
 
         fn optical_route_idle(&mut self) -> Result<(), Self::Error> {
-            assert_eq!(self.configure_calls, 1);
+            assert_eq!(self.configure_calls, self.route_calls + 1);
+            assert_eq!(self.session_calls, self.route_calls);
             self.route_calls += 1;
             self.event.set(Some(Event::Idle));
             if self.fail == Some(Fail::Route) {
@@ -518,7 +548,8 @@ mod tests {
         }
 
         fn optical_begin_session(&mut self) -> Result<(), Self::Error> {
-            assert_eq!(self.route_calls, 1);
+            assert_eq!(self.route_calls, self.configure_calls);
+            assert_eq!(self.session_calls + 1, self.route_calls);
             self.session_calls += 1;
             if self.fail == Some(Fail::BeginSession) {
                 Err(ErrorKind::Other)
@@ -595,6 +626,15 @@ mod tests {
                 _ => 0xff,
             })
         }
+
+        fn optical_end_session(&mut self) -> Result<(), Self::Error> {
+            self.end_session_calls += 1;
+            if self.fail == Some(Fail::EndSession) {
+                Err(ErrorKind::Other)
+            } else {
+                Ok(())
+            }
+        }
     }
 
     fn controller<'a>(event: &'a Cell<Option<Event>>) -> Controller<Bus<'a>, MockOptical<'a>> {
@@ -645,6 +685,7 @@ mod tests {
         assert_eq!(c.scan.end_vertical_calls, FULL_FRAMES);
         assert_eq!(c.scan.rows_calls, FULL_FRAMES);
         assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 1);
         assert_eq!(c.state(), State::Idle);
         assert_eq!(c.bus.out, 0xc0);
         assert_eq!(c.bus.gate, 0xfe);
@@ -652,6 +693,23 @@ mod tests {
         assert_eq!(profile.uniform.frames, 49);
         assert_eq!(profile.image.frames, 9);
         assert!(profile.valid);
+
+        let cycle = c
+            .refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
+            .unwrap();
+        assert_eq!(cycle.frames, FULL_FRAMES);
+        assert_eq!(c.scan.configure_calls, 2);
+        assert_eq!(c.scan.route_calls, 2);
+        assert_eq!(c.scan.session_calls, 2);
+        assert_eq!(c.scan.begin_frame_calls, 2 * FULL_FRAMES);
+        assert_eq!(c.scan.prepare_calls, 2 * FULL_FRAMES);
+        assert_eq!(c.scan.end_vertical_calls, 2 * FULL_FRAMES);
+        assert_eq!(c.scan.rows_calls, 2 * FULL_FRAMES);
+        assert_eq!(c.scan.quiesce_calls, 2);
+        assert_eq!(c.scan.end_session_calls, 2);
+        assert_eq!(c.state(), State::Idle);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
     }
 
     #[test]
@@ -683,6 +741,7 @@ mod tests {
         }
         assert_eq!(c.state(), State::Faulted);
         assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 0);
     }
 
     #[test]
@@ -719,12 +778,42 @@ mod tests {
             }
             assert_eq!(c.state(), State::Faulted);
             assert_eq!(c.scan.quiesce_calls, 1);
+            assert_eq!(c.scan.end_session_calls, 0);
             assert!(
                 c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
                     .is_err()
             );
             assert_eq!(c.scan.quiesce_calls, 1);
+            assert_eq!(c.scan.end_session_calls, 0);
         }
+    }
+
+    #[test]
+    fn explicit_refresh_end_session_failure_faults_and_blocks_retry() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.scan.fail = Some(Fail::EndSession);
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {}) {
+            Err(RefreshError::Finish(OperationError::Transport { primary, cleanup })) => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.verified());
+            }
+            _ => panic!("expected end-session failure"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 1);
+        assert!(
+            c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
+                .is_err()
+        );
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 1);
     }
     #[test]
     fn explicit_logic_check_stays_logic_only_and_samples_expected_levels() {
@@ -753,6 +842,7 @@ mod tests {
         assert_eq!(c.scan.begin_frame_calls, 2);
         assert_eq!(c.scan.rows_calls, 1);
         assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 0);
         assert_eq!(c.state(), State::Faulted);
         assert_eq!(c.bus.out, 0xc0);
         assert_eq!(c.bus.gate, 0xfe);

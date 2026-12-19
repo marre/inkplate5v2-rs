@@ -47,14 +47,16 @@ configuration-check tradeoff also requires independent review.
 ## Powered explicit composition
 
 `Display::refresh_explicit_profiled(frame)` drives one blocking refresh
-under one verified power cycle. `Display::explicit_logic_check(frame)` is
-the routed logic-only self-check.
+under one verified power cycle; a successful verified shutdown returns
+the board to Idle and releases the session DMA storage so another refresh
+can run in the same boot. `Display::explicit_logic_check(frame)` is the
+routed logic-only self-check and remains terminal Faulted.
 
 1. **Power-up:** enable the 3.3 V logic supply and clock gate; verify
    inactive controls; apply the explicit 16-bit profile
    (`EXPLICIT_CONF1=0x89`, `TX_STOP_EN` clear) with pads detached; route
    all twelve explicit word lanes with software output enable; reverify
-   logic; claim the one-shot internal DMA arena/descriptors and fill the
+   logic; claim the session internal DMA arena/descriptors and fill the
    shared pacing filler; pre-roll the known idle word `0x0100` with OE and
    bias still off; run the existing checked bias ramp; enable OE.
 2. **Each frame (49 uniform + 9 image):** verify live rails; switch CKV
@@ -78,9 +80,10 @@ the routed logic-only self-check.
 4. **Failure/shutdown:** every frame and scan failure retains the primary
    and cleanup outcome, suppresses OE/GMODE first, stops DMA and detaches
    every explicit lane, runs the ordered recovery and leaves the
-   controller Faulted. Success requires verified digital shutdown. The
-   static DMA storage is one-shot per boot; reset is required before a
-   second explicit attempt.
+   controller Faulted. Success requires verified digital shutdown and then
+   a confirmed stopped/detached session end before releasing the DMA
+   storage and returning Idle; a failure retains the claim and requires
+   reset. The logic check remains terminal Faulted.
 5. **Profiled reporting:** the normal refresh profile reports total,
    power-up, scan and shutdown microseconds plus summed uniform/image
    frame groups (rail-before, setup including SPV, rows, settle, rail-after).

@@ -882,7 +882,7 @@ vertical sequencing, the fixed 58-frame plan (49 uniform + 9 image
 frames), per-frame live rail verification and verified shutdown with the
 explicit 16-bit transport.
 
-The minimum additions were: a one-shot internal DMA arena/descriptor
+The minimum additions were: a session-scoped internal DMA arena/descriptor
 session with validated idle/pre-roll words (`0x0100` before power and
 `0x0500` for each frame); a checked CKV GPIO/I2S route handover while
 software output enable remains active (GPIO preloaded low before vertical

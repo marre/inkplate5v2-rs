@@ -89,9 +89,10 @@ pub(crate) struct UniformStorage {
     pub(crate) reusable: bool,
 }
 
-/// One-shot internal DMA arena and descriptor storage for the powered explicit
-/// path. Stored as raw pointers so each operation creates a short-lived
-/// exclusive borrow; the global CLAIMED guard prevents any reuse.
+/// Session-scoped internal DMA arena and descriptor storage for the powered
+/// explicit path. Stored as raw pointers so each operation creates a
+/// short-lived exclusive borrow; the global CLAIMED guard prevents reuse until
+/// a verified stop/detach and end-of-session release.
 #[cfg(feature = "explicit-optical-demo")]
 pub(crate) struct OpticalStorage {
     pub(crate) arena: *mut u8,

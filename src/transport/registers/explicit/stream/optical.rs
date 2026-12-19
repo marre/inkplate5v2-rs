@@ -117,15 +117,15 @@ impl DetachedScan<'_> {
             return Err(explicit(TransferError::ExplicitStorage));
         }
         let (arena, descriptors) = claim_storage();
-        if arena.len() < SLOTS_BYTES || descriptors.len() < HEIGHT {
-            return Err(explicit(TransferError::ExplicitStorage));
-        }
         self.optical_storage = Some(OpticalStorage {
             arena: arena.as_mut_ptr(),
             arena_len: arena.len(),
             descriptors: descriptors.as_mut_ptr(),
             descriptor_count: descriptors.len(),
         });
+        if arena.len() < SLOTS_BYTES || descriptors.len() < HEIGHT {
+            return Err(explicit(TransferError::ExplicitStorage));
+        }
         prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
         self.verify_stopped().map_err(stopped)?;
         reset_stopped_cycles();
@@ -546,6 +546,25 @@ impl DetachedScan<'_> {
             }
         }
     }
+    fn optical_end_session_scan(&mut self) -> Result<(), ScanError> {
+        if self.state != crate::row_attempt::TransferState::Faulted
+            || self.routed
+            || self.explicit_routed
+            || self.ckv_direct
+            || self.dma_pending
+            || self.optical_storage.is_none()
+        {
+            return Err(invalid());
+        }
+        self.verify_stopped().map_err(stopped)?;
+        let storage = self.optical_storage.take().ok_or_else(invalid)?;
+        if CLAIMED.swap(0, Ordering::AcqRel) != 1 {
+            self.optical_storage = Some(storage);
+            return Err(explicit(TransferError::ExplicitStorage));
+        }
+        self.state = crate::row_attempt::TransferState::Ready;
+        Ok(())
+    }
 }
 
 impl ExplicitOpticalScan for ScanSlot<'_> {
@@ -594,5 +613,9 @@ impl ExplicitOpticalScan for ScanSlot<'_> {
 
     fn optical_sample_pads(&mut self) -> Result<u8, ScanError> {
         self.active()?.optical_sample_pads_scan()
+    }
+
+    fn optical_end_session(&mut self) -> Result<(), ScanError> {
+        self.active()?.optical_end_session_scan()
     }
 }

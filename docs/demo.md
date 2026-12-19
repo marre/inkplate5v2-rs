@@ -266,18 +266,23 @@ never refreshes automatically. Its menu adds:
   driven, bias/OE/GMODE/SPV inactive). It reports pad masks, a complete
   30-block LUT4 image frame, scheduling margins and terminal Faulted
   cleanup. Reset is required afterwards.
-- `ARM EXPLICIT NORMAL` / `ARM EXPLICIT INVERT`: one-shot powered refresh
-  of the native grayscale chart using the explicit engine. These are
+- `ARM EXPLICIT NORMAL` / `ARM EXPLICIT INVERT`: powered refresh of the
+  native grayscale chart using the explicit engine. These are
   independently armed commands, not boot behavior; each requires explicit
-  operator authorization after prior staged validation, a fresh boot and
-  an independent 30 s watchdog. A successful result reports
-  `Explicit refresh: Ok`, the refresher profile, uniform/image frame
-  groups, explicit cycle metrics (frames, blocks, elapsed, max refill, max
-  lateness, minimum producer margin, max handoff and per-frame ranges),
-  `Digital shutdown verified` and `state=Idle`. Failures retain primary and
-  cleanup evidence, leave the board Faulted and never retry.
-- Only `STATUS`/`RECOVER` remain available after a terminal attempt; the
-  explicit DMA storage is one-shot per boot.
+  operator authorization after prior staged validation and an independent
+  30 s watchdog. After a successful refresh, verified shutdown plus
+  confirmed DMA stop/pad detach releases the session DMA storage and
+  returns the board to Idle, so another explicit refresh can run during
+  the same boot without a reset. A failure remains Faulted and requires
+  reset. A successful result reports `Explicit refresh: Ok`, the
+  refresher profile, uniform/image frame groups, explicit cycle metrics
+  (frames, blocks, elapsed, max refill, max lateness, minimum producer
+  margin, max handoff and per-frame ranges), `Digital shutdown verified`
+  and `state=Idle`. Failures retain primary and cleanup evidence and never
+  retry.
+- After a terminal logic check or fault, `STATUS`/`RECOVER` remain
+  available and reset is required; completed powered refreshes remain
+  repeatable while Idle.
 
 The native chart now adds three lines of fine text near the bottom and
 distinct single-pixel features along all four inner edges in addition to

@@ -337,15 +337,13 @@ fn main() -> ! {
     #[cfg(feature = "explicit-optical-demo")]
     let _ = writeln!(
         serial,
-        "Explicit optical: ARM EXPLICIT LOGIC NORMAL | ARM EXPLICIT LOGIC INVERT | ARM EXPLICIT NORMAL | ARM EXPLICIT INVERT (one-shot per boot; reset required)"
+        "Explicit optical: ARM EXPLICIT LOGIC NORMAL | ARM EXPLICIT LOGIC INVERT | ARM EXPLICIT NORMAL | ARM EXPLICIT INVERT (logic check terminal; powered refresh repeatable while Idle)"
     );
     let mut line = [0u8; 32];
     let mut len = 0;
     let mut overflow = false;
     let mut logic_passed = false;
     let mut bias_passed = false;
-    #[cfg(feature = "explicit-optical-demo")]
-    let mut explicit_used = false;
     loop {
         // Only feed at command boundaries, never from an interrupt or
         // inside an active scan. Keep the watchdog independent of DMA.
@@ -530,102 +528,89 @@ fn main() -> ! {
                         b"ARM EXPLICIT LOGIC NORMAL" | b"ARM EXPLICIT LOGIC INVERT"
                             if board.state() == BoardState::Idle =>
                         {
-                            if explicit_used {
-                                let _ = writeln!(
-                                    serial,
-                                    "Explicit check already attempted; reset required"
-                                );
-                            } else {
-                                explicit_used = true;
-                                logic_passed = false;
-                                bias_passed = false;
-                                watchdog.feed();
-                                let inverted = &line[..len] == b"ARM EXPLICIT LOGIC INVERT";
-                                pattern::draw(&mut fb, inverted);
-                                let start = Instant::now();
-                                let result = board.display().explicit_logic_check(fb.as_frame());
-                                let elapsed_us = start.elapsed().as_micros();
-                                let _ = writeln!(
-                                    serial,
-                                    "Explicit logic: {result:?}; {elapsed_us} us; state={:?}",
-                                    board.state()
-                                );
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
-                                }
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            let inverted = &line[..len] == b"ARM EXPLICIT LOGIC INVERT";
+                            pattern::draw(&mut fb, inverted);
+                            let start = Instant::now();
+                            let result = board.display().explicit_logic_check(fb.as_frame());
+                            let elapsed_us = start.elapsed().as_micros();
+                            let _ = writeln!(
+                                serial,
+                                "Explicit logic: {result:?}; {elapsed_us} us; state={:?}",
+                                board.state()
+                            );
+                            let _ = writeln!(
+                                serial,
+                                "Explicit logic check is terminal; reset required"
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
                             }
                         }
                         #[cfg(feature = "explicit-optical-demo")]
                         b"ARM EXPLICIT NORMAL" | b"ARM EXPLICIT INVERT"
                             if board.state() == BoardState::Idle =>
                         {
-                            if explicit_used {
-                                let _ = writeln!(
-                                    serial,
-                                    "Explicit refresh already attempted; reset required"
-                                );
-                            } else {
-                                explicit_used = true;
-                                logic_passed = false;
-                                bias_passed = false;
-                                watchdog.feed();
-                                let inverted = &line[..len] == b"ARM EXPLICIT INVERT";
-                                pattern::draw(&mut fb, inverted);
-                                let start = Instant::now();
-                                let result =
-                                    board.display().refresh_explicit_profiled(fb.as_frame());
-                                let elapsed_us = start.elapsed().as_micros();
-                                match result {
-                                    Ok(report) => {
-                                        let _ = writeln!(
-                                            serial,
-                                            "Explicit refresh: Ok(()); {elapsed_us} us; state={:?}",
-                                            board.state()
-                                        );
-                                        let _ = writeln!(serial, "Digital shutdown verified");
-                                        let profile = report.profile;
-                                        let cycle = report.cycle;
-                                        let _ = writeln!(
-                                            serial,
-                                            "Profile (us): total={} power_up={} scan={} shutdown={} valid={}",
-                                            profile.total_us,
-                                            profile.power_up_us,
-                                            profile.scan_us,
-                                            profile.shutdown_us,
-                                            profile.valid
-                                        );
-                                        let _ = writeln!(serial, "Uniform: {:?}", profile.uniform);
-                                        let _ = writeln!(serial, "Image: {:?}", profile.image);
-                                        let _ = writeln!(
-                                            serial,
-                                            "Explicit cycle: frames={} blocks={} elapsed_us={} max_refill_us={} max_late_us={} min_margin_us={} max_handoff_us={} uniform_range_us={:?} image_range_us={:?}",
-                                            cycle.frames,
-                                            cycle.blocks,
-                                            cycle.elapsed_us,
-                                            cycle.max_refill_us,
-                                            cycle.max_late_us,
-                                            cycle.min_margin_us,
-                                            cycle.max_handoff_us,
-                                            cycle.uniform_range_us,
-                                            cycle.image_range_us
-                                        );
-                                        let _ = writeln!(
-                                            serial,
-                                            "One-shot explicit refresh used; reset required before another attempt"
-                                        );
-                                    }
-                                    Err(error) => {
-                                        let _ = writeln!(
-                                            serial,
-                                            "Explicit refresh: Err({error:?}); {elapsed_us} us; state={:?}",
-                                            board.state()
-                                        );
-                                        let _ = writeln!(serial, "Fault; no automatic retry");
-                                    }
+                            logic_passed = false;
+                            bias_passed = false;
+                            watchdog.feed();
+                            let inverted = &line[..len] == b"ARM EXPLICIT INVERT";
+                            pattern::draw(&mut fb, inverted);
+                            let start = Instant::now();
+                            let result = board.display().refresh_explicit_profiled(fb.as_frame());
+                            let elapsed_us = start.elapsed().as_micros();
+                            match result {
+                                Ok(report) => {
+                                    let _ = writeln!(
+                                        serial,
+                                        "Explicit refresh: Ok(()); {elapsed_us} us; state={:?}",
+                                        board.state()
+                                    );
+                                    let _ = writeln!(serial, "Digital shutdown verified");
+                                    let profile = report.profile;
+                                    let cycle = report.cycle;
+                                    let _ = writeln!(
+                                        serial,
+                                        "Profile (us): total={} power_up={} scan={} shutdown={} valid={}",
+                                        profile.total_us,
+                                        profile.power_up_us,
+                                        profile.scan_us,
+                                        profile.shutdown_us,
+                                        profile.valid
+                                    );
+                                    let _ = writeln!(serial, "Uniform: {:?}", profile.uniform);
+                                    let _ = writeln!(serial, "Image: {:?}", profile.image);
+                                    let _ = writeln!(
+                                        serial,
+                                        "Explicit cycle: frames={} blocks={} elapsed_us={} max_refill_us={} max_late_us={} min_margin_us={} max_handoff_us={} uniform_range_us={:?} image_range_us={:?}",
+                                        cycle.frames,
+                                        cycle.blocks,
+                                        cycle.elapsed_us,
+                                        cycle.max_refill_us,
+                                        cycle.max_late_us,
+                                        cycle.min_margin_us,
+                                        cycle.max_handoff_us,
+                                        cycle.uniform_range_us,
+                                        cycle.image_range_us
+                                    );
+                                    let _ = writeln!(
+                                        serial,
+                                        "Explicit refresh complete; board Idle and ready for another explicit refresh"
+                                    );
                                 }
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
+                                Err(error) => {
+                                    let _ = writeln!(
+                                        serial,
+                                        "Explicit refresh: Err({error:?}); {elapsed_us} us; state={:?}",
+                                        board.state()
+                                    );
+                                    let _ = writeln!(serial, "Fault; no automatic retry");
                                 }
+                            }
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
                             }
                         }
                         _ if cfg!(feature = "explicit-frame-demo") => {
