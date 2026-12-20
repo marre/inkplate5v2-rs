@@ -13,7 +13,10 @@
 Host and digital checks do not establish physical timing, rail voltage or
 optical quality. Hardware runs require separate operator authorization after
 the earlier stage and a fresh isolation/boot; stop on any fault, unexpected
-margin/timing or visual anomaly.
+margin/timing or visual anomaly. IRQ-shadow host fault injection and target
+compilation do not validate GPIO34/JP6 pull-up continuity, interrupt latency,
+DMA coexistence or fault containment on hardware; see
+[PGOOD supervision](pgood-supervision.md) for the staged gates.
 
 ## Automated checks
 
@@ -35,8 +38,13 @@ packer/lane histogram on the native chart, framebuffer layout and drawing,
 53-frame plan, pacing/launch-window/progress-watchdog contracts, DMA poll
 bounds, power inspection/ramp/standby/discharge/recovery failure injection,
 explicit refresh/session/end-session failure paths, SPV transaction order and
-configuration-failure injection, and chart coverage/inversion. Current host
-count: 113 library + 8 integration tests (121 per feature run).
+configuration-failure injection, chart coverage/inversion, and the expander
+owner/supervision matrix: desired/confirmed/observed invalidation, masked
+updates preserving unrelated bits, transaction-boundary I2C/event/POR
+injection, status/input ACK races, arm-before-OE/disarm-before-shutdown
+lifecycle and repeated sessions, and baseline versus cached SPV candidates
+(concurrent overwrite and boundary coverage comparison). Current host count:
+140 library + 8 integration tests (148 per feature run).
 
 ## Device procedure (exact ELF)
 
@@ -88,6 +96,17 @@ Historical validation records for native, explicit experiments and the first
 powered optical PoC are preserved in [testing-history.md](testing-history.md),
 [explicit optical result](evidence/explicit-optical-poc/RESULT.md) and
 [detached cycle evidence](evidence/explicit-cycle/README.md).
+
+Issue #87's expander owner and IRQ shadow have host fault-injection and
+target-compile evidence only. Before any hardware claims: run a detached
+logic-only/safe fixture check (no panel bias/OE) with controlled expander
+INT transitions and measure arm/checkpoint overhead plus ISR-to-flag and
+flag-to-stop latency; then obtain separate authorization for bias/powered
+regression on the exact ELFs, comparing polled versus IRQ `SupervisionReport`
+fields and profiled timings. Failure evidence carries line CCOUNT timestamps
+(`first_edge_cycles`, `observed_cycles`); convert with the recorded CPU
+clock. Record exact source/ELF/lock hashes and stop on any event/uncertainty.
+No check-frequency reduction or powered fault injection is authorized.
 
 ## Limitations and gates
 

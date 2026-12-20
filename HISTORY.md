@@ -46,6 +46,7 @@ work out of the producer budget without weakening checks.
 | 2026-12-19 | Repeatable same-boot refreshes (66e058b) | Made HAL static-cell DMA storage persistent and session-gated after verified stop/detach/shutdown; explicit-build `now_us` moved to IRAM after a detached-cycle layout/cache failure; an intermediate released-claim build that panicked in `static_cell` on session 2 was discarded. Two powered refreshes in one boot passed at 2.5199/2.5198 s ([repeat evidence](docs/evidence/explicit-optical-poc/README.md)). |
 | 2026-12-19 | Consolidation for merge (df29cc5) | Single explicit production path; retired native/encoded/uniform/detached/benchmark code and feature flags; simplified `BoardResources` (no caller DMA buffer), ordinary demo and CI; retained diagnostics behind `diagnostics`; final logic checks and three same-boot powered refreshes passed at 2.507 s ([integration evidence](docs/evidence/integration/README.md)). |
 | 2026-12-20 | Review fixes and producer hardening (a7e70e3) | Included Codex findings from `cea7751` (initialize owner preservation; image completion-wait progress monitoring). Its exact-ELF logic check then exposed deterministic `CycleRefill` `ProducerLate` at frame 0 block 0 (`refill_us=1860`, `link_us=1948` versus `df29cc5` 1780/1781): the flash-resident fill wrapper was evicted by PSRAM cache traffic in the shared external-memory cache, and block 0 inherited dirty cache lines from the caller's framebuffer writes. Kept the fill wrapper in IRAM alongside the word kernel, prefilled the second DMA slot during first image phase preparation and skipped its block-0 refill while retaining progress/early-EOF checks. Exact `a7e70e3` ELFs passed logic checks (max refill 1,609 us, margin 251/252 us) and three same-boot powered refreshes at 2.5131 s (scan 1.7278 s, max refill 1,597 us, min margin 248 us), plus ordinary 2.5093 s ([integration evidence](docs/evidence/integration/README.md)). |
+| 2026-12-20 | Issue #87 expander owner and PGOOD IRQ shadow | Carried #65/#66 documents and raw digital evidence onto main under [docs/archive](docs/archive/README.md). Added one controller-owned `Expander<I>` (desired/confirmed/observed tracking, fresh masked read-modify-write/readback, uncertainty invalidation), optional `IO_MUX`/`GPIO34` IRQ-shadow tokens selected before bias, arm-after-bias-before-OE/disarm-before-shutdown lifecycle, bounded IRAM sticky ISR with no I2C, centralized monitored input/status/line checks preserving read-to-clear evidence, and transport checkpoints without reducing any existing check. Host fault injection covers every transaction boundary, POR, stale latch/config, direction/input mismatch, PGOOD drop, ACK race and concurrent output changes; baseline six-transaction SPV is retained after host comparison with two cached candidates ([PGOOD supervision](docs/pgood-supervision.md), [testing](docs/testing.md)). No detached/powered hardware validation yet; diagnostics exposes supervision counts for staged measurement. |
 
 ## Why the explicit 16-bit architecture won
 
@@ -76,6 +77,12 @@ flowchart LR
 
 Key negative results retained:
 
+- Cached SPV candidates (3-transaction write-only and 5-transaction guarded)
+  were compared at every host transaction boundary and not adopted: the
+  write-only form can overwrite concurrent output changes or report success
+  over POR/stale configuration, and the guarded form misses a PGOOD drop on
+  its final write/output-read boundaries; baseline six-transaction and full
+  frame audits remain.
 - Grouped/alternating I2C transaction experiment timed out on device and
   was never merged; paired independent reads remain.
 - Native 16-bit BCK experiments validated counts but finite per-row resets
@@ -162,7 +169,10 @@ the 500 ms dwell, fault latching and no automatic retry; see
   confirmation of the consolidated outputs is pending.
 - Temperature range, long-term endurance, watchdog/reset-under-bias,
   Wi-Fi/interrupt coexistence and deep-sleep behavior are unverified.
-  PGOOD IRQ work (#65/#66) and further timing/measurement follow-ups remain
-  separate, not part of the merge scope.
+  The #87 expander-owner/PGOOD IRQ shadow has host and target-compile
+  evidence only; detached fixture/pull/latency and separately authorized
+  powered validation remain open, and no check reduction is authorized.
+  Further timing/measurement follow-ups remain separate from the merge
+  scope.
 - Diagnostics remain opt-in (`diagnostics` feature); the production path
   exposes only refresh, status and explicit recovery.

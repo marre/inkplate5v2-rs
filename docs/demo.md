@@ -48,7 +48,11 @@ Exact complete lines; commands are rejected unless the board is Idle.
 A successful powered refresh reports `Refresh: Ok(...); <us> us; state=Idle`,
 `Digital shutdown verified`, and `Refresh complete; board Idle and ready for
 another refresh`. The board returns Idle and accepts another refresh on the
-same boot. Any fault reports `Fault; no automatic retry`, leaves the board
+same boot. The demo supplies the optional `IO_MUX`/`GPIO34` PGOOD IRQ-shadow
+tokens; diagnostics `ARM PROFILED` also prints `Supervision: SupervisionReport
+{ ... }` with arm/disarm/checkpoint/input/line-check/event counts for the
+latest session (zero counts on the polled fallback). Any fault reports
+`Fault; no automatic retry`, leaves the board
 Faulted and requires reset. A logic check always ends Faulted with verified
 cleanup and requires reset. Commands queued while a refresh runs are
 discarded.

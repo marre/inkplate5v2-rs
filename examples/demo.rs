@@ -15,7 +15,9 @@ use esp_hal::{
     timer::timg::{MwdtStage, TimerGroup},
     uart::{Config, Uart},
 };
-use inkplate5v2::{BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2};
+use inkplate5v2::{
+    BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PgoodInterruptResources,
+};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -67,6 +69,10 @@ fn main() -> ! {
         d5: p.GPIO25,
         d6: p.GPIO26,
         d7: p.GPIO27,
+        pgood_interrupt: Some(PgoodInterruptResources {
+            io_mux: p.IO_MUX,
+            pin: p.GPIO34,
+        }),
     };
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
@@ -210,6 +216,8 @@ fn main() -> ! {
                                     let _ = writeln!(serial, "Digital shutdown verified");
                                     let profile = report.profile;
                                     let cycle = report.cycle;
+                                    let supervision = report.supervision;
+                                    let _ = writeln!(serial, "Supervision: {supervision:?}");
                                     let _ = writeln!(
                                         serial,
                                         "Profile (us): total={} power_up={} scan={} shutdown={} valid={}",

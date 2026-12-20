@@ -42,6 +42,9 @@ pub(super) struct Bus<'a> {
     pull_enable: u8,
     pull_select: u8,
     pub(super) gate: u8,
+    pub(super) mask0: u8,
+    pub(super) mask1: u8,
+    pub(super) latch0: u8,
     regs: [u8; 16],
     writes: usize,
     fail_read: bool,
@@ -62,6 +65,9 @@ impl<'a> Bus<'a> {
             pull_enable: 0x55,
             pull_select: 0x2a,
             gate: 0xfe,
+            mask0: 0x80,
+            mask1: 0xff,
+            latch0: 0,
             regs: [0; 16],
             writes: 0,
             fail_read: false,
@@ -109,7 +115,12 @@ impl I2c for Bus<'_> {
                         (0x20, 7) => 0xfe,
                         (0x20, 0x46) => self.pull_enable,
                         (0x20, 0x48) => self.pull_select,
-                        (0x20, 4 | 5 | 0x44 | 0x45) => 0,
+                        (0x20, 0x44) => self.latch0,
+                        (0x20, 0x45) => 0,
+                        (0x20, 0x4a) => self.mask0,
+                        (0x20, 0x4b) => self.mask1,
+                        (0x20, 0x4c) | (0x20, 0x4d) => 0,
+                        (0x20, 4 | 5) => 0,
                         (0x48, 0x0f) => {
                             assert_ne!(self.out & 8, 0);
                             if self.pg() { 0xfa } else { 0 }
@@ -143,14 +154,19 @@ impl I2c for Bus<'_> {
                         if self.forbid_oe {
                             assert_eq!(data[1] & 1, 0, "bias check asserted OE");
                         }
+                        if data[1] & !self.out & 0x20 != 0 {
+                            // VCOM request only after bias enable.
+                            self.vcom_requests += 1;
+                        }
                         let request = data[1] & !self.out & 0x10 != 0;
                         if request {
                             self.bias_requests += 1;
                             assert_eq!(self.pull_enable & self.pull_select & 0x80, 0x80);
                             assert_eq!(self.event.get(), Some(Event::Idle));
                         }
-                        if data[1] & !self.out & 0x20 != 0 {
-                            self.vcom_requests += 1;
+                        if data[1] & 1 != 0 && self.out & 1 == 0 && self.mask0 & 0x80 == 0 {
+                            // Supervised output activation must be armed first.
+                            assert_eq!(self.latch0 & 0x80, 0x80);
                         }
                         if self.out & !data[1] & 0x10 != 0 {
                             assert_eq!(self.event.get(), Some(Event::Stop));
@@ -160,7 +176,19 @@ impl I2c for Bus<'_> {
                             return Err(ErrorKind::Other);
                         }
                     }
-                    (0x20, 3) => self.gate = data[1],
+                    (0x20, 0x3) => self.gate = data[1],
+                    (0x20, 0x44) => {
+                        assert_eq!(self.latch0 & !0x80, data[1] & !0x80);
+                        self.latch0 = data[1];
+                    }
+                    (0x20, 0x4a) => {
+                        if self.mask0 & 0x80 != 0 && data[1] & 0x80 == 0 {
+                            // Unmasking PGOOD only occurs while OE is low.
+                            assert_eq!(self.out & 1, 0, "armed after OE");
+                        }
+                        assert_eq!(self.mask0 & !0x80, data[1] & !0x80);
+                        self.mask0 = data[1];
+                    }
                     (0x48, register @ (1 | 9 | 11)) => {
                         assert_eq!(self.out & 0x3f, 8);
                         self.regs[usize::from(register)] = data[1];

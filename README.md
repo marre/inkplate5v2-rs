@@ -13,6 +13,7 @@ operator visual confirmation of the final outputs remains pending.
 - Caller-owned 1280 x 720 Gray4 `Framebuffer`/`Frame` and embedded-graphics draw target, with no allocator.
 - Blocking full grayscale refresh (48 cleaning frames, 9 image phases, 1 park frame) using one explicit 16-bit I2S1 DMA stream and the validated MIT-derived waveform.
 - Automatic checked logic/bias ramp, per-frame digital rail/expander verification, checked vertical CKV/SPV sequence, ordered shutdown and explicit recovery.
+- Optional GPIO34/expander-INT IRQ shadow (`PgoodInterruptResources`) with a bounded IRAM sticky ISR, armed before OE and disarmed before shutdown; omitting the tokens keeps the existing polled supervision path. All existing per-frame checks and the 500 ms dwell remain.
 - Repeatable refreshes on the same board instance: each verified refresh returns Idle and reuses persistent internal DMA storage; any fault is latched Faulted and never retried.
 - A safe ordinary example (`demo`) and optional `diagnostics` mode for routed logic-only checks and timing profiles.
 
@@ -30,6 +31,7 @@ let resources = BoardResources {
     cl: p.GPIO0, le: p.GPIO2, ckv: p.GPIO32, sph: p.GPIO33,
     d0: p.GPIO4, d1: p.GPIO5, d2: p.GPIO18, d3: p.GPIO19,
     d4: p.GPIO23, d5: p.GPIO25, d6: p.GPIO26, d7: p.GPIO27,
+    pgood_interrupt: Some(PgoodInterruptResources { io_mux: p.IO_MUX, pin: p.GPIO34 }),
 };
 let mut board = Inkplate5V2::new(resources);
 board.initialize()?;                    // inert preflight and checked standby
@@ -69,6 +71,7 @@ The example boots inert (no panel refresh), performs checked standby and a PSRAM
 - [Testing, hardware gates and evidence](docs/testing.md)
 - [Performance measurements](docs/performance.md)
 - [Board resources and electrical constraints](docs/board-resources.md)
+- [PGOOD supervision, ownership and fault matrix](docs/pgood-supervision.md)
 - [Panel timing contract and XSTL limitation](docs/panel-timing.md)
 - [Provenance and licensing](docs/provenance.md)
 - [Final integration evidence](docs/evidence/integration/README.md)

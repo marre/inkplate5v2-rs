@@ -215,10 +215,14 @@ impl DetachedScan<'_> {
         mut progress: Option<&mut ProgressWatch>,
         frame_index: usize,
         block: usize,
+        supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(u64, u64), TransferError> {
         let regs = I2S1::regs();
         let mut completed_ok = false;
         for index in 1..=1_000_000usize {
+            if (index == 1 || index % 64 == 0) && supervision() {
+                return Err(TransferError::SupervisionEvent);
+            }
             let raw = regs.int_raw().read();
             if raw.out_dscr_err().bit_is_set() {
                 return Err(TransferError::Poll(PollError::Descriptor));

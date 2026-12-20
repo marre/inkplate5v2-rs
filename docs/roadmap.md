@@ -14,6 +14,12 @@
   on the exact diagnostics/ordinary ELFs: routed logic-only checks and
   three same-boot powered refreshes passed with 248 us minimum producer
   margin ([evidence](evidence/integration/README.md)).
+- Issue #87 expander-owner and PGOOD IRQ-shadow implementation (host fault
+  injection and target compile): serialized owner with desired/confirmed/
+  observed state, optional GPIO34 IRQ shadow arm-before-OE/disarm-before-
+  shutdown, bounded IRAM sticky ISR, retained read-to-clear evidence and
+  baseline-versus-cached SPV comparison. Hardware validation is staged and
+  not yet claimed ([PGOOD supervision](pgood-supervision.md)).
 
 ## Open validation (not new feature scope)
 
@@ -25,8 +31,10 @@
   informally accepted).
 - Temperature range, long-term endurance, repeated boots, watchdog/reset
   under bias, Wi-Fi/interrupt coexistence and deep-sleep behavior.
-- PGOOD interrupt handling from #65/#66 remains a documented follow-up if
-  needed; do not delay merge for it.
+- PGOOD IRQ shadow hardware gates from #65/#66/#87: detached logic-only/safe
+  fixture INT/pull/latency checks, then separately authorized bias/powered
+  comparison with exact ELFs; no check reduction before evidence and review
+  ([PGOOD supervision](pgood-supervision.md)).
 
 ## Explicit non-goals
 

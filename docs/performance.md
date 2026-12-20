@@ -55,6 +55,31 @@ profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
 exact-ELF logic check exposed the producer-late layout regression; both
 review fixes remain included.
 
+## PGOOD IRQ shadow (issue #87)
+
+The production refresh baseline above is unchanged in path and checks. The
+optional IRQ shadow adds register setup/restore and monitored status/line
+reads when `BoardResources.pgood_interrupt` is supplied; without those
+tokens the polled timing is unchanged. Diagnostic `SupervisionReport` counts
+and failure `EventEvidence` CCOUNT timestamps are provided to measure
+arm/checkpoint/line-check overhead and worst edge-to-detection latency on a
+later authorized device run. No IRQ-shadow timing or overhead measurement
+has been performed on hardware yet; do not subtract checks or claim a
+speedup from host tests.
+
+## Power supervision audit (carried forward)
+
+The #65/#66 records are archived on `main` under
+[docs/archive](archive/README.md): the
+[power lifecycle and performance audit](archive/power-performance-audit.md)
+recovers the 1566 ms vendor white-update return, its unrecorded shutdown
+boundary, the #65 theoretical scan floor and the ED052TC4 Ted constraint.
+The vendor number must not be interpreted as verified-off latency. Keep the
+500 ms dwell and current checks pending evidence. The original
+[interrupt-supervision proposal](archive/pgood-supervision-pr66.md) is
+retained as design input; the current #87 contract is in
+[PGOOD supervision](pgood-supervision.md).
+
 ## Historical progression
 
 | Implementation/test | Full (ms) | Scan (ms) | Notes |

@@ -13,7 +13,7 @@ Scope: stock jumper configuration, hardware design V1.1.0 at [7450a321](https://
 | GPIO4,5,18,19,23,25,26,27 | D0 through D7 respectively | BSP |
 | I2C0, GPIO21/22 | SDA/SCL shared board bus, Qwiic | BSP, one owner; validated display configuration 400 kHz |
 | GPIO12/13/14/15 | SD signals (default CS GPIO15, JP3) | Not consumed yet; reserved board wiring |
-| GPIO34 | Expander interrupt (JP6 default) | Not consumed yet |
+| GPIO34 | Expander interrupt (JP6 default) | Optional explicit token; BSP IRQ shadow when supplied, otherwise application |
 | GPIO35 | Battery ADC | Not consumed yet |
 | GPIO36 | Wake button | Not consumed yet |
 | GPIO39 | RTC INT/CLKOUT (JP2) | Not consumed yet |
@@ -57,3 +57,20 @@ Open: verify P0.6 and RTC address against exact assembled board; verify alternat
 ## Open-drain PWR_GOOD qualification
 
 The TPS65186 PWR_GOOD output is open-drain ([TI datasheet SLVSB04A](https://www.ti.com/lit/ds/symlink/tps65186.pdf)). The V1.1.0 board investigation and successful earlier hardware regression identified the need for the PCAL6416A P0.7 internal pull-up while awake. [NXP PCAL6416A datasheet](https://www.nxp.com/docs/en/data-sheet/PCAL6416A.pdf), sections 7.4.7–7.4.8, defines pull enable 0x46 and select 0x48. The BSP verifies direction and control state, selects pull-up and enables only P0.7, with masked read-modify-write and full-byte readback. A qualified awake PMIC must still report low PGOOD and zero bias before startup; live bias and discharge checks reverify the pull setting. Retained awake state is qualified only after requesting shutdown. Before sleep, normalize the owned pull enable to disabled, retain the selection and unrelated bits, and retain any pull error in the shutdown report. A sleeping unqualified pin is not evidence of physical rail discharge; successful digital shutdown depends on the earlier qualified awake checks. A sleeping retained PMIC is not woken by recovery. Confirm actual PCB revision, electrical levels and shutdown on hardware. No vendor/GPL implementation copied.
+
+## Expander INT / GPIO34 IRQ shadow
+
+JP6 routes the PCAL6416A open-drain INT to GPIO34, with R48 (10 kΩ) to
+3V3 on the V1.1.0 design. GPIO34 is classic-ESP32 input-only without an
+internal pull; the board pull-up must be present. Callers may explicitly
+pass `Some(PgoodInterruptResources { io_mux, pin })` in `BoardResources` to
+transfer GPIO34 and the shared GPIO interrupt dispatcher to the BSP; `None`
+leaves both with the application and selects the polled supervision path.
+Only P0.7 direction/polarity/latch/pull/mask are changed while armed, with
+unrelated bits preserved and full-byte readback. One shared GPIO handler is
+installed when the optional tokens are supplied, so the application must
+not use other GPIO interrupt handlers concurrently in that configuration.
+The IRQ shadow is an event-recording aid, not a hardware interlock; see
+[PGOOD supervision](pgood-supervision.md) and the #65/#66 archive records.
+Actual PCB revision, installed pull resistance, jumper continuity, rise
+time and fault latency remain unverified for this implementation.

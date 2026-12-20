@@ -233,6 +233,27 @@ scan logic. The cycle-path nominal 1 µs guards use the same pinned
 `xtensa_lx::timer::delay` helper as the HAL I2S implementation and the
 existing SPH guard.
 
+## Exclusive expander owner and PGOOD IRQ shadow
+
+Original Apache-2.0 implementation (issue #87) in
+`src/power/expander.rs`, `src/power/supervision.rs`,
+`src/power/supervision_irq.rs`, the lifecycle/bias/monitor extensions and
+their host tests. Derived from the NXP PCAL6416A Rev. 7.1 register semantics
+(sections 7.4.6–7.4.10, 7.7–7.8 and 8.2), TI TPS65186 SLVSB04A PG/nINT
+behavior, the documented V1.1.0 board map (JP6/GPIO34, R48 10 kΩ INT pull-up)
+and the pinned esp-hal public GPIO/Io/PAC interfaces at
+`7d89defe15b838fd0171f168c84c5d684748b65a`. The expander owner tracks
+desired/confirmed/observed state, always performs fresh masked read-modify-
+write/readback, invalidates uncertain state and preserves unrelated bits.
+The supervision state machine adds input latch/mask/pull ownership,
+active-low line/sticky event capture with a bounded IRAM ISR that clears
+only GPIO34's W1TC bit and performs no I2C, read-to-clear evidence retention,
+arm-before-OE/disarm-before-shutdown sequencing and host-injected fault
+matrices. The SPV cached candidates are original code compared only in host
+tests against the existing six-transaction path; they are not enabled in
+production. No EPDPi or vendor C/C++/MicroPython source, register sequence or
+waveform table was imported. Hardware validation is staged and not claimed.
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived

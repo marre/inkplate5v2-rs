@@ -3,9 +3,11 @@
 //! Target board API; owns all display resources even after a failed operation.
 
 use crate::{
-    BoardResources, Frame,
-    power::lifecycle::{
-        Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError,
+    BoardResources, Frame, PgoodInterruptResources,
+    power::{
+        lifecycle::{Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError},
+        supervision::SelectedSupervision,
+        supervision_irq::TargetIrqLine,
     },
     transport::{self, PendingScan, ScanError, ScanSlot},
 };
@@ -20,7 +22,7 @@ use esp_hal::{
     time::{Duration, Instant, Rate},
 };
 
-type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>>;
+type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>, TargetIrqLine<'d>>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoardState {
@@ -87,6 +89,7 @@ enum Owned<'d> {
         _scan: PendingScan<'d>,
         _sda: GPIO21<'d>,
         _scl: GPIO22<'d>,
+        _pgood: Option<PgoodInterruptResources<'d>>,
     },
 }
 
@@ -132,11 +135,21 @@ impl<'d> Inkplate5V2<'d> {
                     _scan: scan,
                     _sda: bus.sda,
                     _scl: bus.scl,
+                    _pgood: bus.pgood_interrupt,
                 });
                 return Err(BoardInitError(InitCause::Bus(error)));
             }
         };
-        self.owned = Some(Owned::Controller(Controller::new(i2c, ScanSlot::new(scan))));
+        // Select polled or IRQ supervision once, before any panel power-up.
+        let supervision = match bus.pgood_interrupt {
+            Some(resources) => SelectedSupervision::irq(TargetIrqLine::new(resources)),
+            None => SelectedSupervision::polled(),
+        };
+        self.owned = Some(Owned::Controller(Controller::new_supervised(
+            i2c,
+            ScanSlot::new(scan),
+            supervision,
+        )));
         let Some(Owned::Controller(controller)) = self.owned.as_mut() else {
             unreachable!("stored controller");
         };
@@ -208,6 +221,7 @@ impl<'d> Display<'_, 'd> {
         Ok(crate::ExplicitRefreshReport {
             profile: profile.finish(),
             cycle,
+            supervision: controller.supervision_report(),
         })
     }
 

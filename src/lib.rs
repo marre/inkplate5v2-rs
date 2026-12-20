@@ -27,6 +27,9 @@ pub use board::{
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use resources::BoardResources;
 
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use resources::PgoodInterruptResources;
+
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 pub use board::{ExplicitLogicFailure, ExplicitRefreshFailure};
 
@@ -36,6 +39,9 @@ pub use explicit_frame::cadence::CycleReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::supervision::SupervisionReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};

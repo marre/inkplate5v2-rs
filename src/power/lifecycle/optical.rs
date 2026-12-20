@@ -7,6 +7,7 @@
 //! The explicit scan engine supplies vertical CKV, row streams and frame
 //! boundary handover; no legacy transport behavior is changed.
 
+use super::super::supervision::{IrqLine, MonitorFault, MonitorPhase, SupervisionError};
 #[cfg(any(test, feature = "diagnostics"))]
 use super::Cleanup;
 use super::{
@@ -26,6 +27,7 @@ use embedded_hal::{delay::DelayNs, i2c::I2c};
 pub struct ExplicitRefreshReport {
     pub profile: super::refresh::RefreshProfile,
     pub cycle: CycleReport,
+    pub supervision: super::super::supervision::SupervisionReport,
 }
 
 #[cfg(any(test, feature = "diagnostics"))]
@@ -84,13 +86,16 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     fn optical_direct_step(&mut self, step: Step) -> Result<(), Self::Error>;
     /// Hand CKV from checked GPIO high to I2S DATA18 already holding high.
     fn optical_end_vertical(&mut self) -> Result<(), Self::Error>;
-    /// Run the prepared uniform chain or paced image block schedule.
+    /// Run the prepared uniform chain or paced image block schedule. Calls
+    /// `supervision` at bounded transport checkpoints; `true` means an
+    /// unexpected supervision event was recorded and new work must stop.
     fn optical_run_rows(
         &mut self,
         frame: Frame<'_>,
         step: FrameStep,
         frame_index: usize,
         cycle: &mut CycleReport,
+        supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(), Self::Error>;
     /// Sample the routed CL/SPH/LE/CKV/D0/D1 pad levels without driving a
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
@@ -102,7 +107,55 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     fn optical_end_session(&mut self) -> Result<(), Self::Error>;
 }
 
-impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
+impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
+    fn verify_output_current(&mut self) -> Result<(), bias::Error<I::Error>> {
+        let result = {
+            let Self {
+                bus, supervision, ..
+            } = self;
+            match supervision.inner_mut() {
+                Some(supervisor) => bias::verify_output_armed(bus, supervisor),
+                None => bias::verify_output(bus),
+            }
+        };
+        if result.is_ok() {
+            self.bus.mark_verified();
+            self.spv_plan = super::super::expander::SpvPlan::from_verified(&self.bus);
+        } else {
+            self.spv_plan = None;
+        }
+        result
+    }
+
+    fn set_scan_spv_current(&mut self, high: bool) -> Result<(), bias::Error<I::Error>> {
+        if self.spv_plan.is_none() {
+            return Err(bias::Error::ControlMismatch);
+        }
+        let result = {
+            let Self {
+                bus, supervision, ..
+            } = self;
+            match supervision.inner_mut() {
+                Some(supervisor) => bias::set_scan_spv_armed(bus, supervisor, high),
+                None => bias::set_scan_spv(bus, high),
+            }
+        };
+        if result.is_err() {
+            self.spv_plan = None;
+            self.bus.mark_uncertain();
+        }
+        result
+    }
+
+    fn arm_supervision(&mut self) -> Option<Result<(), SupervisionError<I::Error>>> {
+        let Self {
+            bus, supervision, ..
+        } = self;
+        supervision
+            .inner_mut()
+            .map(|supervisor| supervisor.arm(bus).map(|_| ()))
+    }
+
     fn explicit_start<D: DelayNs>(
         &mut self,
         delay: &mut D,
@@ -144,10 +197,25 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
             let cleanup = self.cleanup(delay, &mut *now_ms);
             return Err(OperationError::Bias { primary, cleanup });
         }
-        if let Err(primary) = bias::enable_output(&mut self.bus) {
+        if let Some(Err(primary)) = self.arm_supervision() {
+            let cleanup = self.cleanup(delay, &mut *now_ms);
+            return Err(OperationError::Supervision { primary, cleanup });
+        }
+        let output_result = {
+            let Self {
+                bus, supervision, ..
+            } = self;
+            match supervision.inner_mut() {
+                Some(supervisor) => bias::enable_output_armed(bus, supervisor),
+                None => bias::enable_output(bus),
+            }
+        };
+        if let Err(primary) = output_result {
             let cleanup = self.cleanup(delay, &mut *now_ms);
             return Err(OperationError::Bias { primary, cleanup });
         }
+        self.bus.mark_verified();
+        self.spv_plan = super::super::expander::SpvPlan::from_verified(&self.bus);
         self.state = State::On;
         Ok(())
     }
@@ -196,7 +264,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
             let frame_us_start = now_us();
             self.state = State::Faulted;
             if index == 0 {
-                if let Err(primary) = bias::verify_output(&mut self.bus) {
+                if let Err(primary) = self.verify_output_current() {
                     let cleanup = self.cleanup(delay, &mut now_ms);
                     return Err(RefreshError::Frame {
                         index,
@@ -225,7 +293,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
             for &vertical in timing::FRAME_START {
                 if let Step::Spv(high) = vertical {
                     observe(ProfileEvent::SpvStart);
-                    let result = bias::set_scan_spv(&mut self.bus, high);
+                    let result = self.set_scan_spv_current(high);
                     observe(ProfileEvent::SpvEnd);
                     if let Err(primary) = result {
                         let cleanup = self.cleanup(delay, &mut now_ms);
@@ -253,7 +321,18 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
                 });
             }
             observe(ProfileEvent::RowsStart);
-            if let Err(primary) = self.scan.optical_run_rows(frame, step, index, &mut cycle) {
+            let rows_result = {
+                let Self {
+                    scan, supervision, ..
+                } = self;
+                let mut checkpoint = || {
+                    supervision
+                        .inner_mut()
+                        .is_some_and(|s| s.line_check(MonitorPhase::Transport).is_some())
+                };
+                scan.optical_run_rows(frame, step, index, &mut cycle, &mut checkpoint)
+            };
+            if let Err(primary) = rows_result {
                 let cleanup = self.cleanup(delay, &mut now_ms);
                 return Err(RefreshError::Frame {
                     index,
@@ -273,7 +352,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
                 }
             }
             observe(ProfileEvent::BodyDone);
-            if let Err(primary) = bias::verify_output(&mut self.bus) {
+            if let Err(primary) = self.verify_output_current() {
                 let cleanup = self.cleanup(delay, &mut now_ms);
                 return Err(RefreshError::Frame {
                     index,
@@ -317,9 +396,30 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
         if self.state != State::On {
             return Err(OperationError::InvalidState(self.state));
         }
+        // The final frame's post-frame check is the last full live audit
+        // (no expander/PMIC write follows it). Sample the IRQ line and sticky
+        // flag again immediately before suppression and shutdown.
+        let final_event = self
+            .supervision
+            .inner_mut()
+            .and_then(|supervisor| supervisor.line_check(MonitorPhase::FinalCheck));
+        if let Some(evidence) = final_event {
+            let cleanup = self.cleanup(delay, now_ms);
+            return Err(OperationError::Supervision {
+                primary: SupervisionError::Monitor(MonitorFault::UnexpectedEvent(evidence)),
+                cleanup,
+            });
+        }
         let cleanup = self.cleanup(delay, now_ms);
         if !cleanup.verified() {
             return Err(OperationError::Shutdown(cleanup));
+        }
+        if !cleanup.monitor.events_clean() {
+            let evidence = cleanup.monitor.first_event.unwrap_or_default();
+            return Err(OperationError::Supervision {
+                primary: SupervisionError::Monitor(MonitorFault::UnexpectedEvent(evidence)),
+                cleanup,
+            });
         }
         if let Err(primary) = self.scan.optical_end_session() {
             return Err(OperationError::Transport { primary, cleanup });
@@ -417,10 +517,13 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
             min_margin_us: u64::MAX,
             ..Default::default()
         };
-        scan_step!(
-            self.scan
-                .optical_run_rows(frame, FrameStep::Image(0), 0, &mut cycle)
-        );
+        scan_step!(self.scan.optical_run_rows(
+            frame,
+            FrameStep::Image(0),
+            0,
+            &mut cycle,
+            &mut || false
+        ));
         for &step in timing::FRAME_SETTLE {
             scan_step!(self.scan.optical_direct_step(step));
         }
@@ -459,6 +562,7 @@ impl<I: I2c, T: ExplicitOpticalScan> Controller<I, T> {
 mod tests {
     use super::*;
     use crate::power::lifecycle::tests::{Bus, Delay, Event};
+    use crate::power::supervision::{IrqLine, LineObservation, SelectedSupervision};
     use core::cell::Cell;
     use embedded_hal::i2c::ErrorKind;
 
@@ -490,6 +594,7 @@ mod tests {
         quiesce_calls: usize,
         end_session_calls: usize,
         lose_pg_after_frame: Option<(usize, &'a Cell<bool>)>,
+        irq_event: Option<(usize, &'a Cell<bool>)>,
     }
 
     impl<'a> MockOptical<'a> {
@@ -509,6 +614,7 @@ mod tests {
                 quiesce_calls: 0,
                 end_session_calls: 0,
                 lose_pg_after_frame: None,
+                irq_event: None,
             }
         }
     }
@@ -601,9 +707,18 @@ mod tests {
             step: FrameStep,
             frame_index: usize,
             cycle: &mut CycleReport,
+            supervision: &mut dyn FnMut() -> bool,
         ) -> Result<(), Self::Error> {
+            if supervision() {
+                return Err(ErrorKind::Other);
+            }
             self.rows_calls += 1;
             if let Some((index, flag)) = self.lose_pg_after_frame
+                && index == frame_index
+            {
+                flag.set(true);
+            }
+            if let Some((index, flag)) = self.irq_event
                 && index == frame_index
             {
                 flag.set(true);
@@ -876,5 +991,187 @@ mod tests {
         }
         assert_eq!(c.scan.quiesce_calls, 1);
         assert_eq!(c.state(), State::Faulted);
+    }
+
+    struct MockLine<'a> {
+        event: &'a Cell<bool>,
+        armed: &'a Cell<bool>,
+        arm_calls: &'a Cell<u32>,
+        disarm_calls: &'a Cell<u32>,
+    }
+
+    impl IrqLine for MockLine<'_> {
+        fn arm(&mut self) {
+            self.armed.set(true);
+            self.arm_calls.set(self.arm_calls.get() + 1);
+        }
+
+        fn observe(&mut self) -> LineObservation {
+            let event = self.event.get();
+            LineObservation {
+                high: !event,
+                pending: event,
+                sticky: u32::from(event),
+                first_edge_cycles: event.then_some(1),
+                observed_cycles: event.then_some(2),
+            }
+        }
+
+        fn disarm(&mut self) {
+            self.armed.set(false);
+            self.disarm_calls.set(self.disarm_calls.get() + 1);
+        }
+    }
+
+    #[test]
+    fn supervised_refresh_arms_before_oe_disarms_and_repeats() {
+        use crate::power::supervision::SelectedSupervision;
+
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let line_event = Cell::new(false);
+        let armed = Cell::new(false);
+        let arm_calls = Cell::new(0);
+        let disarm_calls = Cell::new(0);
+        let line = MockLine {
+            event: &line_event,
+            armed: &armed,
+            arm_calls: &arm_calls,
+            disarm_calls: &disarm_calls,
+        };
+        let mut c = Controller::new_supervised(
+            Bus::new(&event),
+            MockOptical::new(&event),
+            SelectedSupervision::irq(line),
+        );
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+
+        c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
+            .unwrap();
+        assert_eq!(c.state(), State::Idle);
+        assert_eq!(arm_calls.get(), 1);
+        assert_eq!(disarm_calls.get(), 1);
+        assert!(!armed.get());
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        let metrics = c.supervision_report();
+        assert!(metrics.mode_irq);
+        assert_eq!(metrics.arm_successes, 1);
+        assert_eq!(metrics.disarms, 1);
+        assert_eq!(metrics.events, 0);
+        assert!(metrics.checkpoints > 0);
+        assert!(metrics.input_checks > 0);
+        assert!(metrics.line_checks > 0);
+
+        c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
+            .unwrap();
+        assert_eq!(c.state(), State::Idle);
+        assert_eq!(arm_calls.get(), 2);
+        assert_eq!(disarm_calls.get(), 2);
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
+        // Metrics reset on the next arm and describe the latest session.
+        let metrics = c.supervision_report();
+        assert_eq!(metrics.arm_successes, 1);
+        assert_eq!(metrics.disarms, 1);
+        assert_eq!(metrics.events, 0);
+    }
+
+    #[test]
+    fn supervised_event_during_scan_fails_cleanup_and_disarms() {
+        use crate::power::supervision::{MonitorFault, SelectedSupervision, SupervisionError};
+
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let line_event = Cell::new(false);
+        let armed = Cell::new(false);
+        let arm_calls = Cell::new(0);
+        let disarm_calls = Cell::new(0);
+        let mut scan = MockOptical::new(&event);
+        scan.irq_event = Some((1, &line_event));
+        let line = MockLine {
+            event: &line_event,
+            armed: &armed,
+            arm_calls: &arm_calls,
+            disarm_calls: &disarm_calls,
+        };
+        let mut c =
+            Controller::new_supervised(Bus::new(&event), scan, SelectedSupervision::irq(line));
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {}) {
+            Err(RefreshError::Frame {
+                index,
+                primary: OperationError::Bias { primary, cleanup },
+                ..
+            }) => {
+                assert_eq!(index, 1);
+                assert!(matches!(
+                    primary,
+                    bias::Error::Supervision(SupervisionError::Monitor(
+                        MonitorFault::UnexpectedEvent(_)
+                    ))
+                ));
+                assert!(cleanup.verified());
+                assert!(!cleanup.monitor.events_clean());
+            }
+            other => panic!("expected supervised post-frame failure, got {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(arm_calls.get(), 1);
+        assert_eq!(disarm_calls.get(), 1);
+        assert!(!armed.get());
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
+        let metrics = c.supervision_report();
+        assert!(metrics.events > 0);
+        assert_eq!(metrics.arm_successes, 1);
+        assert_eq!(metrics.disarms, 1);
+    }
+
+    #[test]
+    fn supervised_arm_failure_aborts_before_oe_and_contains() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let line_event = Cell::new(true);
+        let armed = Cell::new(false);
+        let arm_calls = Cell::new(0);
+        let disarm_calls = Cell::new(0);
+        let line = MockLine {
+            event: &line_event,
+            armed: &armed,
+            arm_calls: &arm_calls,
+            disarm_calls: &disarm_calls,
+        };
+        let mut c = Controller::new_supervised(
+            Bus::new(&event),
+            MockOptical::new(&event),
+            SelectedSupervision::irq(line),
+        );
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {}) {
+            Err(RefreshError::Start(OperationError::Supervision { cleanup, .. })) => {
+                assert!(cleanup.verified());
+            }
+            other => panic!("expected pre-OE arm failure, got {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out & 1, 0);
+        assert_eq!(arm_calls.get(), 0);
+        assert_eq!(disarm_calls.get(), 1);
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
     }
 }

@@ -46,7 +46,17 @@ board.display().recover();                   // containment; never rearms
 
 - `BoardResources<'d>` holds the fixed board tokens: `i2c`, `sda`, `scl`,
   `i2s`, `dma_channel`, `cl`, `le`, `ckv`, `sph`, `d0`..`d7`. Unused
-  peripherals/pins stay with the application. The BSP owns the static
+  peripherals/pins stay with the application. Token collection is inert: it
+  does not configure GPIO, I2C, I2S, DMA or panel power.
+- `pgood_interrupt: Option<PgoodInterruptResources<'d>>` is the explicit
+  optional transfer of `IO_MUX` + `GPIO34` for the JP6 expander-INT shadow.
+  `None` selects the existing polled supervision path and leaves GPIO34 and
+  the shared GPIO interrupt dispatcher with the application. `Some` registers
+  one BSP-owned shared GPIO handler/IRQ shadow; it is selected once before
+  any power-up and is not switched mid-session. Do not supply these tokens if
+  the application uses GPIO interrupts concurrently: one shared dispatcher
+  is registered globally. See [PGOOD supervision](pgood-supervision.md).
+- The BSP owns the static
   internal DMA arena/descriptors and board I2C/expander/PMIC; callers do not
   pass a DMA buffer. Memory/ownership: application supplies the 460,800-byte
   PSRAM framebuffer and any watchdog; the BSP uses static internal RAM for
@@ -61,7 +71,13 @@ board.display().recover();                   // containment; never rearms
   blocking 58-frame explicit 16-bit DMA full grayscale refresh under one
   verified power cycle: checked logic/bias ramp, geometry-specific CKV/SPV
   vertical start, 48 cleaning chains, 9 paced image phases, park frame,
-  ordered shutdown and verified digital state. On success the board is Idle
+  ordered shutdown and verified digital state. When IRQ shadow tokens were
+  provided, supervision arms after verified stable bias and before OE,
+  monitors PGOOD/status/config at frame boundaries, SPV transitions, input
+  ACKs and bounded transport checkpoints, and disarms with masked/unlatched
+  configuration restore before shutdown. Any unexplained event, uncertain
+  read/write, failed disarm or failed final audit fails closed; all existing
+  checks and the 500 ms dwell remain. On success the board is Idle
   and the same instance accepts another refresh (persistent static DMA
   storage is reused only after verified stop/detach/shutdown). On failure the
   board is Faulted, primary and cleanup evidence is retained in `Debug`
@@ -80,8 +96,11 @@ With `diagnostics`:
 - `Display::refresh_profiled(Frame<'_>) -> Result<ExplicitRefreshReport, ExplicitRefreshFailure>`
   performs the same refresh and returns `RefreshProfile` (power-up, scan,
   shutdown, uniform/image frame groups; rail_before is nonzero only on frame
-  0, shared boundary checks count in rail_after) and `CycleReport` (frame/
-  block counts, ranges, refill/margin/late/handoff maxima). Returned only
+  0, shared boundary checks count in rail_after), `CycleReport` (frame/
+  block counts, ranges, refill/margin/late/handoff maxima) and
+  `SupervisionReport` (selected mode, arm/disarm/checkpoint/input/line-check
+  counts and event count for the latest session; polled mode reports zero
+  counts). Failure evidence retains line cycle timestamps. Returned only
   after verified shutdown.
 - `Display::explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
   performs a routed logic-only check (logic supply + clock gate only; bias,
@@ -96,10 +115,17 @@ With `diagnostics`:
   deadline, bounded I2C/DMA polls, 20 us launch-late and 10 us spin bounds,
   500 ms shutdown discharge dwell.
 - The explicit SPV transition reads output/direction/input pairs before and
-  after a masked port-0 write (six transactions); full polarity/latch/pull
-  configuration checks remain at every frame boundary, so a configuration
-  change between boundaries can escape until the next boundary. This is a
-  documented review tradeoff, not an electrical qualification.
+  after a masked port-0 write (six transactions in polled mode; the armed
+  IRQ shadow also brackets status/line checks without changing unrelated
+  bits); full polarity/latch/pull configuration checks remain at every frame
+  boundary, so a configuration change between boundaries can escape until
+  the next boundary. The cached SPV candidates are host-compared but not
+  adopted. This is a documented review tradeoff, not an electrical
+  qualification.
+- IRQ shadow is input latch/mask/pull setup plus a bounded IRAM sticky ISR
+  and GPIO34 token ownership; it is not a hardware interlock. Host tests and
+  target compilation do not establish physical interrupt timing, fault
+  latency, electrical pull-up integrity or analog behavior.
 - Explicit-build `now_us` is in IRAM and still uses the pinned HAL LACT clock
   source; the paced LUT fill wrapper and word kernel are IRAM-resident. The
   first image phase pre-fills both 24-row slots during preparation and skips
@@ -113,7 +139,11 @@ With `diagnostics`:
 
 No physical pulse-width/setup/hold or analog rail measurements are available.
 The ED052TC4 XSTL 240-period hold upper bound conflicts with the accepted
-320-clock low window; see [panel timing](panel-timing.md). Temperature,
+320-clock low window; see [panel timing](panel-timing.md). IRQ shadow
+hardware validation, fault detection/containment latency measurement and
+interrupt/DMA coexistence remain staged gates documented in [PGOOD
+supervision](pgood-supervision.md); no powered authorization follows from
+host or target-compile checks. Temperature,
 endurance, watchdog/reset-under-bias, Wi-Fi/interrupt coexistence and
 deep-sleep behavior remain unverified. Final operator visual confirmation of
 the consolidated outputs is pending.

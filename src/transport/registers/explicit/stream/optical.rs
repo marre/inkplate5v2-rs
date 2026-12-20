@@ -188,7 +188,7 @@ impl DetachedScan<'_> {
             )
             .map_err(explicit)?;
         let _ = self
-            .finish_chain_observed(launch.start, None, 0, 0)
+            .finish_chain_observed(launch.start, None, 0, 0, &mut || false)
             .map_err(explicit)?;
         let observed = I2S1::regs().out_eof_des_addr().read().bits();
         if observed != descriptor as u32 {
@@ -348,6 +348,7 @@ impl DetachedScan<'_> {
         step: FrameStep,
         frame_index: usize,
         cycle: &mut crate::explicit_frame::cadence::CycleReport,
+        supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(), ScanError> {
         if !self.explicit_routed
             || self.ckv_direct
@@ -371,6 +372,9 @@ impl DetachedScan<'_> {
         let base = descriptors.as_ptr();
         match step {
             FrameStep::Uniform(_) => {
+                if supervision() {
+                    return Err(explicit(TransferError::SupervisionEvent));
+                }
                 let expected = base.wrapping_add(HEIGHT - 1) as u32;
                 let launch = self
                     .start_checked_with(
@@ -382,7 +386,7 @@ impl DetachedScan<'_> {
                     .map_err(explicit)?;
                 let start = launch.start;
                 let (complete, _) = self
-                    .finish_chain_observed(start, None, frame_index, 0)
+                    .finish_chain_observed(start, None, frame_index, 0, supervision)
                     .map_err(explicit)?;
                 let observed = I2S1::regs().out_eof_des_addr().read().bits();
                 if observed != expected {
@@ -425,6 +429,9 @@ impl DetachedScan<'_> {
                 let mut origin = None;
                 let mut last_stop = None;
                 for block in 0..blocks {
+                    if supervision() {
+                        return Err(explicit(TransferError::SupervisionEvent));
+                    }
                     let fault = |reason, us| TransferError::CycleTiming {
                         frame: frame_index,
                         block,
@@ -497,6 +504,9 @@ impl DetachedScan<'_> {
                         .map_err(explicit)?;
                     let start = launch.start;
                     origin.get_or_insert(start);
+                    if supervision() {
+                        return Err(explicit(TransferError::SupervisionEvent));
+                    }
                     let regs = I2S1::regs();
                     let launched = CycleStatus::capture(
                         regs.int_raw().read().bits(),
@@ -543,7 +553,13 @@ impl DetachedScan<'_> {
                         cycle.min_margin_us = cycle.min_margin_us.min(remaining);
                     }
                     let (complete, _) = self
-                        .finish_chain_observed(start, Some(&mut progress), frame_index, block)
+                        .finish_chain_observed(
+                            start,
+                            Some(&mut progress),
+                            frame_index,
+                            block,
+                            supervision,
+                        )
                         .map_err(explicit)?;
                     last_stop = Some(now_us());
                     let observed = I2S1::regs().out_eof_des_addr().read().bits();
@@ -618,9 +634,10 @@ impl ExplicitOpticalScan for ScanSlot<'_> {
         step: FrameStep,
         frame_index: usize,
         cycle: &mut crate::explicit_frame::cadence::CycleReport,
+        supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(), ScanError> {
         self.active()?
-            .optical_run_rows_scan(frame, step, frame_index, cycle)
+            .optical_run_rows_scan(frame, step, frame_index, cycle, supervision)
     }
 
     #[cfg(any(test, feature = "diagnostics"))]

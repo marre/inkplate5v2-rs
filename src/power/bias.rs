@@ -9,6 +9,7 @@
 use super::{
     CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood,
     read_pair,
+    supervision::{IrqLine, MonitorFault, MonitorPhase, PgoodSupervisor, SupervisionError},
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -23,6 +24,8 @@ const REQUEST: u8 = 0x10;
 const VCOM: u8 = 0x20;
 const OE: u8 = 0x01;
 const BIASED: u8 = WAKE | SCAN_MODE | REQUEST | VCOM;
+pub(crate) const READY_DISPLAY: u8 = BIASED | OE;
+pub(crate) const SPV_BIT: u8 = 0x04;
 const READY_PG: u8 = 0xfa;
 // V3P3 plus the four source/gate rails, excluding VCOM itself.
 const PRE_VCOM_ENABLES: u8 = 0x2f;
@@ -39,10 +42,19 @@ pub(crate) enum Error<E> {
     RailsLost { pg: u8, enable: u8 },
     Timeout { last_pg: Option<u8> },
     ClockRegressed,
+    Supervision(SupervisionError<E>),
 }
 
 fn controls_match(s: &Snapshot, expected: u8) -> bool {
     s.observation() != Observation::Unreliable
+        && s.port0.direction & (DISPLAY0 | PGOOD) == PGOOD
+        && s.port0.output & DISPLAY0 == expected
+        && s.port0.input & DISPLAY0 == expected
+        && logic::gate_matches(s, true)
+}
+
+fn controls_match_armed(s: &Snapshot, expected: u8) -> bool {
+    s.observation_armed() != Observation::Unreliable
         && s.port0.direction & (DISPLAY0 | PGOOD) == PGOOD
         && s.port0.output & DISPLAY0 == expected
         && s.port0.input & DISPLAY0 == expected
@@ -140,6 +152,109 @@ pub(crate) fn verify_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> 
     verify_live(bus, BIASED | OE)
 }
 
+fn supervised_snapshot<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+    expected: u8,
+    phase: MonitorPhase,
+) -> Result<Snapshot, Error<I::Error>> {
+    let report = supervisor
+        .checkpoint(bus, phase)
+        .map_err(Error::Supervision)?;
+    let snapshot = report.snapshot;
+    if !controls_match_armed(&snapshot, expected) {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(snapshot)
+}
+
+fn verify_live_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+    expected: u8,
+    phase: MonitorPhase,
+) -> Result<(), Error<I::Error>> {
+    let before = supervised_snapshot(bus, supervisor, expected, phase)?;
+    let pg = read(bus, PG)?;
+    let enable = read(bus, ENABLE)?;
+    faults(bus)?;
+    let after = supervised_snapshot(bus, supervisor, expected, phase)?;
+    if pg != READY_PG
+        || enable & RAIL_ENABLES != RAIL_ENABLES
+        || before.port0.input & PGOOD == 0
+        || after.port0.input & PGOOD == 0
+    {
+        return Err(Error::RailsLost { pg, enable });
+    }
+    Ok(())
+}
+
+/// Monitored version of [`verify_bias`] for an armed IRQ-shadow session.
+pub(crate) fn verify_bias_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+) -> Result<(), Error<I::Error>> {
+    verify_live_armed(bus, supervisor, BIASED, MonitorPhase::BiasCheck)
+}
+
+/// Monitored version of [`verify_output`] for an armed IRQ-shadow session.
+pub(crate) fn verify_output_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+) -> Result<(), Error<I::Error>> {
+    verify_live_armed(bus, supervisor, BIASED | OE, MonitorPhase::OutputCheck)
+}
+
+fn line_event<E>(event: Option<super::supervision::EventEvidence>) -> Result<(), Error<E>> {
+    match event {
+        Some(evidence) => Err(Error::Supervision(SupervisionError::Monitor(
+            MonitorFault::UnexpectedEvent(evidence),
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn transition_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+    from: u8,
+    to: u8,
+    require_good: bool,
+    phase: MonitorPhase,
+) -> Result<(), Error<I::Error>> {
+    let before = supervised_snapshot(bus, supervisor, from, phase)?;
+    if require_good && before.port0.input & PGOOD == 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let value = (before.port0.output & !DISPLAY0) | to;
+    bus.write(EXPANDER_ADDRESS, &[2, value])
+        .map_err(Error::Bus)?;
+    line_event(supervisor.line_check(MonitorPhase::OutputCheck))?;
+    let after = supervised_snapshot(bus, supervisor, to, phase)?;
+    if after.port0.output != value || (require_good && after.port0.input & PGOOD == 0) {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(())
+}
+
+/// Monitored output activation for an armed IRQ-shadow session. The
+/// supervisor must already be armed after verified stable bias.
+pub(crate) fn enable_output_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+) -> Result<(), Error<I::Error>> {
+    verify_bias_armed(bus, supervisor)?;
+    transition_armed(
+        bus,
+        supervisor,
+        BIASED,
+        BIASED | OE,
+        true,
+        MonitorPhase::OutputCheck,
+    )?;
+    verify_output_armed(bus, supervisor)
+}
+
 /// Six-transaction SPV transition used only by the explicit optical frame
 /// path. It validates the output latch, direction and input levels (including
 /// gate and PGOOD) before the masked write and output/input readback after
@@ -181,6 +296,58 @@ pub(super) fn set_scan_spv<I: I2c>(bus: &mut I, high: bool) -> Result<(), Error<
     let low = full & !0x04;
     let (from, to) = if high { (low, full) } else { (full, low) };
     scan_spv_transition(bus, from, to)
+}
+
+fn scan_spv_transition_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+    from: u8,
+    to: u8,
+) -> Result<(), Error<I::Error>> {
+    line_event(supervisor.line_check(MonitorPhase::SpvPre))?;
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 & DISPLAY0 != from || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let [direction0, direction1] = read_pair(bus, 0x06).map_err(Error::Bus)?;
+    if direction0 & (DISPLAY0 | PGOOD) != PGOOD || direction1 & CLOCK_GATE != 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let input = supervisor
+        .read_input_checked(bus, MonitorPhase::SpvInputPre)
+        .map_err(Error::Supervision)?;
+    if input[0] & DISPLAY0 != from || input[0] & PGOOD == 0 || input[1] & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    line_event(supervisor.line_check(MonitorPhase::SpvPre))?;
+    let value = (output0 & !DISPLAY0) | to;
+    bus.write(EXPANDER_ADDRESS, &[2, value])
+        .map_err(Error::Bus)?;
+    line_event(supervisor.line_check(MonitorPhase::SpvPost))?;
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 != value || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let input = supervisor
+        .read_input_checked(bus, MonitorPhase::SpvInputPost)
+        .map_err(Error::Supervision)?;
+    if input[0] & DISPLAY0 != to || input[0] & PGOOD == 0 || input[1] & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    line_event(supervisor.line_check(MonitorPhase::SpvPost))
+}
+
+/// Monitored SPV transition for an armed IRQ-shadow session. The baseline
+/// six-transaction path remains unchanged for polled mode and comparisons.
+pub(crate) fn set_scan_spv_armed<I: I2c, L: IrqLine>(
+    bus: &mut I,
+    supervisor: &mut PgoodSupervisor<L>,
+    high: bool,
+) -> Result<(), Error<I::Error>> {
+    let full = BIASED | OE;
+    let low = full & !0x04;
+    let (from, to) = if high { (low, full) } else { (full, low) };
+    scan_spv_transition_armed(bus, supervisor, from, to)
 }
 
 /// Request bias only after verified refresh logic and direct-pin idle
