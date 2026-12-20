@@ -711,23 +711,43 @@ fn armed_bias_and_spv_paths_reject_events_and_preserve_unrelated_bits() {
 
 #[test]
 fn event_during_arm_after_unmask_restores_unarmed_state() {
-    for offset in 1..=12 {
+    let arm_txs = {
         let shared = Shared::new();
+        let mut supervisor = PgoodSupervisor::new(TestLine(&shared));
+        let mut bus = Expander::new(TestBus(&shared));
+        supervisor.arm(&mut bus).unwrap();
+        shared.tx_count.get()
+    };
+    assert!(arm_txs >= 15);
+    for offset in 1..=arm_txs {
+        let shared = Shared::new();
+        {
+            let mut regs = shared.regs.borrow_mut();
+            regs[PGOOD_INPUT_LATCH as usize] = 0x40;
+            regs[PGOOD_INTERRUPT_MASK as usize] = 0xd5;
+        }
         let mut supervisor = PgoodSupervisor::new(TestLine(&shared));
         let mut bus = Expander::new(TestBus(&shared));
         shared.trigger_at.set(Some(offset));
         let result = supervisor.arm(&mut bus);
-        if result.is_ok() {
-            // The event occurred after the complete arm transaction; in that
-            // case an immediate checkpoint must still fail.
-            let checkpoint = supervisor.checkpoint(&mut bus, MonitorPhase::ArmPost);
-            assert!(checkpoint.is_err(), "offset {offset}");
-        } else {
-            assert!(!supervisor.is_armed(), "offset {offset}: {result:?}");
-            let regs = shared.regs.borrow();
-            assert_eq!(regs[PGOOD_INPUT_LATCH as usize] & PGOOD, 0);
-            assert_eq!(regs[PGOOD_INTERRUPT_MASK as usize] & PGOOD, PGOOD);
-        }
+        assert!(
+            result.is_err(),
+            "event at arm tx {offset} must not publish armed state: {result:?}"
+        );
+        assert!(!supervisor.is_armed(), "offset {offset}");
+        let regs = shared.regs.borrow();
+        assert_eq!(
+            regs[PGOOD_INPUT_LATCH as usize] & PGOOD,
+            0,
+            "offset {offset}"
+        );
+        assert_eq!(
+            regs[PGOOD_INTERRUPT_MASK as usize] & PGOOD,
+            PGOOD,
+            "offset {offset}"
+        );
+        assert_eq!(regs[PGOOD_INPUT_LATCH as usize] & !PGOOD, 0x40);
+        assert_eq!(regs[PGOOD_INTERRUPT_MASK as usize] & !PGOOD, 0x55);
     }
 }
 
