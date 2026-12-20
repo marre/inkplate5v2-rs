@@ -15,8 +15,11 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
   raw bus, release or power API is public. `Expander<I>` serializes every
   bus transaction and tracks desired/confirmed/observed register state,
   invalidating on uncertain writes or faults; masked updates always read
-  fresh and read back. Optional GPIO34/IO_MUX tokens select a bounded IRAM
-  PGOOD IRQ shadow before bias; omitting them keeps the existing polled path.
+  fresh and read back. Supplying the optional GPIO34/IO_MUX tokens selects the
+  supported simple IRQ-supervised cached-SPV scan policy before bias;
+  omitting them keeps the validated polled path. The recorded IRQ shadow,
+  fixture and A/B surfaces remain diagnostics/archived comparisons, not the
+  normal shipping default.
 - `Framebuffer`/`Frame` are portable borrowed image views with no allocator.
 - Blocking full refresh only: no partial refresh, async engine, other panels
   or generic transport abstraction. `diagnostics` is an opt-in build surface,
@@ -59,39 +62,50 @@ src/
 detached transport. `Display::refresh` invokes the explicit lifecycle:
 logic supply/clock gate activation -> expander checks -> explicit I2S
 profile -> 12-lane route -> persistent DMA claim -> pre-roll idle word ->
-checked bias ramp -> optional IRQ arm (input latch/mask/pull, sticky GPIO34
-ISR, verified line/status/input) -> OE activation -> 58 frames ->
-suppress/disarm with unarmed config restore -> ordered shutdown ->
-`optical_end_session` -> Idle.
+checked bias ramp -> qualified IRQ arm when tokens are supplied (input
+latch/mask/pull, bounded sticky GPIO34 ISR, verified line/status/input) ->
+OE activation -> 58 frames -> final full audit (IRQ path) -> suppress/disarm
+with unarmed config restore -> ordered shutdown -> `optical_end_session` ->
+Idle.
 
-When IRQ shadow is selected it is armed only after verified stable bias and
-before OE, checked at frame boundaries, SPV pre/post inputs, input ACKs and
-bounded transport poll/handoff checkpoints (level/pending/sticky, no I2C in
-row-critical fill), and disarmed before shutdown. Any event, uncertain
-access, POR/config mismatch or disarm failure fails closed; first read-to-
-clear evidence is retained. Polled mode runs the unchanged existing checks;
-no check frequency is reduced. See [PGOOD supervision](pgood-supervision.md).
+When IRQ resources are supplied, the normal supported policy arms only after
+verified stable bias and before OE, builds a fresh verified SPV high/low plan,
+writes one cached full-byte SPV transition per slice with bounded IRQ
+line/pending/sticky checkpoints (no I2C in row-critical fill) and no
+intermediate frame audits, then runs one final full lifecycle audit and
+ordered disarm/shutdown. Any event, uncertain access, plan invalidation, POR/
+config mismatch or disarm failure fails closed; first evidence/read-to-clear
+state is retained. Omitting IRQ tokens runs the unchanged validated polled
+checks/six-transaction SPV path. No in-scan heartbeat or additional routine
+register reads are implemented (maintainer decision; residual detected-late
+POR/non-PGOOD risk documented in [PGOOD supervision](pgood-supervision.md)).
+The diagnostics `initialize_shadow_irq` comparison retains the slower shadow
+only for evidence, not as the production default.
 
 - **Persistent DMA storage:** HAL static cells initialize one arena and
   descriptor array once per boot. A global `CLAIMED` guard holds ownership;
   an active-session flag gates reuse only after verified stop/detach and
   shutdown. Any fault retains Faulted and storage; reset is required.
-- **Frames:** Each frame has a full rail/expander/PMIC check after it; frame
-  0 also has a fresh pre-check, and each post-check covers the next frame's
-  pre-state because no expander/PMIC write intervenes. Uniform frames submit
-  one 720-row finite chain. Image frames use two alternating 24-row slots
-  with a shared timing filler (910 pairs/row-equivalent total cadence),
+- **Frames:** The normal IRQ path runs 58 frames with 116 cached one-write
+  SPV transitions and line/sticky checkpoints, no intermediate frame audits,
+  then one final full audit before shutdown. The polled fallback verifies
+  fresh before frame 0 and after every frame; that post-check covers the next
+  frame's pre-state because no expander/PMIC write intervenes. Uniform frames
+  submit one 720-row finite chain. Image frames use two alternating 24-row
+  slots with a shared timing filler (910 pairs/row-equivalent total cadence),
   1911 us blocks on 2120 us slots; progress is descriptor advance (including
   to 0), with 500 us stall bound; total EOF/TX idle/stop/final-EOF are
   required completion evidence. The first image phase pre-fills both slots
   before vertical start and skips block-0 refill; the IRAM-resident fill
   wrapper and word kernel keep post-draw PSRAM cache work outside the
   1911 us producer window while progress and early-EOF checks still run.
-- **Vertical sequence:** GPIO CKV direct edges with shared-I2C SPV
-  transitions (six-transaction scan-only read/write/readback; full config
-  checks at frame boundaries), then checked switch of CKV from GPIO high to
-  I2S DATA18 already high. Row stream uses 336 clocks (320 low SPH + 16
-  padding) and fixed LE tail. No waveform or row-timing changes.
+- **Vertical sequence:** GPIO CKV direct edges with shared-SPV transitions
+  (one verified cached full-byte write per transition with IRQ line/sticky
+  checkpoints on the normal path; six-transaction read/write/readback and
+  full config checks at frame boundaries on the polled fallback), then
+  checked switch of CKV from GPIO high to I2S DATA18 already high. Row stream
+  uses 336 clocks (320 low SPH + 16 padding) and fixed LE tail. No waveform or
+  row-timing changes.
 - **Shutdown/faults:** suppression first, IRQ disarm/restore when armed, DMA
   stop/detach, ordered request/discharge/500 ms settle/ENABLE clear/PMIC
   sleep/clock gate, final snapshots. Recovery is explicit and never rearms.
@@ -105,9 +119,16 @@ no check frequency is reduced. See [PGOOD supervision](pgood-supervision.md).
 All hardware state is fail-closed: unknown controls/configuration are not
 written; bounded I2C/DMA waits and finite poll caps apply; unverified
 shutdown is not off; reset is not proof of power-down. PGOOD and PMIC checks
-are digital, not rail-voltage measurements; the IRQ shadow is not a hardware
-interlock and its hardware validation remains staged. The ED052TC4 XSTL hold conflict
-is documented in [panel timing](panel-timing.md). Host tests cover pure
-encoding/packing, power sequences, failure injection, SPV order, pacing and
-session reuse; device evidence is in [evidence/integration](evidence/integration/README.md)
-and [HISTORY](../HISTORY.md).
+are digital, not rail-voltage measurements; the IRQ path is not a hardware
+interlock. The maintainer/operator visually accepted the exact tested
+`590b88d` optical normal path; final `3e5b475` API consolidation/ELF was
+staged and powered-verified separately, and no powered-fault/analog
+qualification is claimed. The accepted simple policy deliberately defers
+non-PGOOD PMIC and expander POR/IRQ-mask faults to the final audit; no
+heartbeat or further routine scan reads were added. The ED052TC4 XSTL hold
+conflict is documented in [panel timing](panel-timing.md). Host tests cover
+pure encoding/packing, power sequences, failure injection, SPV order, pacing
+and session reuse; device evidence is in
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md),
+[evidence/integration](evidence/integration/README.md) and
+[HISTORY](../HISTORY.md).

@@ -13,7 +13,7 @@ Scope: stock jumper configuration, hardware design V1.1.0 at [7450a321](https://
 | GPIO4,5,18,19,23,25,26,27 | D0 through D7 respectively | BSP |
 | I2C0, GPIO21/22 | SDA/SCL shared board bus, Qwiic | BSP, one owner; validated display configuration 400 kHz |
 | GPIO12/13/14/15 | SD signals (default CS GPIO15, JP3) | Not consumed yet; reserved board wiring |
-| GPIO34 | Expander interrupt (JP6 default) | Optional explicit token; BSP IRQ shadow when supplied, otherwise application |
+| GPIO34 | Expander interrupt (JP6 default) | Optional explicit token; selects normal IRQ path when supplied, otherwise polled/application |
 | GPIO35 | Battery ADC | Not consumed yet |
 | GPIO36 | Wake button | Not consumed yet |
 | GPIO39 | RTC INT/CLKOUT (JP2) | Not consumed yet |
@@ -62,25 +62,31 @@ The TPS65186 PWR_GOOD output is open-drain ([TI datasheet SLVSB04A](https://www.
 
 JP6 routes the PCAL6416A open-drain INT to GPIO34, with R48 (10 kΩ) to
 3V3 on the V1.1.0 design. GPIO34 is classic-ESP32 input-only without an
-internal pull; the board pull-up must be present. Callers may explicitly
-pass `Some(PgoodInterruptResources { io_mux, pin })` in `BoardResources` to
-transfer GPIO34 and the shared GPIO interrupt dispatcher to the BSP; `None`
-leaves both with the application and selects the polled supervision path.
+internal pull; the board pull-up must be present. Callers explicitly pass
+`Some(PgoodInterruptResources { io_mux, pin })` in `BoardResources` to
+transfer GPIO34 and the shared GPIO interrupt dispatcher to the BSP and
+select the supported simple IRQ-supervised cached-SPV scan path; `None`
+leaves both with the application and selects the validated polled path.
 Only P0.7 direction/polarity/latch/pull/mask are changed while armed, with
 unrelated bits preserved and full-byte readback. One shared GPIO handler is
 installed when the optional tokens are supplied, so the application must
 not use other GPIO interrupt handlers concurrently in that configuration.
-The IRQ shadow is an event-recording aid, not a hardware interlock; see
-[PGOOD supervision](pgood-supervision.md) and the #65/#66 archive records.
-Actual PCB revision, installed pull resistance, jumper continuity, rise
-time and fault latency remain unverified for this implementation.
+The archived IRQ shadow is diagnostics-only (`initialize_shadow_irq`/
+`INIT SHADOW`) for comparison evidence. The IRQ path is an event-recording
+aid, not a hardware interlock; see [PGOOD supervision](pgood-supervision.md)
+and the #65/#66 archive records. Actual PCB revision, installed pull
+resistance, jumper continuity, rise time and fault latency remain unverified;
+accepted deferred expander-POR/IRQ-loss/non-PGOOD detection bounds are
+documented there. The operator visually accepted exact tested source
+`590b88d`; final consolidated `3e5b475` was staged/powered-verified
+separately with no new visual observation.
 
 ## Diagnostics P1.7 fixture stimulus
 
 The diagnostics-only P1.7/GPB_7 safe fixture uses an unconnected expansion
 input on the expansion header with only its weak pull-select/pull-enable and
-interrupt-mask bits to toggle the shared INT line; it requires Idle, the
-IRQ-shadow tokens, full masks and an unarmed supervisor, preserves all
+interrupt-mask bits to toggle the shared INT line; it requires Idle, supplied
+IRQ tokens, full masks and an unarmed supervisor, preserves all
 unrelated bits, verifies full restoration and always ends Faulted with
 cleanup. It never enables panel bias/OE/GMODE/SPV. It is not a production
 monitoring mode, is unavailable in polled mode or outside Idle, and does not

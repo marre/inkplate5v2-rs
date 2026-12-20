@@ -5,17 +5,19 @@ powered refreshes (exact `b4c27ce`; see
 [device evidence](evidence/pgood-irq/README.md)). The follow-up experiment
 source `8f74f1a` added a panel-off P1.7/GPIO34 safe fixture and a controlled
 same-ELF POLLED-vs-IRQ A/B; both passed on device (see
-[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). A stacked
-opt-in simple IRQ scan experiment (`590b88d`, stacked on PR #98) passed
-device panel-off/logic-only checks and a separately authorized same-ELF
-POLLED-vs-SIMPLE powered A/B (1.728 → 1.498 s scan; 2,642 → 1,087 I2C
-transactions; zero events; verified shutdown/Idle; see
-[evidence](evidence/simple-irq-scan/README.md)). It remains diagnostics-only
-and unpromoted; visual confirmation, asynchronous mid-DMA timing, analog
-qualification and the documented expander-POR/IRQ-loss decision remain open.
-No asynchronous mid-DMA event stimulus, analog rail/pulse measurement or
-powered-panel fault injection has been run, and no check reduction or cached
-SPV write has been promoted to production. No hardware interlock is assumed
+[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). The simple IRQ
+scan policy is now the supported normal BSP path when the application
+explicitly supplies the optional IRQ resources (`Inkplate5V2::initialize`);
+omitting them retains the validated polled path. The recorded shadow,
+fixture and A/B comparisons remain diagnostics/archived evidence. The
+operator visually accepted the exact tested source `590b88d` (evidence head
+`708cd34`); the final consolidated `3e5b475` ELF differed in API-selection
+code/layout and was staged/powered-verified separately on the authorized unit
+(see [simple-IRQ evidence](evidence/simple-irq-scan/README.md)). The
+maintainer accepted the documented deferred-fault coverage trade-off and
+declined any in-scan heartbeat or further routine scan reads. No
+asynchronous mid-DMA event stimulus, analog rail/pulse measurement or
+powered-panel fault injection has been run; no hardware interlock is assumed
 or implemented.
 The original #66 proposal is preserved
 in [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md);
@@ -26,21 +28,29 @@ the #65 operator evidence in
 
 ## Scope and invariants
 
-The implementation carries the #65/#66 material forward on `main` and adds
-an initial IRQ shadow without removing any existing check:
+The consolidated implementation carries the #65/#66 material forward on
+`main` and supports the verified startup -> cached-SPV/IRQ-supervised scan ->
+verified final audit/shutdown policy as the normal IRQ path:
 
 - One controller-owned `Expander<I>` serializes every board-bus transaction
   and tracks PCAL6416A register state as desired / confirmed / observed.
-- All existing ramp, frame-boundary PMIC/expander checks, six-transaction
-  SPV transitions, 500 ms discharge dwell, 16 MHz CL, waveform, timing
-  guards and deadlines are retained.
-- IRQ shadow is selected once before any power-up from the optional
-  `BoardResources.pgood_interrupt` tokens (`IO_MUX` + `GPIO34`, JP6 default).
-  Omitting them leaves GPIO34 and the shared GPIO interrupt dispatcher with
-  the application and selects the existing polled path.
-- When selected, supervision arms after verified stable bias and before OE,
-  fails closed on any unexplained event or uncertainty, and disarms with
-  configuration restore before shutdown and ordinary recovery snapshots.
+- The normal IRQ path keeps verified ramp, arm-before-OE, the fresh verified
+  SPV plan, bounded IRQ line/pending/sticky checkpoints, one final full
+  monitored audit, ordered disarm/shutdown, 500 ms dwell, 16 MHz CL,
+  waveform, 58-frame plan, timing guards and deadlines; it writes one cached
+  full-byte SPV value per transition with no intermediate frame audits or
+  healthy-path input ACKs.
+- Supplying `BoardResources.pgood_interrupt` (`IO_MUX` + `GPIO34`, JP6
+  default) selects that simple IRQ path once before any power-up. Omitting
+  the tokens leaves GPIO34 and the shared GPIO interrupt dispatcher with the
+  application and selects the validated polled path (existing frame-boundary
+  checks and six-transaction SPV transitions). No mode switches under bias.
+- The recorded IRQ-shadow comparison, P1.7 fixture and A/B surfaces remain
+  diagnostics/archived evidence (`initialize_shadow_irq`/`INIT SHADOW`,
+  `ARM PGOOD FIXTURE`), not the normal shipping default.
+- Supervision arms after verified stable bias and before OE, fails closed on
+  any unexplained event or uncertainty, and disarms with configuration
+  restore before shutdown and ordinary recovery snapshots.
 - The public API still exposes no raw bus, GPIO or power operations.
 
 ## Exclusive PCAL6416A owner
@@ -67,16 +77,17 @@ or assumes read-modify-write is atomic. A verified full audit calls
 `SpvPlan` stores precomputed full output bytes for SPV high and low. It can
 only be opened when the owner has no uncertain state and has confirmed
 output port-0/port-1 readbacks matching the controlled full-output display
-state. The controller clears it on fault/cleanup and refuses SPV writes when
-no plan exists. The production transition remains the validated
-six-transaction path; the precomputed value is not substituted into the
-write path.
+state. The controller clears it on fault/cleanup/event and refuses SPV writes
+when no plan exists. The normal IRQ path writes the verified cached byte once
+per transition with line/sticky checkpoints; the polled fallback retains the
+validated six-transaction path; the recorded shadow comparison uses its
+diagnostic monitored transition.
 
-## IRQ shadow register and MCU ownership
+## IRQ register and MCU ownership
 
 Owned PCAL6416A bits for P0.7 (mask 0x80 only; all other bits preserved):
 
-| Register | Address | Armed shadow state |
+| Register | Address | Armed IRQ state |
 | --- | --- | --- |
 | Input port 0 | 0x00 | Read acknowledges input interrupts; read-to-clear evidence retained before/after |
 | Output port 0 | 0x02 | Existing display controls; unrelated bits preserved |
@@ -112,8 +123,9 @@ dispatcher.
 ## Lifecycle sequence
 
 1. **Mode selection before bias.** `BoardResources.pgood_interrupt` selects
-   IRQ shadow or polled mode during board initialization. No mid-session
-   switch or silent fallback occurs.
+   the normal simple IRQ path (or retained polled path when omitted) during
+   board initialization; diagnostics may select the archived shadow
+   comparison. No mid-session switch or silent fallback occurs.
 2. **Pre-arm (after stable bias, before OE).** Read an armed-safe unarmed
    configuration view, observe line/status before any input ACK, require
    line high, no pending/sticky, status zero, PGOOD input high, no latch,
@@ -128,13 +140,13 @@ dispatcher.
 4. **OE activation.** Monitored bias/output checks bracket the OE write;
    unrelated bits are preserved. Arm data is published only before this
    step.
-5. **Armed checkpoints.** Every frame-boundary check is still performed:
-   full PMIC PG/ENABLE/INT1/2 reads plus a monitored expander snapshot that
-   validates output, direction, polarity, latch, mask, pull, current line,
-   sticky flag, status and input. SPV transitions use the baseline
-   six-transaction path in polled mode and a monitored variant in IRQ mode:
-   line check before/after and central monitored input reads (status before,
-   ACK input, status and line after) before and after the write.
+5. **Scan checkpoint policy.** The normal IRQ path writes one verified cached
+   SPV full-byte value per transition (116 writes, 2/frame) with line/sticky
+   checks before/after, uses the existing bounded transport checkpoints, and
+   performs no intermediate frame audits or healthy-path input ACKs. The
+   validated polled fallback keeps full frame-boundary PMIC/expander checks
+   and six-transaction SPV transitions; the archived shadow diagnostic retains
+   its monitored frame/SPV checks for comparison evidence.
 6. **Transport checkpoints.** `optical_run_rows` receives a cheap callback
    that checks GPIO34 level/pending/sticky without I2C at image block
    handoffs, after launch, and every 64 completion-poll iterations. A `true`
@@ -142,8 +154,9 @@ dispatcher.
    suppresses outputs, stops/detaches DMA with ownership retained on
    uncertainty and shuts down. No callback runs inside the paced fill or
    changes waveform/timing constants.
-7. **Finish/cleanup.** The final frame's post-frame check remains the final
-   full live audit; a cheap line/sticky check runs immediately before
+7. **Finish/cleanup.** On the normal IRQ path one final full monitored audit
+   runs after the last frame; the polled fallback's final frame post-check is
+   its final full audit. A cheap line/sticky check runs immediately before
    cleanup. Cleanup order: suppress OE/GMODE using a minimal cleanup-trust
    check (display controls still outputs, no display latch/polarity inversion;
    PGOOD latch/input state is deliberately ignored so an armed or partially
@@ -281,19 +294,20 @@ Device results on two fresh boots (exact diagnostics ELF
 Full identities, logs, profiles and breakdown:
 [evidence/pgood-fixture-ab](evidence/pgood-fixture-ab/README.md).
 
-## Simple IRQ scan experiment (opt-in diagnostics, not promoted)
+## Supported simple IRQ scan policy (normal IRQ path, consolidated)
 
-Maintainer decision on PR #98 selected the simpler policy directly rather
-than the earlier guarded-SPV/per-frame hybrid. The isolated opt-in
-experiment implements it on `experiment/87-simple-irq-scan` (source
-`590b88d`, stacked on PR #98): `Inkplate5V2::initialize_simple_irq()` and
-demo boot command `INIT SIMPLE` select it before any power-up, alongside the
-unchanged validated polled (`INIT POLLED`) and IRQ-shadow (`INIT IRQ`)
-controls. There is no live switch or fallback. It is diagnostics-only and is
-not promoted to production; exact source `590b88d` passed staged panel-off
-fixture/logic-only validation and separately authorized same-ELF POLLED vs
-SIMPLE powered normal/invert/repeat on one unit (see
-[simple-IRQ evidence](evidence/simple-irq-scan/README.md)).
+Maintainer decision consolidated #95/#98/#99 into the single integration PR:
+the normal `Inkplate5V2::initialize()` selects this verified startup -> cached
+SPV/IRQ-supervised scan -> verified final audit/shutdown policy whenever
+optional `BoardResources.pgood_interrupt` tokens are supplied, and retains the
+validated polled path when they are omitted. Selection is fixed before any
+power-up; there is no live switch, fallback or mode proliferation. Diagnostics
+`initialize_shadow_irq()` / demo `INIT SHADOW` retain the recorded IRQ-shadow
+control only for comparison/archived evidence, and the fixture/A-B commands
+remain useful diagnostics. Exact device evidence:
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md), including operator
+visual acceptance of tested source `590b88d` and staged/powered verification
+of the final consolidated `3e5b475` ELF.
 
 Implementation reuses the existing owner, supervision, transport, fixture
 and lifecycle machinery:
@@ -321,22 +335,27 @@ and lifecycle machinery:
   reuses DMA. A failure in the final audit or cleanup still enters cleanup
   and leaves Faulted.
 
-Host tests (`152` library + `8` integration, `160` per feature run) cover
+Host tests (`153` library + `8` integration, `161` per feature run) cover
 the exact healthy transaction sequence (116 SPV setup writes, zero
 rail_before/rows/settle frame transactions, one 24-transaction final audit
 in the simulated session, exact sum and repeatability across two refreshes),
 cached-plan invalidation on SPV line event and write error, event-evidence
-retention through cleanup, bounded transport abort, failure/cleanup paths
-and final-audit late-fault detection. Fmt, Clippy and target debug/release
-builds pass. Device identity/powered evidence is pending; no device benefit
-is claimed yet.
+retention through cleanup, bounded transport abort, failure/cleanup paths,
+final-audit late-fault detection and default board IRQ-vs-polled selection.
+Fmt, Clippy and target debug/release builds pass. Exact tested `590b88d` and
+final consolidated `3e5b475` device evidence is recorded in
+[evidence](evidence/simple-irq-scan/README.md) (no powered-fault benefit or
+safety claim).
 
 ### Credible failure modes, consequences and bounds
 
 The policy intentionally removes intermediate complete audits. It is not
-equivalent to the old policy for non-PGOOD or expander-reset faults:
+equivalent to the old policy for non-PGOOD or expander-reset faults; the
+maintainer accepted this documented coverage trade-off for the normal path,
+including the residual expander-POR/IRQ-loss gap and possible missed
+non-PGOOD faults, with no in-scan heartbeat or further routine reads:
 
-| Credible fault | Detection under this experiment | Consequence / containment bound |
+| Credible fault | Detection under this policy | Consequence / containment bound |
 | --- | --- | --- |
 | PGOOD drop or TPS rail fault asserting PGOOD | Production IRQ sticky captures the falling edge; next existing transport or SPV line checkpoint aborts new work. If IRQ is lost/stuck-high/masked (including expander POR), only the final audit sees the fresh PGOOD input/rail state. | Host response is required for faults that only assert PGOOD/nINT; TPS65186 has autonomous protections (including thermal/undervoltage/VCOM fault behavior described in its datasheet), but PGOOD is not a comprehensive or minimum-pulse-width guarantee and source/gate undervoltage can remain active/recovering while PGOOD is asserted. Image may be corrupted/incomplete; the host still aborts and runs urgent suppression/ordered shutdown. Worst-case with working IRQ is the next bounded checkpoint; with lost IRQ it is the bounded scan plus final audit. No hardware interlock is assumed. |
 | Non-PGOOD PMIC fault (INT1/2 latched, PG/ENABLE mismatch without PGOOD) | Persistent state is read only by the final audit (PG/ENABLE/INT1/2), after up to the bounded scan; transient faults that clear before the audit are missed. | Rails may be out of regulation or latched for up to the bounded scan (nominal target ~1.50 s; hard scan budget 15 s) before the final audit fails and cleanup/shutdown runs. TPS internal protections may limit some faults, but PGOOD does not cover every diagnostic/analog condition; a 1.5 s faulty scan is not claimed harmless. |
@@ -351,22 +370,18 @@ events are detected at the next existing bounded checkpoint (host tests and
 the P1.7 panel-off fixture verify the path; asynchronous mid-DMA/pedge
 latency remains device-unmeasured). A missed/lost IRQ, non-PGOOD PMIC state
 or expander POR is detected at the final audit after the bounded scan
-(nominal ~1.50 s from the transaction reduction below, hard 15 s scan budget
-plus bounded frame/DMA progress and the independent watchdog). Expander POR
-can therefore leave display controls undriven and prevent guaranteed urgent
-suppression until final audit; this is explicitly not bounded to a single
-frame by the bare policy. If that risk is not acceptable, the smallest
-targeted check identified for review is a **3-transaction frame-boundary
-heartbeat**: read PCAL interrupt-mask pair `0x4a/0x4b`, input-latch pair
-`0x44/0x45`, and interrupt-status pair `0x4c/0x4d` (no input read/ACK),
-requiring P0.7 armed mask/latch and status zero. It detects expander
-POR/mask/latch loss and trapped PGOOD status even with a stuck-high line
-within one frame (worst measured image frame ~75.6 ms), adds 174
-transactions/refresh (~22–28 ms projected at the measured ~0.12–0.16 ms/
-transaction), and still avoids full 24-transaction audits; it would be a
-small separate reviewed addition rather than silently reinstating frame
-polling. The bare experiment retains the documented gap so its benefit and
-coverage can be judged explicitly.
+(nominal ~1.50 s measured on this unit, hard 15 s scan budget plus bounded
+frame/DMA progress and the independent watchdog). Expander POR can therefore
+leave display controls undriven and prevent guaranteed urgent suppression
+until final audit; this is explicitly not bounded to a single frame. A
+3-transaction frame-boundary heartbeat (mask/latch/status read, no input ACK)
+was identified as the smallest targeted check, but the maintainer explicitly
+declined it and any further routine in-scan register reads; the accepted
+residual gap is documented here rather than silently hidden. The policy
+retains ordered shutdown, urgent suppression where config is trusted,
+verified Idle/recovery only on clean shutdown and fail-closed Faulted
+otherwise; no hardware interlock or powered-fault containment guarantee is
+claimed.
 
 ### Healthy transaction budget and measured A/B
 
@@ -382,20 +397,36 @@ verified shutdown/Idle on all refreshes; `SupervisionReport { mode_irq: true,
 simple_scan: true, checkpoints: 9, input_checks: 0, line_checks: 48120 }`.
 The 116 routine scan writes plus one 24-transaction final audit replace
 polled setup/SPV 696 and rail checks 1,044+18, meeting the ~1.50 s scan /
-~2.29 s full target on this unit (~230 ms scan gain; not a shipping default
-or safety acceptance criterion). Staged panel-off fixture (ISR CCOUNT
-37,998/32,716 cycles; select-to-ACK 959/863 us) and logic-only normal/invert
-also passed; logs in [evidence](evidence/simple-irq-scan/README.md). Visual
-confirmation, asynchronous mid-DMA timing and powered-fault/analog evidence
-remain open; the bare policy still has the expander-POR/IRQ-loss gap below.
+~2.29 s full target on this unit (~230 ms scan gain; normal supported path
+with IRQ tokens, not a safety acceptance criterion). Staged panel-off fixture
+(ISR CCOUNT 37,998/32,716 cycles; select-to-ACK 959/863 us) and logic-only
+normal/invert also passed; logs in
+[evidence](evidence/simple-irq-scan/README.md).
 
-## Earlier proposed hybrid policy (not implemented; superseded)
+Operator optical acceptance applies to that exact tested `590b88d` source
+(evidence head `708cd34`). The final consolidated code source `3e5b475`
+changed normal API selection (IRQ tokens -> normal simple path, omitted ->
+polled, shadow diagnostics-only) and produced a different ELF
+`0904f22e…` (backup `a42561de…`, app 213,072 B), so it was staged and
+powered-verified separately on the authorized unit: fixture Ok/Faulted with
+ISR CCOUNT 37,486/32,176 cycles and select-to-ACK 949/883 us; logic
+normal/invert Ok/Faulted masks `2/2/10/10/2/2`, max refill 1,637 us, min
+margin 238/239 us; normal-API IRQ repeat 2,297,286 us serial / 2,297,152
+profile / 1,498,281 us scan, 1,087 I2C, max refill 1,591 us, min margin
+255 us, max late 1 us, max handoff 188 us vs POLLED 2,514,479 / 2,514,347
+profile / 1,728,421 us scan and 2,642 I2C (delta -217,193 us full /
+-230,140 us scan). No new visual observation was recorded for the `3e5b475`
+ELF; no powered fault/POR/brownout or asynchronous mid-DMA/analog evidence
+was obtained. The policy's residual deferred-fault gap remains documented
+above and accepted without heartbeat.
 
-The A/B result shows the IRQ shadow's cost is extra I2C communication, not
-the interrupt/GPIO checks. The validated polled path and the current
-six-transaction SPV/full-audit shadow remain unchanged until a separate
-follow-up experiment is reviewed. This earlier proposal is retained as
-design record but the simple experiment above is the active direction:
+## Earlier proposed hybrid policy (not implemented; superseded, historical)
+
+The `8f74f1a` A/B showed the IRQ shadow's cost was extra I2C communication,
+not the interrupt/GPIO checks. This earlier every-frame/guarded-SPV hybrid
+proposal is retained only as design history; the supported simple IRQ policy
+above superseded it, with the maintainer accepting its deferred-fault bounds
+and declining an in-scan heartbeat:
 
 1. **Unchanged invariants.** Keep startup/preflight, verified bias ramp,
    OE activation bracket, final full live audit, ordered shutdown/recovery,
@@ -476,19 +507,20 @@ P1.7/GPIO34 delivery, status-before-input ACK, sticky retention, arm/disarm
 masking capture, restoration and the production transport-abort path, and
 quantified POLLED vs IRQ behavior on one unit. Remaining gates are:
 
-1. Host CI and independent review on the exact follow-up head.
+1. Exact-head host/ESP32 CI and independent Codex review on the final
+   consolidated head against `main`.
 2. An independent safe asynchronous mid-DMA stimulus and ISR-to-transport
    abort/stop latency under DMA/cache-interrupt load; no external fixture is
    available and firmware I2C cannot safely inject a mid-row event.
-3. Analog rail behavior, physical pulse timing, optical/visual confirmation
-   and the #85 XSTL hold-upper-bound question (separate scope).
-4. Simple IRQ scan experiment (`590b88d`): exact-head CI/review, staged
-   panel-off fixture/logic-only validation and separately authorized same-ELF
-   POLLED vs SIMPLE A/B passed on this unit (see evidence above). Remaining:
-   operator visual confirmation, asynchronous mid-DMA/physical-latency
-   evidence, analog/timing qualification (#85), and a decision on whether the
-   documented expander-POR/IRQ-loss gap requires the proposed 3-transaction
-   frame heartbeat before any promotion. Until then production keeps the
-   validated polled path and shadow; the every-frame hybrid remains
-   unimplemented. No deliberate powered-panel brownout, POR or fault injection
-   is authorized.
+3. Analog rail behavior, physical pulse timing and the #85 XSTL hold-upper-
+   bound question (separate scope). The operator visually accepted the exact
+   tested `590b88d` optical normal path; the final consolidated `3e5b475` ELF
+   was staged and powered-verified separately without a new visual observation.
+4. The supported simple IRQ policy is consolidated as the normal path when
+   IRQ tokens are explicitly supplied; omitting tokens retains validated
+   polling, and the shadow remains diagnostics/archived comparison. The
+   maintainer accepted the documented expander-POR/IRQ-loss and deferred
+   non-PGOOD coverage trade-offs and explicitly declined the 3-transaction
+   heartbeat or any further routine in-scan reads. The earlier every-frame
+   hybrid remains unimplemented. No deliberate powered-panel brownout, POR or
+   fault injection is authorized or claimed.

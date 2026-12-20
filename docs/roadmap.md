@@ -38,22 +38,29 @@
   vendor clarification; see [panel-timing.md](panel-timing.md).
 - Analog rail voltages, physical CL/SPH/LE/CKV/SPV pulse widths, setup/hold
   and PMIC analog behavior (no scope/logic analyzer available).
-- Final consolidated-output operator visual confirmation (earlier PoC was
-  informally accepted).
+- Final consolidated-output operator visual confirmation: confirmed for the
+  exact tested `590b88d` optical normal path; the final `3e5b475`
+  API-consolidation ELF was staged/powered-verified separately without a new
+  visual observation.
 - Temperature range, long-term endurance, repeated boots, watchdog/reset
   under bias, Wi-Fi/interrupt coexistence and deep-sleep behavior.
-- PGOOD IRQ shadow remaining gates from #65/#66/#87: asynchronous mid-DMA
-  stimulus and ISR-to-transport-abort latency under DMA/cache interrupts
-  (external safe fixture unavailable), PMIC fault/POR containment on a safe
-  fixture, and analog/optical qualification.
-- Simple IRQ scan experiment (`590b88d`, diagnostics opt-in `INIT SIMPLE`):
-  host/target checks plus staged panel-off P1.7 fixture/logic-only and
-  same-ELF POLLED vs SIMPLE powered A/B passed on one unit (2,514,340 →
-  2,296,480 us full; 1,728,457 → 1,497,639 scan; 2,642 → 1,087 I2C; zero
-  events, verified shutdown/Idle; margins healthy). Remaining: operator
-  visual confirmation, async mid-DMA/analog evidence, and decision on the
-  documented expander-POR/IRQ-loss gap/3-transaction frame heartbeat before
-  any promotion ([PGOOD supervision](pgood-supervision.md),
+- Remaining #87 physical gates: asynchronous mid-DMA stimulus and
+  ISR-to-transport-abort latency under DMA/cache interrupts (external safe
+  fixture unavailable), PMIC/POR containment fault validation on a safe
+  fixture, analog rails/timing and #85 XSTL bound. Normal IRQ policy keeps
+  documented accepted deferral of expander-POR/mask-loss/stuck-high and
+  missed non-PGOOD faults to final audit; no heartbeat or powered-panel fault
+  injection authorized ([PGOOD supervision](pgood-supervision.md)).
+- Consolidated simple IRQ scan policy (normal path when optional IRQ tokens
+  are supplied; validated polling retained when omitted): final consolidated
+  source `3e5b475` staged/powered-verified separately from optically accepted
+  `590b88d` (2,514,479 → 2,297,286 us full final-ELF serial repeat;
+  1,728,421 → 1,498,281 scan; 2,642 → 1,087 I2C; max refill 1,591 us, min
+  margin 255 us, max late 1 us, max handoff 188 us; zero events, verified
+  shutdown/Idle). Operator visually accepted tested `590b88d`; accepted
+  deferred expander-POR/IRQ-loss and non-PGOOD coverage trade-off with no
+  in-scan heartbeat/further routine reads. Shadow/fixture/A-B remain
+  diagnostics/archived ([PGOOD supervision](pgood-supervision.md),
   [evidence](evidence/simple-irq-scan/README.md), [testing](testing.md)).
 
 ## Explicit non-goals

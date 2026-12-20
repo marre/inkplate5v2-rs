@@ -1,14 +1,30 @@
-# Issue #87 simple IRQ scan experiment device evidence on `590b88d`
+# Issue #87 simple IRQ scan policy device evidence
 
 Date: 2026-12-20. Board: Inkplate 5 Gen 2, ESP32 revision v3.1, 40 MHz
 crystal, 4 MB flash, MAC `d0:ef:76:05:69:98`, CH340 on `/dev/ttyUSB0`.
-Source: `590b88d633296d8b287337cce882692623aa1e47`
-(`experiment/87-simple-irq-scan`, stacked on PR #98).
-Toolchains: rustc/cargo `+esp` 1.100.0-nightly (860c29730 2026-11-16),
-rustc/cargo `+stable` 1.100.1 (20ddd0171 2026-11-25), espflash 4.7.0,
-pinned esp-hal `7d89defe15b838fd0171f168c84c5d684748b65a`, PAC `24c4ff8`.
+Optical-accepted tested source: `590b88d633296d8b287337cce882692623aa1e47`
+(`experiment/87-simple-irq-scan`, stacked on PR #98), evidence head
+`708cd34`. Final consolidated normal-API source: `3e5b475` (same branch,
+retargeted to `main`; runtime API selection differs, so it was staged and
+powered-verified separately below). Toolchains: rustc/cargo `+esp`
+1.100.0-nightly (860c29730 2026-11-16), rustc/cargo `+stable` 1.100.1
+(20ddd0171 2026-11-25), espflash 4.7.0, pinned esp-hal
+`7d89defe15b838fd0171f168c84c5d684748b65a`, PAC `24c4ff8`.
 
-## Builds, backup and flash identity
+## Operator visual acceptance and no-heartbeat decision
+
+The maintainer/operator confirmed that the exact tested source `590b88d`
+(evidence head `708cd34`) **looks good on the device**. This is normal-path
+optical acceptance, not analog or powered-fault qualification. The maintainer
+also confirmed the deliberate decision to implement **no 3-transaction
+frame-boundary heartbeat and no further routine in-scan register reads**; the
+documented expander-POR/mask-loss/stuck-high-IRQ and possible missed
+non-PGOOD/PMIC coverage trade-off is accepted for this policy and preserved in
+[PGOOD supervision](../../pgood-supervision.md). The earlier shadow/fixture/
+A-B material remains diagnostic/archived evidence, not the normal shipping
+default.
+
+## Tested-ELF builds, backup and flash identity (`590b88d`)
 
 - Exact diagnostics ELF used for fixture, logic-only and both A/B modes:
   `/tmp/inkplate-590b88d/demo-diag`, SHA-256
@@ -21,11 +37,11 @@ pinned esp-hal `7d89defe15b838fd0171f168c84c5d684748b65a`, PAC `24c4ff8`.
   Original stock backup remains
   `/tmp/inkplate-b4c27ce/original-flash.bin`, SHA-256
   `926c5bd6b108dd437952912527d087fffd78ea29e35ecb997d30e0c97d40dbe3`.
-- Diagnostics boot selection before initialization: `INIT SIMPLE` selects
-  the experimental policy, `INIT POLLED` and `INIT IRQ` are the unchanged
-  controls. Same ELF/board/clocks/PSRAM/chart/toolchain for both A/B modes;
-  no live switching. Fresh boots were used for every staged check and both
-  A/B modes.
+- Diagnostics boot selection before initialization: `INIT SIMPLE` selected
+  the experimental policy (later normal IRQ selection), `INIT POLLED` and
+  `INIT IRQ` were the unchanged controls. Same ELF/board/clocks/PSRAM/chart/
+  toolchain for both A/B modes; no live switching. Fresh boots were used for
+  every staged check and both A/B modes.
 
 ## Staged panel-off fixture and logic-only validation (`INIT SIMPLE`)
 
@@ -133,22 +149,60 @@ Logs: [POLLED A/B](590b88d-ab-polled.log),
 removing leading CH340/reset noise before the ROM banner and normalizing line
 endings to LF.
 
+## Final consolidated normal-API ELF verification (`3e5b475`)
+
+The final consolidated source differs from optical-accepted `590b88d`: normal
+`Inkplate5V2::initialize()` now selects this policy whenever IRQ tokens are
+supplied, polled when omitted, and the recorded shadow is diagnostics-only.
+Exact final ELF `/tmp/inkplate-3e5b475/demo-diag`, SHA-256
+`0904f22e71148d727dfd84cd695b3d9da9fb83d924dd90e32b466f949c8152cd`,
+app/part 213,072 / 4,128,768 bytes; lock `dfc1ea57…`; pre-flash backup
+`/tmp/inkplate-3e5b475/flash-before.bin` SHA-256
+`a42561dea9c0259c1b2e153a928edd29a2cbd193ea8f9da4c45b8aa64f8eb034`.
+Separately authorized fresh-boot staged checks with `INIT IRQ` (normal API):
+
+- P1.7/GPIO34 fixture: `Ok`, Faulted, 618,059 us; status/input/ACK/sticky/
+  mask/disarm/transport/cleanup verified; ISR CCOUNT 37,486/32,176 cycles
+  (~156.2/134.1 us), select-to-ACK 949/883 us, arm/disarm 109/29 us.
+  Log: [fixture](3e5b475-fixture.log).
+- Logic normal/invert: both Ok/Faulted, masks `2/2/10/10/2/2`, 30 blocks,
+  max refill 1,637 us, min margin 238/239 us, max late 1 us, max handoff
+  188 us, durations 679,846 us. Logs:
+  [normal](3e5b475-logic-normal.log),
+  [invert](3e5b475-logic-invert.log).
+- Powered A/B (fresh boot each, normal/invert/repeat; all Ok, verified
+  shutdown/Idle, events 0): POLLED repeat serial 2,514,479 us / profile
+  2,514,347 / scan 1,728,421, 2,642 I2C; final normal-API IRQ repeat serial
+  2,297,286 / profile 2,297,152 / scan 1,498,281, 1,087 I2C
+  (`simple_scan: true`, `checkpoints: 9`, `input_checks: 0`,
+  `line_checks: 48,124`). Delta -217,193 us full (-8.64%), -230,140 us scan
+  (-13.32%). Margins: max refill 1,591 vs 1,622 us, min margin 255 vs 254 us,
+  max late 1 us, max handoff 188 us both. SIMPLE phase counts unchanged:
+  power_up 536 (arm 27), setup/SPV 116/116, rail_before/rows/settle 0,
+  final-audit rail_after 24, shutdown 411 (disarm 15). Logs:
+  [POLLED](3e5b475-ab-polled.log), [normal IRQ](3e5b475-ab-irq.log).
+- This verifies the final consolidated ELF's normal API selection and staged
+  power path on the authorized unit; the operator optical acceptance remains
+  tied to tested source `590b88d` (no separate visual observation was recorded
+  for the `3e5b475` build). No powered fault/POR/brownout was induced.
+
 ## Scope, transitions and limits
 
-- Confirmed on device on this exact ELF: `INIT SIMPLE` selection before
-  initialization, P1.7/GPIO34 ISR/sticky/ACK/restoration fixture and
-  transport-abort path, logic-only normal/invert, same-boot SIMPLE
-  normal/invert/repeat with zero events and verified shutdown/Idle, and the
-  measured full/scan/margin/I2C changes above.
+- Confirmed on device on the tested `590b88d` ELF and final consolidated
+  `3e5b475` ELF: panel-off P1.7/GPIO34 ISR/sticky/ACK/restoration fixture and
+  transport-abort path, logic-only normal/invert, same-boot normal/invert/
+  repeat with zero events and verified shutdown/Idle, and the measured
+  full/scan/margin/I2C changes. `3e5b475` confirms the normal production API
+  selects simple IRQ with supplied tokens and retains polled without them.
 - Not verified on device: asynchronous mid-DMA event stimulus or physical
   edge-to-stop latency; intentional powered-panel faults, brownout or POR;
-  analog rails/timing; visual confirmation (no camera/operator observation
-  recorded for this run); temperature/endurance. The P1.7 fixture stimulus is
-  a controlled panel-off digital line, not an asynchronous powered fault.
-- The bare simple policy intentionally defers non-PGOOD PMIC state and
-  expander POR/IRQ-mask loss to the final audit; the document in
-  [PGOOD supervision](../../pgood-supervision.md) records the serious
-  expander-POR consequence and the proposed smallest 3-transaction
-  frame-boundary heartbeat if that gap is not acceptable. No hardware
-  interlock is assumed; no check reduction is promoted to production by this
-  experiment.
+  analog rails/timing; a new visual observation for `3e5b475`;
+  temperature/endurance. The P1.7 fixture stimulus is a controlled panel-off
+  digital line, not an asynchronous powered fault.
+- The accepted simple policy intentionally defers non-PGOOD PMIC state and
+  expander POR/IRQ-mask loss to the final audit. The maintainer accepted that
+  detection-coverage trade-off and explicitly declined the proposed
+  3-transaction frame-boundary heartbeat/no further routine in-scan reads;
+  [PGOOD supervision](../../pgood-supervision.md) preserves the consequences
+  and bounds. No hardware interlock is assumed and no powered-panel fault
+  injection or safety qualification is claimed.

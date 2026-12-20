@@ -55,10 +55,12 @@ profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
 exact-ELF logic check exposed the producer-late layout regression; both
 review fixes remain included.
 
-## PGOOD IRQ shadow (issue #87)
+## PGOOD IRQ-shadow qualification (issue #87, historical)
 
 Device verification on exact `b4c27ce` (`feature/87-pcal6416a-owner-pgood-irq`)
-with the IRQ shadow selected (`mode_irq: true`) measured:
+with the IRQ shadow selected (`mode_irq: true`) measured (historical
+qualification stage; superseded for the normal path by the simple IRQ policy
+above):
 
 | Path | `a7e70e3` baseline | `b4c27ce` | Delta |
 | --- | ---: | ---: | ---: |
@@ -116,11 +118,14 @@ proposed simplified hybrid policy (not implemented or promoted) and
 detection-gap analysis are in [PGOOD supervision](pgood-supervision.md).
 Complete logs and profiles: [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md).
 
-## Simple IRQ scan experiment (opt-in, device-verified; `590b88d`)
+## Supported simple IRQ scan path (normal IRQ tokens, device-verified)
 
-Maintainer decision after the `8f74f1a` A/B selected the simpler policy:
-verified startup/OE/final audit with one cached SPV write per transition,
-IRQ line/sticky checkpoints and no intermediate frame audits. Exact source
+Maintainer decision after the `8f74f1a` A/B selected the simpler policy and
+consolidated it as the normal `Inkplate5V2::initialize()` path when the
+application supplies optional IRQ tokens: verified startup/OE/final audit
+with one cached SPV write per transition, IRQ line/sticky checkpoints and no
+intermediate frame audits. Omitting IRQ tokens retains validated polling; the
+recorded shadow is diagnostics-only. Optical-accepted tested source
 `590b88d`, diagnostics ELF
 `8fb2a97cfbf113c7f7bca456dcd9cdd5b6ef27087e71538f5a568397e0ecd39f`
 (212,880 B app), lock `dfc1ea57…`, pre-flash backup `113fd479…`; same ELF,
@@ -145,13 +150,22 @@ write per transition, 2/frame), rail_before 0, rows/settle 0, rail_after 24
 rail_before 18 and rail_after 1,044. Each SIMPLE refresh returned Ok,
 verified shutdown/Idle, `events: 0`, `SupervisionReport { mode_irq: true,
 simple_scan: true, checkpoints: 9, input_checks: 0, line_checks: 48120 }`;
-polled reported zero counts. The ~230 ms scan / ~218 ms full gain meets the
+polled reported zero counts. The ~230 ms scan / ~218 ms full gain met the
 maintainer direction target (~1.50 s scan / ~2.29 s full) on this unit; it is
-one-unit evidence, not a safety acceptance criterion or shipping default.
-The bare policy's credible-fault gaps (expander POR/IRQ-loss, non-PGOOD PMIC)
-and proposed 3-transaction frame heartbeat are in
-[PGOOD supervision](pgood-supervision.md). Panel-off/logic-only evidence and
-remaining limits: [simple-IRQ evidence](evidence/simple-irq-scan/README.md).
+one-unit evidence, not a safety acceptance criterion. The operator visually
+accepted this exact tested source `590b88d` (normal-path optical acceptance
+only, not analog/powered-fault qualification). The final consolidated source
+`3e5b475` changed normal API selection and produced a different ELF
+`0904f22e…` (213,072 B app, backup `a42561de…`), staged and powered-verified
+separately: normal-API IRQ repeat 2,297,286 us serial / 1,498,281 scan with
+1,087 I2C vs POLLED 2,514,479 / 1,728,421 and 2,642 I2C (delta -217,193 full
+/-230,140 scan; max refill 1,591 vs 1,622 us, min margin 255 vs 254 us, max
+late 1 us, max handoff 188 us); no new visual observation recorded for that
+ELF. The accepted coverage trade-off (deferred expander POR/IRQ-loss and
+non-PGOOD PMIC faults to final audit; no heartbeat or further routine scan
+reads) is documented in [PGOOD supervision](pgood-supervision.md). Staged
+panel-off/logic-only evidence, logs and remaining limits:
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md).
 
 ## Power supervision audit (carried forward)
 
@@ -160,8 +174,10 @@ The #65/#66 records are archived on `main` under
 [power lifecycle and performance audit](archive/power-performance-audit.md)
 recovers the 1566 ms vendor white-update return, its unrecorded shutdown
 boundary, the #65 theoretical scan floor and the ED052TC4 Ted constraint.
-The vendor number must not be interpreted as verified-off latency. Keep the
-500 ms dwell and current checks pending evidence. The original
+The vendor number must not be interpreted as verified-off latency. The
+500 ms dwell and all supported checks remain, with the simple IRQ policy's
+accepted deferred-fault bounds and no-heartbeat decision documented in
+[PGOOD supervision](pgood-supervision.md). The original
 [interrupt-supervision proposal](archive/pgood-supervision-pr66.md) is
 retained as design input; the current #87 contract is in
 [PGOOD supervision](pgood-supervision.md).

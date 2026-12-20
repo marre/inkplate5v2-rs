@@ -270,21 +270,26 @@ unit and limited to the documented safe fixture/A-B scope; no asynchronous
 mid-DMA pulse, analog/optical qualification, hardware interlock or check
 reduction is claimed ([fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)).
 
-## Simple IRQ scan opt-in experiment
+## Supported simple IRQ scan policy (consolidated normal IRQ path)
 
-Original Apache-2.0 diagnostics-only experiment in the supervision selection,
-board initialization, optical lifecycle/tests and demo boot selection: it
-reuses the existing expander owner, SPV plan, supervision state machine,
-transport checkpoints, containment and disarm/shutdown machinery without
-copying vendor code. The TPS65186 autonomous-protection versus host-dependent
-PGOOD discussion refers to the existing TI SLVSB04A documentation reference
-in [archive/power-performance-audit.md](archive/power-performance-audit.md)
-and [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md).
-No restricted code, waveform or register sequence was imported. Host/target
-checks and exact `590b88d` staged panel-off/logic-only plus powered A/B
-evidence are recorded in [simple-IRQ evidence](evidence/simple-irq-scan/README.md);
-remaining physical/async/visual gates are not claimed
-([PGOOD supervision](pgood-supervision.md)).
+Original Apache-2.0 implementation in the supervision selection, board
+initialization, optical lifecycle/tests and demo boot selection; it reuses
+the existing expander owner, SPV plan, supervision state machine, transport
+checkpoints, containment and disarm/shutdown machinery without copying vendor
+code. The normal API selects it when optional IRQ resources are supplied and
+retains validated polling otherwise; the recorded shadow/fixture/A-B paths
+remain diagnostics/archived comparisons. The TPS65186 autonomous-protection
+versus host-dependent PGOOD discussion refers to the existing TI SLVSB04A
+documentation reference in
+[archive/power-performance-audit.md](archive/power-performance-audit.md) and
+[archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md). No
+restricted code, waveform or register sequence was imported. Operator visual
+acceptance is limited to exact tested source `590b88d`; final consolidated
+`3e5b475` staged/powered verification is documented in
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md), and remaining
+physical/async/analog gates are not claimed. The maintainer accepted the
+deferred-fault coverage trade-off with no in-scan heartbeat/further routine
+reads ([PGOOD supervision](pgood-supervision.md)).
 
 ## Explicit optical proof of concept
 
