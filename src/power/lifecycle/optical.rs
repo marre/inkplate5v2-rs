@@ -2,10 +2,14 @@
 
 //! Powered explicit optical refresh orchestration.
 //!
-//! Reuses the existing logic activation, checked bias ramp, frame-boundary
-//! PMIC/expander verification, shared SPV transitions and ordered shutdown.
-//! The explicit scan engine supplies vertical CKV, row streams and frame
-//! boundary handover; no legacy transport behavior is changed.
+//! Reuses the existing logic activation, checked bias ramp, shared SPV plan
+//! and ordered shutdown. With IRQ resources the normal supported path writes
+//! one verified cached SPV value per transition with bounded IRQ checkpoints,
+//! no intermediate frame audits and one final full audit; omitting IRQ
+//! resources retains the validated polled path with its frame-boundary checks
+//! and six-transaction SPV transitions. The explicit scan engine supplies
+//! vertical CKV, row streams and frame boundary handover; no legacy transport
+//! behavior is changed.
 
 use super::super::supervision::{IrqLine, MonitorFault, MonitorPhase, SupervisionError};
 #[cfg(any(test, feature = "diagnostics"))]
@@ -278,15 +282,17 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
     }
 
     /// One blocking powered refresh under a single verified power cycle.
-    /// Rail state is verified fresh before the first frame and after every
-    /// frame. Because no expander or PMIC write occurs between a frame's
-    /// post-frame check and the next frame's start, that single check also
-    /// covers the next frame's pre-scan state instead of repeating an
-    /// identical back-to-back snapshot. Failures retain the primary error
-    /// and complete cleanup, never retrying or rearming. A successful
-    /// verified shutdown ends the active session and returns the controller
-    /// to Idle for another explicit refresh reusing the persistent DMA
-    /// storage; any fault remains Faulted and requires reset.
+    /// The normal IRQ-selected path verifies startup/OE and the fresh SPV
+    /// plan, runs 58 frames with cached one-write SPV transitions and bounded
+    /// IRQ checkpoints without intermediate frame audits, then performs one
+    /// full final audit before shutdown. The retained polled path verifies
+    /// fresh before frame 0 and after every frame; that single check also
+    /// covers the next pre-scan state because no expander/PMIC write
+    /// intervenes. Failures retain the primary error and complete cleanup,
+    /// never retrying or rearming. A successful verified shutdown ends the
+    /// active session and returns the controller to Idle for another explicit
+    /// refresh reusing the persistent DMA storage; any fault remains Faulted
+    /// and requires reset.
     pub(crate) fn refresh_explicit_observed<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,

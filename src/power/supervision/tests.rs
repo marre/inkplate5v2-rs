@@ -1089,6 +1089,7 @@ fn spv_fault_matrix_at_every_transaction_boundary() {
             &[false, true, true, true, false],
         ),
     ];
+
     for &(variant, kind, expected) in expectations {
         assert_eq!(
             expected.len(),
@@ -1110,4 +1111,17 @@ fn spv_fault_matrix_at_every_transaction_boundary() {
             );
         }
     }
+}
+
+#[test]
+fn default_board_selection_uses_simple_irq_with_tokens_and_polled_without() {
+    let selected = SelectedSupervision::from_optional_irq(Some(NoIrq));
+    assert!(selected.selected());
+    assert!(selected.simple_scan());
+    let polled = SelectedSupervision::from_optional_irq(None::<NoIrq>);
+    assert!(!polled.selected());
+    assert!(!polled.simple_scan());
+    let shadow = SelectedSupervision::irq(NoIrq);
+    assert!(shadow.selected());
+    assert!(!shadow.simple_scan());
 }

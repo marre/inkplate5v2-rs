@@ -920,6 +920,13 @@ impl<L: IrqLine> SelectedSupervision<L> {
         }
     }
 
+    pub(crate) fn from_optional_irq(line: Option<L>) -> Self {
+        match line {
+            Some(line) => Self::simple_irq(line),
+            None => Self::polled(),
+        }
+    }
+
     pub(crate) fn selected(&self) -> bool {
         self.inner.is_some()
     }

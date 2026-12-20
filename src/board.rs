@@ -126,24 +126,28 @@ impl<'d> Inkplate5V2<'d> {
     /// Initialize I2C first, then inspect/contain retained power and verify
     /// standby before configuring detached scan pads. Never requests HV.
     /// On failure the board retains its resources and cannot refresh.
+    ///
+    /// Supplying the optional PGOOD IRQ resources selects the verified
+    /// startup -> cached-SPV/IRQ-supervised scan -> verified-shutdown normal
+    /// path; omitting them selects the validated polled path. Selection is
+    /// fixed before any power-up and never switches under bias.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
         self.initialize_with_policy(false)
     }
 
-    /// Diagnostics-only opt-in for the isolated simple IRQ scan experiment:
-    /// verified startup/OE/final audit with cached one-write SPV transitions
-    /// and IRQ-only scan checkpoints. Requires the optional IRQ tokens and is
-    /// selected before any power-up; never switches live.
+    /// Diagnostics-only comparison selection for the archived IRQ-shadow
+    /// control. Normal applications must use [`Self::initialize`], which
+    /// selects the supported simple IRQ policy when tokens are supplied.
     #[cfg(feature = "diagnostics")]
-    pub fn initialize_simple_irq(&mut self) -> Result<(), BoardInitError> {
+    pub fn initialize_shadow_irq(&mut self) -> Result<(), BoardInitError> {
         self.initialize_with_policy(true)
     }
 
-    fn initialize_with_policy(&mut self, simple_scan: bool) -> Result<(), BoardInitError> {
+    fn initialize_with_policy(&mut self, shadow_irq: bool) -> Result<(), BoardInitError> {
         if !matches!(self.owned.as_ref(), Some(Owned::Pending(_))) {
             return Err(BoardInitError(InitCause::InvalidState));
         }
-        if simple_scan
+        if shadow_irq
             && matches!(
                 self.owned.as_ref(),
                 Some(Owned::Pending(resources)) if resources.pgood_interrupt.is_none()
@@ -170,13 +174,16 @@ impl<'d> Inkplate5V2<'d> {
                 return Err(BoardInitError(InitCause::Bus(error)));
             }
         };
-        // Select polled, IRQ shadow or simple IRQ once, before panel power-up.
-        let supervision = match (bus.pgood_interrupt, simple_scan) {
-            (Some(resources), true) => {
-                SelectedSupervision::simple_irq(TargetIrqLine::new(resources))
+        // Select polled or the supported simple IRQ path once, before panel
+        // power-up. The archived shadow path is diagnostics-only.
+        let line = bus.pgood_interrupt.map(TargetIrqLine::new);
+        let supervision = if shadow_irq {
+            match line {
+                Some(line) => SelectedSupervision::irq(line),
+                None => unreachable!("IRQ tokens checked before initialization"),
             }
-            (Some(resources), false) => SelectedSupervision::irq(TargetIrqLine::new(resources)),
-            (None, _) => SelectedSupervision::polled(),
+        } else {
+            SelectedSupervision::from_optional_irq(line)
         };
         self.owned = Some(Owned::Controller(Controller::new_supervised(
             i2c,

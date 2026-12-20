@@ -55,7 +55,7 @@ fn main() -> ! {
     let selection = {
         let _ = writeln!(
             serial,
-            "Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SIMPLE (default IRQ after 2000 ms)"
+            "Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SHADOW (default IRQ after 2000 ms)"
         );
         let start = esp_hal::time::Instant::now();
         let mut selected = None;
@@ -75,8 +75,8 @@ fn main() -> ! {
                         if !boot_overflow && boot_len != 0 {
                             match &boot_line[..boot_len] {
                                 b"INIT POLLED" => selected = Some(0u8),
-                                b"INIT IRQ" => selected = Some(1u8),
-                                b"INIT SIMPLE" => selected = Some(2u8),
+                                b"INIT IRQ" | b"INIT SIMPLE" => selected = Some(1u8),
+                                b"INIT SHADOW" => selected = Some(2u8),
                                 _ => {
                                     let _ = writeln!(serial, "Invalid boot selection");
                                 }
@@ -102,7 +102,7 @@ fn main() -> ! {
             match selection {
                 0 => "POLLED",
                 1 => "IRQ",
-                _ => "SIMPLE",
+                _ => "SHADOW",
             }
         );
         selection
@@ -143,7 +143,7 @@ fn main() -> ! {
     let result = if selection == 2 {
         #[cfg(feature = "diagnostics")]
         {
-            board.initialize_simple_irq()
+            board.initialize_shadow_irq()
         }
         #[cfg(not(feature = "diagnostics"))]
         {
