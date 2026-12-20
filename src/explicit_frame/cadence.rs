@@ -229,6 +229,28 @@ impl ProgressWatch {
         }
         Ok(BLOCK_US - us)
     }
+
+    /// Completion-wait progress check. Called while total EOF is clear; any
+    /// descriptor advance restarts the stall window. Once total EOF is set,
+    /// the caller uses the completion predicate instead.
+    pub(crate) fn observe_completion(
+        &mut self,
+        us: u64,
+        descriptor: u32,
+    ) -> Result<(), TimingFault> {
+        if us < self.last_progress_us {
+            return Err(TimingFault::Clock);
+        }
+        if descriptor != self.descriptor {
+            self.descriptor = descriptor;
+            self.last_progress_us = us;
+        }
+        if us.saturating_sub(self.last_progress_us) >= PROGRESS_STALL_US {
+            Err(TimingFault::Stall)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 /// Diagnostic envelope only. Allow one microsecond of timestamp quantization
@@ -290,6 +312,28 @@ mod tests {
         assert_eq!(launch_wait(u64::MAX, u64::MAX), Ok(LaunchWait::Ready));
         assert_eq!(launch_wait(u64::MAX, 0), Err(Handoff));
         assert_eq!(spin_result(u64::MAX, u64::MAX), Ok(()));
+    }
+
+    #[test]
+    fn completion_watch_enforces_stall_until_total_eof() {
+        let mut watch = ProgressWatch::new(0x3ffb_8a00);
+        assert_eq!(watch.observe_completion(100, 0x3ffb_8a54), Ok(()));
+        assert_eq!(watch.observe_completion(599, 0x3ffb_8a54), Ok(()));
+        assert_eq!(
+            watch.observe_completion(600, 0x3ffb_8a54),
+            Err(TimingFault::Stall)
+        );
+        assert_eq!(watch.observe_completion(600, 0x3ffb_8aa8), Ok(()));
+        assert_eq!(
+            watch.observe_completion(50, 0x3ffb_8aa8),
+            Err(TimingFault::Clock)
+        );
+        let mut final_block = ProgressWatch::new(0x3ffb_9a60);
+        assert_eq!(
+            final_block.observe_completion(500, 0x3ffb_9a60),
+            Err(TimingFault::Stall)
+        );
+        assert_eq!(final_block.observe_completion(500, 0), Ok(()));
     }
 
     #[test]

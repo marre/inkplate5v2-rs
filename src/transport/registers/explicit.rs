@@ -5,7 +5,9 @@
 use super::{TransferError, now_us, request_link_stop, reset_stopped_with};
 use crate::{
     dma_poll::{PollError, completed, wait, wait_edge},
-    explicit_frame::{Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, clock_matches},
+    explicit_frame::{
+        Plan, ROW_STREAM_BYTES, STAGED_BYTES, STREAM_BYTES, cadence::ProgressWatch, clock_matches,
+    },
     transport::DetachedScan,
 };
 use core::sync::atomic::{AtomicU32, Ordering, fence};
@@ -210,33 +212,58 @@ impl DetachedScan<'_> {
     fn finish_chain_observed(
         &mut self,
         start: u64,
-        observe: impl FnMut(Option<u64>),
+        mut progress: Option<&mut ProgressWatch>,
+        frame_index: usize,
+        block: usize,
     ) -> Result<(u64, u64), TransferError> {
         let regs = I2S1::regs();
-        let observe = core::cell::RefCell::new(observe);
-        wait_edge(
-            start,
-            CHAIN_TIMEOUT_US,
-            || {
-                let now = now_us();
-                observe.borrow_mut()(Some(now.saturating_sub(start)));
-                now
-            },
-            || {
-                observe.borrow_mut()(None);
-                let raw = regs.int_raw().read();
-                completed(
-                    raw.out_total_eof().bit_is_set(),
-                    regs.state().read().tx_idle().bit_is_set(),
-                    raw.out_dscr_err().bit_is_set(),
-                )
-            },
-            || {},
-        )
-        .map_err(TransferError::Poll)?;
+        let mut completed_ok = false;
+        for index in 1..=1_000_000usize {
+            let raw = regs.int_raw().read();
+            if raw.out_dscr_err().bit_is_set() {
+                return Err(TransferError::Poll(PollError::Descriptor));
+            }
+            let total_eof = raw.out_total_eof().bit_is_set();
+            if completed(total_eof, regs.state().read().tx_idle().bit_is_set(), false)
+                .map_err(TransferError::Poll)?
+            {
+                completed_ok = true;
+                break;
+            }
+            if !total_eof {
+                if let Some(watch) = progress.as_mut() {
+                    let used = now_us()
+                        .checked_sub(start)
+                        .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+                    let current = regs.outlink_dscr().read().bits();
+                    watch.observe_completion(used, current).map_err(|reason| {
+                        TransferError::CycleTiming {
+                            frame: frame_index,
+                            block,
+                            reason,
+                            us: used,
+                        }
+                    })?;
+                }
+            }
+            if index % 256 == 0 {
+                let elapsed = now_us()
+                    .checked_sub(start)
+                    .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+                if elapsed >= CHAIN_TIMEOUT_US {
+                    return Err(TransferError::Poll(PollError::Timeout));
+                }
+            }
+        }
+        if !completed_ok {
+            return Err(TransferError::Poll(PollError::Timeout));
+        }
         let complete_us = now_us()
             .checked_sub(start)
             .ok_or(TransferError::Poll(PollError::ClockRegressed))?;
+        if complete_us >= CHAIN_TIMEOUT_US {
+            return Err(TransferError::Poll(PollError::Timeout));
+        }
         request_link_stop();
         regs.conf().modify(|_, w| w.tx_start().clear_bit());
         wait(CHAIN_TIMEOUT_US, now_us, || {

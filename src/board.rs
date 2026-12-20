@@ -115,8 +115,11 @@ impl<'d> Inkplate5V2<'d> {
     /// standby before configuring detached scan pads. Never requests HV.
     /// On failure the board retains its resources and cannot refresh.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
-        let Some(Owned::Pending(resources)) = self.owned.take() else {
+        if !matches!(self.owned.as_ref(), Some(Owned::Pending(_))) {
             return Err(BoardInitError(InitCause::InvalidState));
+        }
+        let Some(Owned::Pending(resources)) = self.owned.take() else {
+            unreachable!("checked pending resources");
         };
         let (bus, scan) = transport::split(resources);
         let config = Config::default()

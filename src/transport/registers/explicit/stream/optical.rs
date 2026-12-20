@@ -188,7 +188,7 @@ impl DetachedScan<'_> {
             )
             .map_err(explicit)?;
         let _ = self
-            .finish_chain_observed(launch.start, |_| {})
+            .finish_chain_observed(launch.start, None, 0, 0)
             .map_err(explicit)?;
         let observed = I2S1::regs().out_eof_des_addr().read().bits();
         if observed != descriptor as u32 {
@@ -373,7 +373,7 @@ impl DetachedScan<'_> {
                     .map_err(explicit)?;
                 let start = launch.start;
                 let (complete, _) = self
-                    .finish_chain_observed(start, |_| {})
+                    .finish_chain_observed(start, None, frame_index, 0)
                     .map_err(explicit)?;
                 let observed = I2S1::regs().out_eof_des_addr().read().bits();
                 if observed != expected {
@@ -488,13 +488,13 @@ impl DetachedScan<'_> {
                         .map_err(explicit)?;
                     let start = launch.start;
                     origin.get_or_insert(start);
+                    let regs = I2S1::regs();
+                    let launched = CycleStatus::capture(
+                        regs.int_raw().read().bits(),
+                        regs.state().read().bits(),
+                    );
+                    let mut progress = ProgressWatch::new(launched.current);
                     if block + 1 < blocks {
-                        let regs = I2S1::regs();
-                        let launched = CycleStatus::capture(
-                            regs.int_raw().read().bits(),
-                            regs.state().read().bits(),
-                        );
-                        let mut progress = ProgressWatch::new(launched.current);
                         let begin = now_us();
                         fill(
                             inactive,
@@ -532,7 +532,7 @@ impl DetachedScan<'_> {
                         cycle.min_margin_us = cycle.min_margin_us.min(remaining);
                     }
                     let (complete, _) = self
-                        .finish_chain_observed(start, |_| {})
+                        .finish_chain_observed(start, Some(&mut progress), frame_index, block)
                         .map_err(explicit)?;
                     last_stop = Some(now_us());
                     let observed = I2S1::regs().out_eof_des_addr().read().bits();
