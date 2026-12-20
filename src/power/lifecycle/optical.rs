@@ -75,7 +75,6 @@ pub(crate) enum ExplicitPgoodFixtureError<I, T> {
     Fixture(super::super::fixture::FixtureError<I>),
     Logic(ExplicitLogicError<I, T>),
     Transport { primary: T, cleanup: Cleanup<I, T> },
-    Shutdown(Cleanup<I, T>),
     Unavailable,
     Busy,
     NoAbort(Cleanup<I, T>),
@@ -725,7 +724,6 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 report.cleanup_verified = cleanup_ok;
                 Ok(report)
             }
-            Err(_) if !cleanup_ok => Err(ExplicitPgoodFixtureError::Shutdown(cleanup)),
             Err(primary) => Err(ExplicitPgoodFixtureError::Transport { primary, cleanup }),
             Ok(()) => Err(ExplicitPgoodFixtureError::NoAbort(cleanup)),
         }
@@ -770,6 +768,7 @@ mod tests {
         lose_pg_after_frame: Option<(usize, &'a Cell<bool>)>,
         irq_event: Option<(usize, &'a Cell<bool>)>,
         transport_abort_on_irq: bool,
+        signal_on_rows_supervision: Option<&'a Cell<bool>>,
     }
 
     impl<'a> MockOptical<'a> {
@@ -791,6 +790,7 @@ mod tests {
                 lose_pg_after_frame: None,
                 irq_event: None,
                 transport_abort_on_irq: false,
+                signal_on_rows_supervision: None,
             }
         }
     }
@@ -886,6 +886,9 @@ mod tests {
             supervision: &mut dyn FnMut() -> bool,
         ) -> Result<(), Self::Error> {
             if supervision() {
+                if let Some(flag) = self.signal_on_rows_supervision {
+                    flag.set(true);
+                }
                 return Err(ErrorKind::Other);
             }
             self.rows_calls += 1;
@@ -1428,6 +1431,40 @@ mod tests {
         let metrics = c.supervision_report();
         assert!(metrics.events > 0);
         assert!(metrics.line_checks > 0);
+    }
+
+    #[test]
+    fn explicit_pgood_fixture_retains_transport_error_when_cleanup_fails() {
+        use crate::power::supervision::SelectedSupervision;
+
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let fixture = FixtureShared::new();
+        let fail_cleanup = Cell::new(false);
+        let mut bus = Bus::new(&event);
+        bus.attach_fixture(&fixture);
+        bus.fail_read_when(&fail_cleanup);
+        let mut scan = MockOptical::new(&event);
+        scan.signal_on_rows_supervision = Some(&fail_cleanup);
+        let line = FixtureLine(&fixture);
+        let mut c = Controller::new_supervised(bus, scan, SelectedSupervision::irq(line));
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        c.bus.mask0 = 0xff;
+        c.bus.mask1 = 0xff;
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+
+        match c.explicit_pgood_fixture(frame, &mut delay, || time.get(), || 0) {
+            Err(ExplicitPgoodFixtureError::Transport { primary, cleanup }) => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(!cleanup.verified());
+                assert!(!cleanup.monitor.restored());
+            }
+            other => panic!("expected retained transport error with failed cleanup, got {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert!(!fixture.listening.get());
     }
 
     #[test]

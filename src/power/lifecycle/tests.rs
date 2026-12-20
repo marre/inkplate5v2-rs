@@ -104,6 +104,7 @@ pub(super) struct Bus<'a> {
     pub(super) pull_select1: u8,
     input1: u8,
     fixture: Option<&'a FixtureShared>,
+    fail_read_on: Option<&'a Cell<bool>>,
     pub(super) gate: u8,
     pub(super) mask0: u8,
     pub(super) mask1: u8,
@@ -131,6 +132,7 @@ impl<'a> Bus<'a> {
             pull_select1: 0x2a,
             input1: 0x80,
             fixture: None,
+            fail_read_on: None,
             gate: 0xfe,
             mask0: 0x80,
             mask1: 0xff,
@@ -154,6 +156,10 @@ impl<'a> Bus<'a> {
 
     pub(super) fn attach_fixture(&mut self, fixture: &'a FixtureShared) {
         self.fixture = Some(fixture);
+    }
+
+    pub(super) fn fail_read_when(&mut self, flag: &'a Cell<bool>) {
+        self.fail_read_on = Some(flag);
     }
 
     fn update_fixture_input(&mut self) {
@@ -186,7 +192,7 @@ impl I2c for Bus<'_> {
     ) -> Result<(), Self::Error> {
         match operations {
             [Operation::Write(pointer), Operation::Read(data)] => {
-                if self.fail_read {
+                if self.fail_read || self.fail_read_on.is_some_and(Cell::get) {
                     return Err(ErrorKind::Other);
                 }
                 let registers = crate::power::test_read_registers(address, pointer, data.len());
