@@ -1,5 +1,12 @@
 # Code provenance and licensing
 
+Status note (current consolidated driver, `df29cc5`): the delivered crate
+contains the explicit 16-bit DMA refresh path, power supervisor, framebuffer
+and diagnostics feature. Sections below describing retired native/experiment
+surfaces are retained as provenance and measurement history; their code is
+archived in Git/PR history and was not imported from restricted sources. The
+MIT waveform notice and Apache-2.0 original-code policy are unchanged.
+
 The project aims to distribute its original code under Apache-2.0. Compatible third-party components retain their applicable licenses and notices. This policy is a practical engineering safeguard, not a legal opinion.
 
 ## Rules

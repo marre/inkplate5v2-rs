@@ -1,45 +1,92 @@
-# Architecture decision: minimal board support package
+# Architecture
 
-Status: accepted project direction, 2026-12-13. Public signatures remain provisional until compile-checked.
-
-One Apache-2.0 no_std crate for Soldered Inkplate 5 Gen 2 (classic ESP32 WROVER-E, ED052TC4, TPS65186, PCAL6416A). First release implements the display, not a complete set of board peripherals. Compatible imported material retains its existing license.
+Status: current single-board driver (2026-12-19). The explicit 16-bit I2S1
+DMA full-grayscale refresh is the only supported display path; the native
+8-bit transport and experiment surfaces were retired in the consolidated
+integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
+[archive](archive.md).
 
 ## Boundaries
 
-- Inkplate5V2 owns the board-specific resources it needs; the application retains unused MCU peripherals. Do not take the entire esp-hal Peripherals object or call esp_hal::init internally.
-- BoardResources bundles typed display pins, I2S1, DMA_I2S1 and I2C0 with fixed board pin mapping. Exact lifetimes and DMA storage types must pass a target compile spike.
-- One internal I2C and expander owner. Display, future battery, storage and GPIO functionality borrow that owner. No separate register caches or independently operating expander drivers.
-- board.display() provides a short-lived exclusive mutable view of display operations; hardware remains owned by the board. No public raw panel power controls.
-- Frame and Framebuffer are separate, host-testable borrowed image types. Caller supplies PSRAM; caller provides DMA-capable internal memory. No required heap allocator.
-- Fixed blocking grayscale refresh, clear and explicit recovery. No previous-image storage needed. No public generic transport, refresh mode or waveform API.
-- Networking, filesystem, image decoding, scheduling, watchdog ownership and actual deep-sleep entry stay with the application. Future board sleep preparation may coordinate supported peripherals only.
+- `Inkplate5V2` owns the display board I2C0/expander/PMIC, I2S1/DMA
+  peripheral guards and all display pads. The application retains unused
+  peripherals, allocates the PSRAM framebuffer and supervises watchdog/reset.
+- One internal I2C owner (400 kHz) and one expander/PMIC state machine; no
+  raw bus, release or power API is public.
+- `Framebuffer`/`Frame` are portable borrowed image views with no allocator.
+- Blocking full refresh only: no partial refresh, async engine, other panels
+  or generic transport abstraction. `diagnostics` is an opt-in build surface,
+  not a second driver.
 
-## Internal modules (provisional)
+## Modules
 
-    src/
-      lib.rs
-      board.rs
-      resources.rs
-      framebuffer.rs
-      error.rs
-      display/
-        mod.rs
-        refresh.rs
-        waveform/
-        encoder.rs
-        timing.rs
-        i2s.rs
-      hardware/
-        mod.rs
-        pcal6416a.rs
-        tps65186.rs
+```
+src/
+  lib.rs             public exports; feature gating
+  framebuffer.rs     Gray4 image views + embedded-graphics target
+  resources.rs       typed board peripheral tokens
+  board.rs           Initialize/Display/refresh/recover/state; diagnostics hooks
+  waveform/          MIT-derived waveform table + positioned pair tables
+  scanline.rs        row bit reversal + test reference packer
+  explicit_frame.rs  row stream format, uniform/image plan, LUT4 fill
+    cadence.rs       paced slots, progress watchdog, timing bounds
+    word.rs          positioned LUT4 kernel/tables
+  refresh_plan.rs    48 cleaning + 9 image + 1 park fixed plan
+  timing.rs          vertical-start/row/settle step sequences
+  dma_poll.rs        bounded DMA idle/EOF polling with finite cap
+  power.rs           expander snapshot/observation/latch policy
+    pgood.rs, cold_start.rs, standby.rs, logic.rs, bias.rs,
+    containment.rs, discharge.rs, recovery.rs
+    lifecycle.rs     controller state, preparation, cleanup/recovery
+    lifecycle/optical.rs  explicit refresh orchestration + diagnostics
+  transport.rs       DetachedScan/ScanSlot, persistent session DMA state
+    transport/pins.rs       board GPIO routing, CKV GPIO/I2S handover
+    transport/registers.rs  I2S1 profile, stop/verify, IRAM clock helper
+    explicit.rs             static DMA storage, descriptor chains, profiles
+    stream.rs / optical.rs  paced slots, LUT4 fill, powered frame engine
+```
 
-Do not create empty modules for planned peripherals. Keep internal mock interfaces narrow. Gate actual ESP32 implementation separately from portable host image/encoder tests; do not make a host-only build pretend to drive hardware. Isolate unsafe register access and audit it; the current scaffold forbids unsafe code until that boundary is implemented.
+## Explicit refresh path
+
+`Controller::initialize` verifies retained power/standby and prepares the
+detached transport. `Display::refresh` invokes the explicit lifecycle:
+logic supply/clock gate activation -> expander checks -> explicit I2S
+profile -> 12-lane route -> persistent DMA claim -> pre-roll idle word ->
+checked bias ramp -> OE activation -> 58 frames -> ordered shutdown ->
+`optical_end_session` -> Idle.
+
+- **Persistent DMA storage:** HAL static cells initialize one arena and
+  descriptor array once per boot. A global `CLAIMED` guard holds ownership;
+  an active-session flag gates reuse only after verified stop/detach and
+  shutdown. Any fault retains Faulted and storage; reset is required.
+- **Frames:** Each frame has a full rail/expander/PMIC check after it; frame
+  0 also has a fresh pre-check, and each post-check covers the next frame's
+  pre-state because no expander/PMIC write intervenes. Uniform frames submit
+  one 720-row finite chain. Image frames use two alternating 24-row slots
+  with a shared timing filler (910 pairs/row-equivalent total cadence),
+  1911 us blocks on 2120 us slots; progress is descriptor advance (including
+  to 0), with 500 us stall bound; total EOF/TX idle/stop/final-EOF are
+  required completion evidence.
+- **Vertical sequence:** GPIO CKV direct edges with shared-I2C SPV
+  transitions (six-transaction scan-only read/write/readback; full config
+  checks at frame boundaries), then checked switch of CKV from GPIO high to
+  I2S DATA18 already high. Row stream uses 336 clocks (320 low SPH + 16
+  padding) and fixed LE tail. No waveform or row-timing changes.
+- **Shutdown/faults:** suppression first, DMA stop/detach, ordered
+  request/discharge/500 ms settle/ENABLE clear/PMIC sleep/clock gate, final
+  snapshots. Recovery is explicit and never rearms. Primary and cleanup
+  errors are retained.
+- **Diagnostics:** `refresh_profiled` records phases after verified shutdown;
+  `explicit_logic_check` performs a routed 30-block LUT4 frame with bias/OE/
+  GMODE/SPV inactive and ends Faulted.
 
 ## Safety and verification
 
-Preflight must establish a verified digital idle/off state, not assume a fresh object implies fresh hardware. Handle retained state after reset. Every powered operation must attempt shutdown on failure, preserve original error plus cleanup status, and prevent further scan attempts after faults until explicit recovery succeeds. Bounded I2C/DMA waits and explicit timing guards are required. No factory VCOM or EEPROM modifications. Do not change unrelated expander bits, direction, pull or latch settings. No powered panel until staged logic and bias checks plus explicit operator authorization. Host tests and digital PGOOD do not prove physical voltage or edge timing. Keep existing validated performance and electrical behavior; optimization is later work.
-
-See [API contract](api.md), [resource map](board-resources.md), [roadmap](roadmap.md), [provenance](provenance.md), and [authorship audit](epdpi-authorship-audit.md).
-
-See [scan verification investigation](scan-verification.md) for proposed verification scopes and the four/five-transaction SPV trade-off. This is a design investigation, not a relaxation of the implemented safety contract.
+All hardware state is fail-closed: unknown controls/configuration are not
+written; bounded I2C/DMA waits and finite poll caps apply; unverified
+shutdown is not off; reset is not proof of power-down. PGOOD and PMIC checks
+are digital, not rail-voltage measurements. The ED052TC4 XSTL hold conflict
+is documented in [panel timing](panel-timing.md). Host tests cover pure
+encoding/packing, power sequences, failure injection, SPV order, pacing and
+session reuse; device evidence is in [evidence/integration](evidence/integration/README.md)
+and [HISTORY](../HISTORY.md).

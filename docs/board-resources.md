@@ -21,7 +21,7 @@ Scope: stock jumper configuration, hardware design V1.1.0 at [7450a321](https://
 | Radio, timers, remaining non-reserved peripheral tokens | Application | Not consumed by BSP |
 | Flash/PSRAM-associated pins | Module internal | Never treat as general-purpose free pins |
 
-Pins not consumed are not necessarily physically free. Document reserved connections; never configure other board pins incidentally. DMA storage must reside in appropriate internal memory; image can reside in PSRAM.
+Pins not consumed are not necessarily physically free. Document reserved connections; never configure other board pins incidentally. The BSP owns persistent static internal DMA arena (73,728 B), descriptor array (720 entries) and timing/LUT storage; the application supplies only the 460,800-byte PSRAM framebuffer. Unused resources remain with the application.
 
 ## Shared I2C and expander
 

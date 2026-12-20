@@ -1,3 +1,5 @@
+> **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
+
 # Explicit uniform logic-only qualification
 
 **Logic-only counts pass for 1, 2, 3, 4, 8, 16, 32 and 720 rows, and
@@ -148,7 +150,7 @@ verify every expected count and Plan entry/boundary.
 In pinned [esp-hal 7d89def](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/pcnt/unit.rs#L93-L173),
 `Unit::new` clears CONF0. This leaves both limit enables clear, the
 configuration documented by `set_high_limit(None)` and
-`set_low_limit(None)` for signed wrap. [PadCounters](../src/transport/probe.rs)
+`set_low_limit(None)` for signed wrap. `PadCounters` (module retired; archived in prior branches)
 leaves those limits disabled and reads the signed count as `u16`.
 For example, 241920 CL edges leave 45312 (signed −20224). An error
 of 65536 edges is invisible in that channel. Shorter runs cannot certify
@@ -177,8 +179,8 @@ including partially installed routes. Error containment releases GPIO0 first.
 The native transport is unchanged. Readback cannot establish physical
 handover behavior.
 
-The [controller](../src/power/lifecycle/uniform.rs) and
-[chain adapter](../src/transport/registers/explicit/uniform.rs) sample
+The controller (`uniform.rs`, retired and archived in prior branches) and
+chain adapter (`registers/explicit/uniform.rs`, retired and archived in prior branches) sample
 without clearing between checks:
 
 | Checkpoint | Required totals | Failure |
@@ -1049,3 +1051,4 @@ operation including logic cleanup). Normal and inverted `DETACHED CYCLE`
 also passed 58 frames / 319 blocks (see
 [optical evidence](evidence/explicit-optical-poc/README.md)). No powered
 or optical test followed.
+

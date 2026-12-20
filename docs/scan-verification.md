@@ -1,3 +1,5 @@
+> **Historical investigation plus implemented explicit-path optimization.** The generic multi-I2S/native proposals are archived; the six-transaction SPV path and shared frame-boundary check are in the current explicit driver. See [HISTORY.md](../HISTORY.md) and [panel timing](panel-timing.md).
+
 # Scan verification investigation
 
 Status: investigation 2026-12-16; explicit optical path optimization
@@ -171,3 +173,4 @@ may affect physical waveform behavior even with unchanged programmed guards.
 Original investigation followed no restricted implementation source and
 changed documentation only. The 2026-12-19 explicit optical path changes are
 recorded above and remain gated by review and device evidence.
+

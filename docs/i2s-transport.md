@@ -1,3 +1,5 @@
+> **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
+
 # Classic ESP32 I2S1 transport
 
 Use the unmodified esp-hal revision [7d89defe15b838fd0171f168c84c5d684748b65a](https://github.com/esp-rs/esp-hal/tree/7d89defe15b838fd0171f168c84c5d684748b65a).
@@ -162,3 +164,4 @@ ordered shutdown remain in `power/lifecycle`. See
 [related evidence](evidence/explicit-optical-poc/README.md) and
 [panel timing](panel-timing.md#powered-explicit-vertical-and-handover-contract).
 No powered visual result is recorded yet.
+

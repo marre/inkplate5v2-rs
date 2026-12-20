@@ -1,0 +1,174 @@
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01cbch (  7356) map
+I (75) esp_image: segment 1: paddr=00011ce4 vaddr=3ffb0000 size=006c4h (  1732) load
+I (81) esp_image: segment 2: paddr=000123b0 vaddr=40080000 size=02800h ( 10240) load
+I (92) esp_image: segment 3: paddr=00014bb8 vaddr=00000000 size=0b460h ( 46176)
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=181e4h ( 98788) map
+I (148) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+
+
+[2026-12-19T11:07:18Z collected, STATUS]
+State: Idle
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01cbch (  7356) map
+I (75) esp_image: segment 1: paddr=00011ce4 vaddr=3ffb0000 size=006c4h (  1732) load
+I (81) esp_image: segment 2: paddr=000123b0 vaddr=40080000 size=02800h ( 10240) load
+I (92) esp_image: segment 3: paddr=00014bb8 vaddr=00000000 size=0b460h ( 46176)
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=181e4h ( 98788) map
+I (148) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+
+
+[2026-12-19T11:07:19Z collected, ARM LOGIC NORMAL]
+Logic check: Ok(ExplicitLogicReport { idle_pads: 2, begin_pads: 2, vertical_pads: 10, handover_pads: 10, rows_pads: 2, second_begin_pads: 2, blocks: 30, max_refill_us: 1781, min_margin_us: 40, max_late_us: 1, max_handoff_us: 172 }); 675543 us; state=Faulted
+Logic check is terminal; reset required
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01cbch (  7356) map
+I (75) esp_image: segment 1: paddr=00011ce4 vaddr=3ffb0000 size=006c4h (  1732) load
+I (81) esp_image: segment 2: paddr=000123b0 vaddr=40080000 size=02800h ( 10240) load
+I (92) esp_image: segment 3: paddr=00014bb8 vaddr=00000000 size=0b460h ( 46176)
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=181e4h ( 98788) map
+I (148) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+
+
+[2026-12-19T11:07:22Z collected, ARM LOGIC INVERT]
+Logic check: Ok(ExplicitLogicReport { idle_pads: 2, begin_pads: 2, vertical_pads: 10, handover_pads: 10, rows_pads: 2, second_begin_pads: 2, blocks: 30, max_refill_us: 1780, min_margin_us: 40, max_late_us: 1, max_handoff_us: 173 }); 675548 us; state=Faulted
+Logic check is terminal; reset required
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01cbch (  7356) map
+I (75) esp_image: segment 1: paddr=00011ce4 vaddr=3ffb0000 size=006c4h (  1732) load
+I (81) esp_image: segment 2: paddr=000123b0 vaddr=40080000 size=02800h ( 10240) load
+I (92) esp_image: segment 3: paddr=00014bb8 vaddr=00000000 size=0b460h ( 46176)
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=181e4h ( 98788) map
+I (148) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+
+
+[2026-12-19T11:07:25Z collected, ARM PROFILED NORMAL]
+Refresh: Ok(()); 2507167 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2507079 power_up=85442 scan=1721945 shutdown=699692 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 2400, setup_us: 94595, spv_us: 79913, rows_us: 851841, settle_us: 11672, rail_after_us: 120762 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 39978, spv_us: 15895, rows_us: 572359, settle_us: 2570, rail_after_us: 24901 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1721941 max_refill_us=1683 max_late_us=1 min_margin_us=160 max_handoff_us=177 uniform_range_us=[21997, 24837] image_range_us=[71033, 71396]
+Refresh complete; board Idle and ready for another refresh
+
+
+[2026-12-19T11:07:29Z collected, STATUS]
+State: Idle
+
+
+[2026-12-19T11:07:29Z collected, ARM PROFILED INVERT]
+Refresh: Ok(()); 2507144 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2507056 power_up=85403 scan=1721961 shutdown=699692 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 2401, setup_us: 94596, spv_us: 79911, rows_us: 851839, settle_us: 11671, rail_after_us: 120762 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 39988, spv_us: 15895, rows_us: 572364, settle_us: 2573, rail_after_us: 24900 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1721957 max_refill_us=1701 max_late_us=1 min_margin_us=141 max_handoff_us=177 uniform_range_us=[21997, 24836] image_range_us=[71033, 71398]
+Refresh complete; board Idle and ready for another refresh
+
+
+[2026-12-19T11:07:33Z collected, STATUS]
+State: Idle
+
+
+[2026-12-19T11:07:33Z collected, ARM PROFILED NORMAL]
+Refresh: Ok(()); 2507144 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2507056 power_up=85402 scan=1721962 shutdown=699692 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 2400, setup_us: 94595, spv_us: 79913, rows_us: 851841, settle_us: 11672, rail_after_us: 120762 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 39988, spv_us: 15895, rows_us: 572364, settle_us: 2573, rail_after_us: 24900 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1721958 max_refill_us=1701 max_late_us=1 min_margin_us=141 max_handoff_us=177 uniform_range_us=[21997, 24837] image_range_us=[71033, 71398]
+Refresh complete; board Idle and ready for another refresh
+
+
+[2026-12-19T11:07:37Z collected, STATUS]
+State: Idle

@@ -1,3 +1,5 @@
+> **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
+
 # Explicit-clock frame engine
 
 The [Evenodd startup fix](#evenodd-device-results) passed all 21 detached
@@ -935,3 +937,4 @@ fault occurred. See
 inspected both physical images and reported that they look acceptable
 ("I think it looks ok"); formal optical/electrical measurement remains
 open. See [RESULT.md](evidence/explicit-optical-poc/RESULT.md).
+
