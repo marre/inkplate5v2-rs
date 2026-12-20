@@ -818,10 +818,19 @@ impl<L: IrqLine> PgoodSupervisor<L> {
         let event_on_entry = line_before.event_against(baseline) || status_before_event;
         let prior_event = self.first_event.take();
 
-        self.line.disarm();
+        // Keep MCU edge capture active while the expander is masked and
+        // unlatched so a PGOOD pulse during restoration cannot lose both its
+        // sticky MCU evidence and its soon-masked expander status.
         let restore = self.restore_unarmed(bus);
         let status_after = read_pair(bus, PGOOD_INTERRUPT_STATUS).map_err(RestoreError::Bus);
-        let line_after = self.line.observe();
+        let line_active = self.line.observe();
+        self.line.disarm();
+        let line_post = self.line.observe();
+        let line_after = if line_active.event_against(baseline) {
+            line_active
+        } else {
+            line_post
+        };
 
         let mut new_event = armed_on_entry && event_on_entry;
         if let Ok(status) = status_after
@@ -829,7 +838,11 @@ impl<L: IrqLine> PgoodSupervisor<L> {
         {
             new_event = true;
         }
-        if armed_on_entry && (status_after.is_err() || line_after.event_against(baseline)) {
+        if armed_on_entry
+            && (status_after.is_err()
+                || line_active.event_against(baseline)
+                || line_post.event_against(baseline))
+        {
             new_event = true;
         }
 

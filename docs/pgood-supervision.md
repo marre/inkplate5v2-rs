@@ -136,9 +136,11 @@ dispatcher.
    configured monitor cannot delay urgent suppression, while POR/unknown
    configs still refuse writes; a failed cleanup status read is recorded as
    an event plus a retained cleanup error so urgent suppression/shutdown can
-   continue while `verified` stays false), unlisten/clear MCU line,
-   mask P0.7 then clear P0.7 latch with readback and verify unarmed
-   configuration, quiesce transport, ordered recovery/shutdown. Events before
+   continue while `verified` stays false), mask P0.7 then clear the P0.7
+   latch with readback and verify unarmed configuration while MCU edge
+   capture remains active, retain the final pending/sticky/line evidence,
+   then unlisten/clear the MCU line, quiesce transport, ordered
+   recovery/shutdown. Events before
    or during disarming are retained; any event, failed disarm restore or
    failed audit prevents refresh success. Recovery still attempts shutdown
    after a failed suppression; a failed disarm leaves ordinary snapshots

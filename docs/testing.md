@@ -44,7 +44,7 @@ updates preserving unrelated bits, transaction-boundary I2C/event/POR
 injection, status/input ACK races, arm-before-OE/disarm-before-shutdown
 lifecycle and repeated sessions, and baseline versus cached SPV candidates
 (concurrent overwrite and boundary coverage comparison). Current host count:
-142 library + 8 integration tests (150 per feature run).
+143 library + 8 integration tests (151 per feature run).
 
 ## Device procedure (exact ELF)
 

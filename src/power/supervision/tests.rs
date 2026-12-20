@@ -21,6 +21,7 @@ enum FaultKind {
     MismatchedDirection,
     MismatchedInput,
     ConcurrentOutput,
+    PgoodPulse,
 }
 
 struct Shared {
@@ -134,6 +135,16 @@ impl Shared {
             FaultKind::MismatchedDirection => self.regs.borrow_mut()[0x06] = 0x7f,
             FaultKind::MismatchedInput => self.regs.borrow_mut()[0x00] ^= 0x01,
             FaultKind::ConcurrentOutput => self.regs.borrow_mut()[0x02] |= 0x80,
+            FaultKind::PgoodPulse => {
+                self.regs.borrow_mut()[PGOOD_INTERRUPT_STATUS as usize] |= PGOOD;
+                if self.listening.get() {
+                    self.pending.set(true);
+                    self.sticky.set(self.sticky.get().saturating_add(1));
+                    if self.first_cycles.get() == 0 {
+                        self.first_cycles.set(0x1234);
+                    }
+                }
+            }
         }
     }
 
@@ -205,7 +216,11 @@ impl I2c for TestBus<'_> {
                 for (i, value) in data.iter_mut().enumerate() {
                     let reg = usize::from(start) + i;
                     assert!(reg < 0x4e, "register out of range: {reg:#x}");
-                    *value = regs[reg];
+                    *value = match reg {
+                        0x4c => regs[reg] & !regs[PGOOD_INTERRUPT_MASK as usize],
+                        0x4d => regs[reg] & !regs[(PGOOD_INTERRUPT_MASK + 1) as usize],
+                        _ => regs[reg],
+                    };
                 }
                 drop(regs);
                 if start == 0x00 {
@@ -270,8 +285,7 @@ impl IrqLine for TestLine<'_> {
     fn disarm(&mut self) {
         self.0.listening.set(false);
         self.0.pending.set(false);
-        self.0.sticky.set(0);
-        self.0.first_cycles.set(0);
+        // Retain sticky/first-cycle evidence until the next controlled arm.
     }
 }
 
@@ -340,7 +354,7 @@ fn arm_rejects_stale_state_and_untrusted_configuration_without_writing() {
                 0 => shared.line_high.set(false),
                 1 => shared.pending.set(true),
                 2 => shared.sticky.set(1),
-                3 => shared.regs.borrow_mut()[PGOOD_INTERRUPT_STATUS as usize] = PGOOD,
+                3 => shared.regs.borrow_mut()[PGOOD_INTERRUPT_STATUS as usize] = 0x01,
                 4 => shared.pgood_high.set(false),
                 5 => shared.regs.borrow_mut()[PGOOD_INTERRUPT_MASK as usize] = 0,
                 6 => shared.regs.borrow_mut()[PGOOD_PULL_ENABLE as usize] = 0,
@@ -707,6 +721,44 @@ fn armed_bias_and_spv_paths_reject_events_and_preserve_unrelated_bits() {
     let regs = shared.regs.borrow();
     assert_eq!(regs[PGOOD_INPUT_LATCH as usize] & PGOOD, 0);
     assert_eq!(regs[PGOOD_INTERRUPT_MASK as usize] & PGOOD, PGOOD);
+}
+
+#[test]
+fn disarm_retains_pgood_pulse_during_configuration_restore() {
+    let dis_txs = {
+        let shared = Shared::new();
+        shared.set_biased(true);
+        let mut supervisor = PgoodSupervisor::new(TestLine(&shared));
+        let mut bus = Expander::new(TestBus(&shared));
+        supervisor.arm(&mut bus).unwrap();
+        let start = shared.tx_count.get();
+        let report = supervisor.disarm(&mut bus);
+        assert!(report.restored());
+        assert!(report.events_clean());
+        shared.tx_count.get() - start
+    };
+    for offset in 1..=dis_txs {
+        let shared = Shared::new();
+        shared.set_biased(true);
+        let mut supervisor = PgoodSupervisor::new(TestLine(&shared));
+        let mut bus = Expander::new(TestBus(&shared));
+        supervisor.arm(&mut bus).unwrap();
+        shared.fault_at.set(Some(shared.tx_count.get() + offset));
+        shared.fault_kind.set(FaultKind::PgoodPulse);
+        let report = supervisor.disarm(&mut bus);
+        assert!(report.restored(), "offset {offset}");
+        assert!(!report.events_clean(), "offset {offset}");
+        assert!(report.new_event, "offset {offset}");
+        assert!(report.first_event.is_some(), "offset {offset}");
+        assert!(
+            report.line_after.event_against(0),
+            "offset {offset}: {:?}",
+            report.line_after
+        );
+        let regs = shared.regs.borrow();
+        assert_eq!(regs[PGOOD_INPUT_LATCH as usize] & PGOOD, 0);
+        assert_eq!(regs[PGOOD_INTERRUPT_MASK as usize] & PGOOD, PGOOD);
+    }
 }
 
 #[test]
