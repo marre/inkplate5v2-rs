@@ -45,9 +45,15 @@
 - PGOOD IRQ shadow remaining gates from #65/#66/#87: asynchronous mid-DMA
   stimulus and ISR-to-transport-abort latency under DMA/cache interrupts
   (external safe fixture unavailable), PMIC fault/POR containment on a safe
-  fixture, and analog/optical qualification; the proposed simplified hybrid
-  policy needs host fault-matrix comparison and independent review before any
-  isolated opt-in experiment ([PGOOD supervision](pgood-supervision.md)).
+  fixture, and analog/optical qualification.
+- Simple IRQ scan experiment (`590b88d`, diagnostics opt-in `INIT SIMPLE`):
+  host/target verified only (152 library + 8 integration, exact 116 SPV
+  writes/24 final-audit host phase shape; projected ~1.50 s scan / ~2.29 s
+  full, not measured). Pending exact-head CI/Codex review, staged panel-off/
+  logic-only validation, fresh operator authorization and same-ELF POLLED
+  vs simple-IRQ powered A/B; decide whether the documented expander-POR/
+  IRQ-loss gap requires the 3-transaction frame heartbeat before promotion
+  ([PGOOD supervision](pgood-supervision.md), [testing](testing.md)).
 
 ## Explicit non-goals
 

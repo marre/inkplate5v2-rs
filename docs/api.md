@@ -68,6 +68,13 @@ board.display().recover();                   // containment; never rearms
   scan preparation; it never energizes HV. On error the board retains its
   resources and `state()` is Faulted (`BoardInitError` Debug retains cause).
   A HAL I2C configuration failure consumes the I2C token (reset required).
+- `Inkplate5V2::initialize_simple_irq()` (diagnostics-only opt-in experiment)
+  selects the simple IRQ scan policy before any power-up: verified
+  startup/OE bracket and fresh SPV plan, one cached SPV write per transition
+  with IRQ line/sticky checkpoints and no intermediate frame audits, one
+  final full lifecycle audit and ordered shutdown. Requires the optional IRQ
+  tokens; errors with IrqRequired otherwise. It is not a stable production
+  API and is not promoted; see [PGOOD supervision](pgood-supervision.md).
 - `BoardState` is `Uninitialized`, `Idle` or `Faulted`.
 - `Display::refresh(Frame<'_>) -> Result<(), RefreshFailure>` performs one
   blocking 58-frame explicit 16-bit DMA full grayscale refresh under one
@@ -100,11 +107,11 @@ With `diagnostics`:
   shutdown, uniform/image frame groups; rail_before is nonzero only on frame
   0, shared boundary checks count in rail_after), `CycleReport` (frame/
   block counts, ranges, refill/margin/late/handoff maxima),
-  `SupervisionReport` (selected mode, arm/disarm/checkpoint/input/line-check
-  counts and event count for the latest session; polled mode reports zero
-  counts), and `TransactionProfile` (per-phase I2C transaction counts and
-  measured arm/disarm timing). Failure evidence retains line cycle
-  timestamps. Returned only after verified shutdown.
+  `SupervisionReport` (selected mode, `simple_scan`, arm/disarm/checkpoint/
+  input/line-check counts and event count for the latest session; polled
+  mode reports zero counts), and `TransactionProfile` (per-phase I2C
+  transaction counts and measured arm/disarm timing). Failure evidence
+  retains line cycle timestamps. Returned only after verified shutdown.
 - `Display::explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
   performs a routed logic-only check (logic supply + clock gate only; bias,
   OE, GMODE and SPV inactive): samples pad masks, executes one 30-block LUT4

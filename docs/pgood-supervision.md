@@ -5,10 +5,13 @@ powered refreshes (exact `b4c27ce`; see
 [device evidence](evidence/pgood-irq/README.md)). The follow-up experiment
 source `8f74f1a` added a panel-off P1.7/GPIO34 safe fixture and a controlled
 same-ELF POLLED-vs-IRQ A/B; both passed on device (see
-[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). No asynchronous
-mid-DMA event stimulus, analog rail/pulse measurement or powered-panel fault
-injection has been run, and no check reduction or cached SPV write has been
-promoted. No hardware interlock is assumed or implemented.
+[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). A stacked
+opt-in simple IRQ scan experiment (`590b88d`) is host/target verified only
+and awaits CI/review, staged panel-off/logic-only validation and separate
+powered authorization (below). No asynchronous mid-DMA event stimulus,
+analog rail/pulse measurement or powered-panel fault injection has been run,
+and no check reduction or cached SPV write has been promoted to production.
+No hardware interlock is assumed or implemented.
 The original #66 proposal is preserved
 in [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md);
 the electrical and performance audit is in
@@ -273,12 +276,115 @@ Device results on two fresh boots (exact diagnostics ELF
 Full identities, logs, profiles and breakdown:
 [evidence/pgood-fixture-ab](evidence/pgood-fixture-ab/README.md).
 
-## Proposed simplified hybrid policy (not implemented)
+## Simple IRQ scan experiment (opt-in diagnostics, not promoted)
+
+Maintainer decision on PR #98 selected the simpler policy directly rather
+than the earlier guarded-SPV/per-frame hybrid. The isolated opt-in
+experiment implements it on `experiment/87-simple-irq-scan` (source
+`590b88d`, stacked on PR #98): `Inkplate5V2::initialize_simple_irq()` and
+demo boot command `INIT SIMPLE` select it before any power-up, alongside the
+unchanged validated polled (`INIT POLLED`) and IRQ-shadow (`INIT IRQ`)
+controls. There is no live switch or fallback. It is diagnostics-only and is
+not promoted until exact-head CI, independent Codex review, staged
+panel-off/logic-only validation and separately authorized powered A/B.
+
+Implementation reuses the existing owner, supervision, transport, fixture
+and lifecycle machinery:
+
+- **Before scan:** preflight/standby, verified refresh logic, bias ramp,
+  qualified IRQ arm, OE activation bracket and fresh verified SPV high/low
+  full-byte plan are unchanged. The plan is built only from verified
+  confirmed output state; an uncertain session cannot start.
+- **During scan:** each of the 116 SPV transitions (2/frame for 58 frames)
+  performs one cached full-byte port-0 output write with IRQ line/sticky
+  checks before and after. There is no routine SPV pre-read/readback, no
+  input ACK on the healthy path and no intermediate frame audit. The
+  existing transport line/pending/sticky checkpoints remain in place. On a
+  pre-write event, post-write event or bus write error the plan is
+  invalidated, the expander is marked uncertain, the first supervision
+  evidence and primary error are retained, no further frame work starts,
+  and the existing ordered cleanup runs. Existing waveform, 58-frame plan,
+  16 MHz CL, row cadence, timing guards, progress watchdog, 15 s scan budget
+  and urgent suppression are unchanged.
+- **After scan or fault:** one final full monitored lifecycle audit runs
+  after the last frame before the final line check and cleanup; then the
+  existing suppress-OE/GMODE-first, disarm-before-PGOOD-fall, 500 ms dwell
+  and verified-shutdown sequence remains. Primary and cleanup errors are
+  preserved, no retry/rearm occurs, and uncertainty never returns Idle or
+  reuses DMA. A failure in the final audit or cleanup still enters cleanup
+  and leaves Faulted.
+
+Host tests (`152` library + `8` integration, `160` per feature run) cover
+the exact healthy transaction sequence (116 SPV setup writes, zero
+rail_before/rows/settle frame transactions, one 24-transaction final audit
+in the simulated session, exact sum and repeatability across two refreshes),
+cached-plan invalidation on SPV line event and write error, event-evidence
+retention through cleanup, bounded transport abort, failure/cleanup paths
+and final-audit late-fault detection. Fmt, Clippy and target debug/release
+builds pass. Device identity/powered evidence is pending; no device benefit
+is claimed yet.
+
+### Credible failure modes, consequences and bounds
+
+The policy intentionally removes intermediate complete audits. It is not
+equivalent to the old policy for non-PGOOD or expander-reset faults:
+
+| Credible fault | Detection under this experiment | Consequence / containment bound |
+| --- | --- | --- |
+| PGOOD drop or TPS rail fault asserting PGOOD | Production IRQ sticky captures the falling edge; next existing transport or SPV line checkpoint aborts new work. If IRQ is lost/stuck-high/masked (including expander POR), only the final audit sees the fresh PGOOD input/rail state. | Host response is required for faults that only assert PGOOD/nINT; TPS65186 has autonomous protections (including thermal/undervoltage/VCOM fault behavior described in its datasheet), but PGOOD is not a comprehensive or minimum-pulse-width guarantee and source/gate undervoltage can remain active/recovering while PGOOD is asserted. Image may be corrupted/incomplete; the host still aborts and runs urgent suppression/ordered shutdown. Worst-case with working IRQ is the next bounded checkpoint; with lost IRQ it is the bounded scan plus final audit. No hardware interlock is assumed. |
+| Non-PGOOD PMIC fault (INT1/2 latched, PG/ENABLE mismatch without PGOOD) | Persistent state is read only by the final audit (PG/ENABLE/INT1/2), after up to the bounded scan; transient faults that clear before the audit are missed. | Rails may be out of regulation or latched for up to the bounded scan (nominal target ~1.50 s; hard scan budget 15 s) before the final audit fails and cleanup/shutdown runs. TPS internal protections may limit some faults, but PGOOD does not cover every diagnostic/analog condition; a 1.5 s faulty scan is not claimed harmless. |
+| Expander POR/reset, IRQ mask loss, stuck-high INT | PCAL POR resets output/direction/latch/pull/mask and masks INT; cached SPV writes alone cannot restore direction; the IRQ path is blind and line checks see no event. Final audit catches the configuration mismatch only after the scan. | Display controls may stop being driven/high-Z for the remaining bounded scan; paged image is corrupted. Cleanup sees untrusted config and refuses blind suppression writes; it still attempts containment/disarm/shutdown but cannot guarantee urgent OE/GMODE suppression, and verified shutdown fails. This is a serious unbounded-relative-to-frame gap under the bare policy. |
+| Stuck-low INT line | Next line checkpoint sees low/pending against baseline and fails closed immediately. | No new work; cleanup/disarm/shutdown attempted; no healthy return. |
+| Write accepted despite bus error | The SPV write error invalidates the plan/owner state and aborts; no further writes/scan frames occur. | Unknown SPV byte may have landed; image incomplete; cleanup attempts suppression/disarm/shutdown and preserves primary+cleanup; verified shutdown is required for Idle/reuse, otherwise Faulted. |
+| DMA deadline/progress/transport failure | Existing bounded transport/progress/deadline checks fail closed and invoke cleanup. | Same ordered containment; no plan reuse or retry; Faulted on uncertainty. |
+| Selected image/waveform fault | Not prevented by supervision; only power/IRQ safety is in scope. | A corrupted/incomplete image is acceptable on a fault; indefinite energized operation or success-with-uncertain-shutdown is not. |
+
+**Worst-case bounds.** With a functioning IRQ, asynchronous PGOOD/sticky
+events are detected at the next existing bounded checkpoint (host tests and
+the P1.7 panel-off fixture verify the path; asynchronous mid-DMA/pedge
+latency remains device-unmeasured). A missed/lost IRQ, non-PGOOD PMIC state
+or expander POR is detected at the final audit after the bounded scan
+(nominal ~1.50 s from the transaction reduction below, hard 15 s scan budget
+plus bounded frame/DMA progress and the independent watchdog). Expander POR
+can therefore leave display controls undriven and prevent guaranteed urgent
+suppression until final audit; this is explicitly not bounded to a single
+frame by the bare policy. If that risk is not acceptable, the smallest
+targeted check identified for review is a **3-transaction frame-boundary
+heartbeat**: read PCAL interrupt-mask pair `0x4a/0x4b`, input-latch pair
+`0x44/0x45`, and interrupt-status pair `0x4c/0x4d` (no input read/ACK),
+requiring P0.7 armed mask/latch and status zero. It detects expander
+POR/mask/latch loss and trapped PGOOD status even with a stuck-high line
+within one frame (worst measured image frame ~75.6 ms), adds 174
+transactions/refresh (~22–28 ms projected at the measured ~0.12–0.16 ms/
+transaction), and still avoids full 24-transaction audits; it would be a
+small separate reviewed addition rather than silently reinstating frame
+polling. The bare experiment retains the documented gap so its benefit and
+coverage can be judged explicitly.
+
+### Expected healthy transaction budget (not device-measured)
+
+Compared with the same-ELF `8f74f1a` A/B, the simple scan removes polled
+setup/SPV `696` transactions and post-frame/rail checks `1,044` (plus the
+frame-0 `18`), replacing them with `116` one-write SPV transitions and one
+final `24`-transaction audit; startup arm/OE and shutdown/disarm remain.
+The host test fixes the phase shape: `setup=116`, `spv=116`,
+`rail_before=0`, `rows=0`, `settle=0`, `rail_after=24` (final audit), with
+`power_up`/`shutdown` unchanged from the IRQ session. Projected total I2C is
+~`1,071` transactions versus `3,507` current IRQ and `2,626` polled. Using
+the measured per-transaction cost, this projects toward ~1.50 s scan /
+~2.29 s full versus #98 polling 1.736 s / 2.520 s (~230 ms potential gain;
+maintainer target, not a safety acceptance criterion or measured promise).
+Actual powered A/B, margins, event/cleanup state and visual confirmation
+remain pending exact-head CI/review, staged panel-off/logic-only validation
+and fresh operator authorization.
+
+## Earlier proposed hybrid policy (not implemented; superseded)
 
 The A/B result shows the IRQ shadow's cost is extra I2C communication, not
 the interrupt/GPIO checks. The validated polled path and the current
 six-transaction SPV/full-audit shadow remain unchanged until a separate
-follow-up experiment is reviewed. The proposed simpler policy is:
+follow-up experiment is reviewed. This earlier proposal is retained as
+design record but the simple experiment above is the active direction:
 
 1. **Unchanged invariants.** Keep startup/preflight, verified bias ramp,
    OE activation bracket, final full live audit, ordered shutdown/recovery,
@@ -365,8 +471,13 @@ quantified POLLED vs IRQ behavior on one unit. Remaining gates are:
    available and firmware I2C cannot safely inject a mid-row event.
 3. Analog rail behavior, physical pulse timing, optical/visual confirmation
    and the #85 XSTL hold-upper-bound question (separate scope).
-4. Review of the simplified hybrid policy above; implement only as an
-   isolated opt-in follow-up with the full host fault matrix and exact-ELF
-   staged evidence. Until then all full audits, frame checks, six-transaction
-   SPV checks and shutdown dwell stay unchanged. No deliberate powered-panel
-   brownout, POR or fault injection is authorized.
+4. Simple IRQ scan experiment (`590b88d`): exact-head host/ESP32 CI and
+   independent Codex review, staged panel-off safe fixture/logic-only
+   validation, fresh operator authorization, then same-ELF POLLED vs
+   simple-IRQ A/B normal/invert/repeat with visual confirmation, exact
+   ELF/lock/source hashes, transaction counts, margins and event/cleanup
+   state. Decide whether the documented expander-POR/IRQ-loss gap requires
+   the 3-transaction frame heartbeat before any promotion. Until review and
+   evidence, production keeps the validated polled path and shadow; the
+   earlier every-frame hybrid remains unimplemented. No deliberate
+   powered-panel brownout, POR or fault injection is authorized.

@@ -270,6 +270,21 @@ unit and limited to the documented safe fixture/A-B scope; no asynchronous
 mid-DMA pulse, analog/optical qualification, hardware interlock or check
 reduction is claimed ([fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)).
 
+## Simple IRQ scan opt-in experiment
+
+Original Apache-2.0 diagnostics-only experiment in the supervision selection,
+board initialization, optical lifecycle/tests and demo boot selection: it
+reuses the existing expander owner, SPV plan, supervision state machine,
+transport checkpoints, containment and disarm/shutdown machinery without
+copying vendor code. The TPS65186 autonomous-protection versus host-dependent
+PGOOD discussion refers to the existing TI SLVSB04A documentation reference
+in [archive/power-performance-audit.md](archive/power-performance-audit.md)
+and [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md).
+No restricted code, waveform or register sequence was imported. Host/target
+checks and the projected transaction/time gain are not powered hardware
+evidence; device validation remains staged and unauthorized until review and
+operator authorization ([PGOOD supervision](pgood-supervision.md)).
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived
