@@ -1,46 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
-#[cfg(feature = "encoded-demo")]
-extern crate std;
-
-use super::refresh::{DeadlineReason, RefreshError};
 use super::*;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Event {
+pub(super) enum Event {
     Idle,
     Scan,
     Stop,
 }
 
-struct Scan<'a> {
+struct TestScan<'a> {
     event: &'a Cell<Option<Event>>,
-    fail_idle: bool,
-    fail_stop: bool,
-    rows: usize,
-    repeats: usize,
-    last_row: Option<[u8; crate::scanline::DMA_ROW_BYTES]>,
-    starts: usize,
     stops: usize,
-    fail_row: Option<usize>,
-    bad_count_row: Option<usize>,
-    diagnostic_guards: [Option<(u32, bool)>; 32],
-    #[cfg(feature = "encoded-demo")]
-    trace: Option<std::vec::Vec<[u8; crate::scanline::DMA_ROW_BYTES]>>,
-    #[cfg(feature = "encoded-demo")]
-    timing_trace: Option<std::vec::Vec<(usize, crate::timing::Step)>>,
+    fail_prepare: bool,
 }
 
-impl ScanControl for Scan<'_> {
+impl ScanControl for TestScan<'_> {
     type Error = ErrorKind;
 
-    fn establish_idle(&mut self) -> Result<(), Self::Error> {
-        self.last_row = None;
-        self.starts += 1;
-        self.event.set(Some(Event::Idle));
-        if self.fail_idle {
+    fn prepare(&mut self) -> Result<(), Self::Error> {
+        if self.fail_prepare {
             Err(ErrorKind::Other)
         } else {
             Ok(())
@@ -48,103 +29,33 @@ impl ScanControl for Scan<'_> {
     }
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {
-        self.last_row = None;
         self.stops += 1;
         self.event.set(Some(Event::Stop));
-        if self.fail_stop {
-            Err(ErrorKind::Other)
-        } else {
-            Ok(())
-        }
-    }
-}
-
-impl FrameScan for Scan<'_> {
-    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
-        assert!(!matches!(step, crate::timing::Step::Spv(_)));
-        #[cfg(feature = "encoded-demo")]
-        if let Some(trace) = &mut self.timing_trace {
-            trace.push((self.rows, step));
-        }
         Ok(())
     }
-
-    fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error> {
-        assert_eq!(&row[320..], &[0; 16]);
-        #[cfg(feature = "encoded-demo")]
-        if let Some(trace) = &mut self.trace {
-            trace.push(*row);
-        }
-        self.last_row = Some(*row);
-        self.rows += 1;
-        self.event.set(Some(Event::Scan));
-        if self.fail_row == Some(self.rows) {
-            Err(ErrorKind::Other)
-        } else {
-            Ok(())
-        }
-    }
-    fn repeat_row(&mut self) -> Result<(), Self::Error> {
-        let row = self.last_row.expect("repeat requires an earlier row");
-        self.repeats += 1;
-        self.send_row(&row)
-    }
 }
 
-impl diagnostic::DiagnosticScan for Scan<'_> {
-    type Probe = ();
-
-    fn attach_probe(&mut self, _: &mut ()) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    fn measured_row(
-        &mut self,
-        _: &mut (),
-        row: &[u8; crate::scanline::DMA_ROW_BYTES],
-        guard_periods: u32,
-        repeat: bool,
-    ) -> Result<diagnostic::TimingSample, Self::Error> {
-        self.diagnostic_guards[self.rows] = Some((guard_periods, repeat));
-        if repeat {
-            assert_eq!(self.last_row.as_ref(), Some(row));
-            self.repeat_row()?;
-        } else {
-            self.send_row(row)?;
-        }
-        let mut counts = diagnostic::EXPECTED;
-        if self.bad_count_row == Some(self.rows) {
-            counts.sph_low -= 1;
-        }
-        Ok(diagnostic::TimingSample {
-            pattern: row[0],
-            guard_periods,
-            counts,
-            d0_high: if row[0] & 1 != 0 { 320 } else { 0 },
-            d1_high: if row[0] & 2 != 0 { 320 } else { 0 },
-        })
-    }
-}
-
-struct Bus<'a> {
+#[allow(dead_code)]
+pub(super) struct Bus<'a> {
     event: &'a Cell<Option<Event>>,
-    out: u8,
+    pub(super) out: u8,
     pull_enable: u8,
     pull_select: u8,
-    gate: u8,
+    pub(super) gate: u8,
     regs: [u8; 16],
     writes: usize,
     fail_read: bool,
     lose_pg: bool,
-    forbid_bias: bool,
-    forbid_oe: bool,
+    force_pg_low: Option<&'a Cell<bool>>,
+    pub(super) forbid_bias: bool,
+    pub(super) forbid_oe: bool,
     fail_after_pwrup: bool,
     bias_requests: usize,
     vcom_requests: usize,
 }
 
 impl<'a> Bus<'a> {
-    fn new(event: &'a Cell<Option<Event>>) -> Self {
+    pub(super) fn new(event: &'a Cell<Option<Event>>) -> Self {
         Self {
             event,
             out: 0xc0,
@@ -155,6 +66,7 @@ impl<'a> Bus<'a> {
             writes: 0,
             fail_read: false,
             lose_pg: false,
+            force_pg_low: None,
             forbid_bias: false,
             forbid_oe: false,
             fail_after_pwrup: false,
@@ -164,7 +76,11 @@ impl<'a> Bus<'a> {
     }
 
     fn pg(&self) -> bool {
-        self.out & 0x10 != 0 && !self.lose_pg
+        self.out & 0x10 != 0 && !self.lose_pg && !self.force_pg_low.is_some_and(|flag| flag.get())
+    }
+
+    pub(super) fn force_pg_low_on(&mut self, flag: &'a Cell<bool>) {
+        self.force_pg_low = Some(flag);
     }
 }
 
@@ -258,7 +174,7 @@ impl I2c for Bus<'_> {
     }
 }
 
-struct Delay<'a>(&'a Cell<u64>);
+pub(super) struct Delay<'a>(pub(super) &'a Cell<u64>);
 
 impl DelayNs for Delay<'_> {
     fn delay_ns(&mut self, ns: u32) {
@@ -266,77 +182,29 @@ impl DelayNs for Delay<'_> {
     }
 }
 
-fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, Scan<'_>> {
+fn controller(event: &Cell<Option<Event>>) -> Controller<Bus<'_>, TestScan<'_>> {
     Controller::new(
         Bus::new(event),
-        Scan {
+        TestScan {
             event,
-            fail_idle: false,
-            fail_stop: false,
-            rows: 0,
-            repeats: 0,
-            last_row: None,
-            starts: 0,
             stops: 0,
-            fail_row: None,
-            bad_count_row: None,
-            diagnostic_guards: [None; 32],
-            #[cfg(feature = "encoded-demo")]
-            trace: None,
-            #[cfg(feature = "encoded-demo")]
-            timing_trace: None,
+            fail_prepare: false,
         },
     )
 }
 
 #[test]
-fn normal_cycle_is_repeatable_and_checks_each_frame() {
+fn initialize_reaches_idle_and_blocks_double_initialization() {
     let event = Cell::new(None);
     let time = Cell::new(0);
     let mut c = controller(&event);
     let mut delay = Delay(&time);
     assert!(c.initialize(&mut delay, || time.get()).is_ok());
     assert_eq!(c.state(), State::Idle);
-    for _ in 0..2 {
-        assert!(c.start(&mut delay, || time.get()).is_ok());
-        assert_eq!(c.state(), State::On);
-        assert!(
-            c.frame(
-                &mut delay,
-                || time.get(),
-                |scan| {
-                    scan.event.set(Some(Event::Scan));
-                    Ok(())
-                }
-            )
-            .is_ok()
-        );
-        assert!(c.finish(&mut delay, || time.get()).is_ok());
-        assert_eq!(event.get(), Some(Event::Stop));
-        assert_eq!(c.state(), State::Idle);
-        assert_eq!(c.bus.out, 0xc0);
-        assert_eq!(c.bus.gate, 0xfe);
-    }
-}
-
-#[test]
-fn invalid_transition_never_touches_hardware() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
     assert!(matches!(
-        c.start(&mut Delay(&time), || time.get()),
-        Err(OperationError::InvalidState(State::Uninitialized))
+        c.initialize(&mut delay, || time.get()),
+        Err(InitError::InvalidState(State::Idle))
     ));
-    assert!(matches!(
-        c.frame(
-            &mut Delay(&time),
-            || time.get(),
-            |_| panic!("unexpected scan")
-        ),
-        Err(OperationError::InvalidState(State::Uninitialized))
-    ));
-    assert_eq!(c.bus.writes, 0);
 }
 
 #[test]
@@ -352,608 +220,20 @@ fn failed_initialization_retains_resources_and_blocks_restart() {
     assert_eq!(c.state(), State::Faulted);
     assert_eq!(c.bus.writes, 0);
     assert!(matches!(
-        c.start(&mut Delay(&time), || time.get()),
-        Err(OperationError::InvalidState(State::Faulted))
+        c.initialize(&mut Delay(&time), || time.get()),
+        Err(InitError::InvalidState(State::Faulted))
     ));
 }
 
 #[test]
-fn failed_idle_setup_is_contained_without_bias() {
+fn failed_scan_preparation_retains_faulted_state() {
     let event = Cell::new(None);
     let time = Cell::new(0);
     let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.scan.fail_idle = true;
-    match c.start(&mut delay, || time.get()) {
-        Err(OperationError::Transport { cleanup, .. }) => assert!(cleanup.verified()),
-        _ => panic!("expected failed transport setup"),
-    }
-    assert_eq!(c.state(), State::Faulted);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(event.get(), Some(Event::Stop));
-}
-
-#[test]
-fn lost_power_prevents_frame_and_faults_even_after_cleanup() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    assert!(c.start(&mut delay, || time.get()).is_ok());
-    c.bus.lose_pg = true;
-    match c.frame(&mut delay, || time.get(), |_| panic!("unexpected scan")) {
-        Err(OperationError::Bias { cleanup, .. }) => assert!(cleanup.verified()),
-        _ => panic!("expected failed live verification"),
-    }
-    assert_eq!(c.state(), State::Faulted);
-    assert_eq!(c.bus.out, 0xc0);
-}
-
-#[test]
-fn scan_failure_and_failed_stop_are_both_retained() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    assert!(c.start(&mut delay, || time.get()).is_ok());
-    c.scan.fail_stop = true;
-    match c.frame(&mut delay, || time.get(), |_| Err(ErrorKind::Other)) {
-        Err(OperationError::Transport { primary, cleanup }) => {
-            assert_eq!(primary, ErrorKind::Other);
-            assert_eq!(cleanup.transport, Err(ErrorKind::Other));
-            assert!(!cleanup.verified());
-        }
-        _ => panic!("expected failed scan"),
-    }
-    assert_eq!(c.state(), State::Faulted);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-}
-
-#[test]
-fn full_refresh_is_one_power_cycle_and_all_frames() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    let bytes = [0xff; crate::FRAME_BYTES];
-    let frame = crate::Frame::from_bytes(&bytes).unwrap();
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    assert!(c.refresh(frame, &mut delay, || time.get()).is_ok());
-    assert_eq!(c.scan.rows, 58 * 720);
-    assert_eq!(c.scan.repeats, 49 * 719);
-    assert_eq!(c.scan.starts, 1);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Idle);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-}
-
-#[test]
-fn refresh_failure_reports_frame_and_preserves_cleanup() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    let bytes = [0xff; crate::FRAME_BYTES];
-    let frame = crate::Frame::from_bytes(&bytes).unwrap();
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.scan.fail_row = Some(721);
-    match c.refresh(frame, &mut delay, || time.get()) {
-        Err(RefreshError::Frame {
-            index: 1,
-            step: crate::refresh_plan::FrameStep::Uniform(0x55),
-            primary: OperationError::Frame { cleanup, .. },
-        }) => assert!(cleanup.verified()),
-        _ => panic!("expected second frame failure"),
-    }
-    assert_eq!(c.scan.rows, 721);
-    assert_eq!(c.scan.starts, 1);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Faulted);
+    c.scan.fail_prepare = true;
     assert!(matches!(
-        c.refresh(frame, &mut delay, || time.get()),
-        Err(RefreshError::Start(OperationError::InvalidState(
-            State::Faulted
-        )))
+        c.initialize(&mut Delay(&time), || time.get()),
+        Err(InitError::Scan(ErrorKind::Other))
     ));
-    assert_eq!(c.scan.rows, 721);
-    assert_eq!(c.scan.starts, 1);
-}
-
-#[test]
-fn refresh_deadline_contains_before_the_next_frame() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let queries = Cell::new(0u64);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    let bytes = [0xff; crate::FRAME_BYTES];
-    let frame = crate::Frame::from_bytes(&bytes).unwrap();
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    let result = c.refresh(frame, &mut delay, || {
-        queries.set(queries.get() + 1);
-        time.get() + queries.get() / 2
-    });
-    match result {
-        Err(RefreshError::Deadline {
-            completed,
-            reason: DeadlineReason::Timeout,
-            cleanup,
-        }) => {
-            assert!(completed > 0 && completed < 58);
-            assert_eq!(c.scan.rows, completed * 720);
-            assert!(cleanup.verified());
-        }
-        _ => panic!("expected refresh deadline"),
-    }
-    assert_eq!(c.scan.stops, 1);
     assert_eq!(c.state(), State::Faulted);
-}
-
-#[test]
-fn logic_demo_keeps_bias_off_and_returns_idle_after_shutdown() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    let report = c.logic_check(&mut (), &mut delay, || time.get()).unwrap();
-    assert_eq!(report.rows, 32);
-    assert_eq!(report.counts, diagnostic::EXPECTED);
-    // Independent expectations from the characterized builds, not the
-    // implementation's selected constant or the mock's returned counts.
-    #[cfg(feature = "iram-transport")]
-    let expected_guard = 2;
-    #[cfg(not(feature = "iram-transport"))]
-    let expected_guard = 1;
-    for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
-        assert_eq!(*actual, Some((expected_guard, index % 2 == 1)));
-    }
-    assert_eq!(c.scan.rows, 32);
-    assert_eq!(c.scan.repeats, 16);
-    assert_eq!(c.scan.starts, 1);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Idle);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-}
-
-#[test]
-fn logic_demo_failure_retains_cleanup_and_never_rearms() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    c.scan.fail_row = Some(3);
-    match c.logic_check(&mut (), &mut delay, || time.get()) {
-        Err(diagnostic::Error::Row {
-            index: 2, cleanup, ..
-        }) => assert!(cleanup.verified()),
-        _ => panic!("expected logic diagnostic failure"),
-    }
-    assert_eq!(c.scan.rows, 3);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Faulted);
-    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
-    assert_eq!(c.scan.rows, 3);
-}
-
-#[test]
-fn wrong_pad_count_stops_diagnostic_and_preserves_evidence() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    c.scan.bad_count_row = Some(5);
-    match c.logic_check(&mut (), &mut delay, || time.get()) {
-        Err(diagnostic::Error::Counts {
-            index: 4,
-            actual,
-            cleanup,
-        }) => {
-            assert_eq!(actual.sph_low, 319);
-            assert!(cleanup.verified());
-        }
-        _ => panic!("expected pad count mismatch"),
-    }
-    assert_eq!(c.scan.rows, 5);
-    assert_eq!(c.state(), State::Faulted);
-}
-
-#[test]
-fn timing_sweep_records_all_guards_and_never_qualifies_power() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    c.scan.bad_count_row = Some(1);
-    let report = c.timing_check(&mut (), &mut delay, || time.get()).unwrap();
-    assert_eq!(report.samples[0].counts.sph_low, 319);
-    for (group, guard) in report
-        .samples
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip([0, 1, 2, 3, 4, 6, 8, 12])
-    {
-        for (sample, pattern) in group.iter().zip([0xaa, 0x55, 0, 0xff]) {
-            assert_eq!(sample.guard_periods, guard);
-            assert_eq!(sample.pattern, pattern);
-        }
-    }
-    for (index, actual) in c.scan.diagnostic_guards.iter().enumerate() {
-        assert_eq!(*actual, Some(([0, 1, 2, 3, 4, 6, 8, 12][index / 4], false)));
-    }
-    assert_eq!(c.scan.rows, 32);
-    assert_eq!(c.scan.repeats, 0);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-    assert_eq!(c.state(), State::Faulted);
-    assert!(c.logic_check(&mut (), &mut delay, || time.get()).is_err());
-    assert!(c.start(&mut delay, || time.get()).is_err());
-    assert_eq!(c.scan.rows, 32);
-}
-
-#[test]
-fn timing_sweep_transport_failure_stops_and_keeps_cleanup() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_bias = true;
-    c.scan.fail_row = Some(6);
-    match c.timing_check(&mut (), &mut delay, || time.get()) {
-        Err(diagnostic::Error::Row {
-            index: 5, cleanup, ..
-        }) => assert!(cleanup.verified()),
-        _ => panic!("expected transport failure"),
-    }
-    assert_eq!(c.scan.rows, 6);
-    assert_eq!(c.state(), State::Faulted);
-}
-
-#[test]
-fn bias_check_ramps_without_oe_or_rows_and_shuts_down() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_oe = true;
-    c.bias_check(&mut delay, || time.get()).unwrap();
-    assert_eq!(c.bus.bias_requests, 1);
-    assert_eq!(c.bus.vcom_requests, 1);
-    assert_eq!(c.scan.starts, 1);
-    assert_eq!(c.scan.rows, 0);
-    assert_eq!(c.scan.stops, 1);
-    assert_eq!(c.state(), State::Idle);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-}
-
-#[test]
-fn bias_check_contains_uncertain_pwrup_write_and_blocks_restart() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_oe = true;
-    c.bus.fail_after_pwrup = true;
-    match c.bias_check(&mut delay, || time.get()) {
-        Err(OperationError::Bias { primary, cleanup }) => {
-            assert_eq!(primary, bias::Error::Bus(ErrorKind::Other));
-            assert!(cleanup.verified());
-        }
-        _ => panic!("expected failed PWRUP write"),
-    }
-    assert_eq!(c.bus.bias_requests, 1);
-    assert_eq!(c.bus.vcom_requests, 0);
-    assert_eq!(c.scan.rows, 0);
-    assert_eq!(c.state(), State::Faulted);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-    assert!(c.bias_check(&mut delay, || time.get()).is_err());
-    assert!(c.start(&mut delay, || time.get()).is_err());
-    assert_eq!(c.bus.bias_requests, 1);
-}
-
-#[test]
-fn bias_check_failed_stop_preserves_fault_and_cleanup() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    assert!(c.initialize(&mut delay, || time.get()).is_ok());
-    c.bus.forbid_oe = true;
-    c.scan.fail_stop = true;
-    match c.bias_check(&mut delay, || time.get()) {
-        Err(OperationError::Shutdown(cleanup)) => {
-            assert_eq!(cleanup.transport, Err(ErrorKind::Other));
-            assert!(cleanup.power.is_ok());
-            assert!(!cleanup.verified());
-        }
-        _ => panic!("expected failed shutdown"),
-    }
-    assert_eq!(c.state(), State::Faulted);
-    assert_eq!(c.bus.out, 0xc0);
-    assert_eq!(c.bus.gate, 0xfe);
-}
-
-#[test]
-fn repeated_row_failure_aborts_frame_and_contains() {
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    let bytes = [0xff; crate::FRAME_BYTES];
-    let frame = crate::Frame::from_bytes(&bytes).unwrap();
-    c.initialize(&mut delay, || time.get()).unwrap();
-    c.scan.fail_row = Some(2);
-    match c.refresh(frame, &mut delay, || time.get()) {
-        Err(RefreshError::Frame {
-            index: 0,
-            primary: OperationError::Frame { cleanup, .. },
-            ..
-        }) => assert!(cleanup.verified()),
-        _ => panic!("expected failed repeated row"),
-    }
-    assert_eq!(c.scan.rows, 2);
-    assert_eq!(c.scan.repeats, 1);
-    assert_eq!(c.state(), State::Faulted);
-    assert!(c.refresh(frame, &mut delay, || time.get()).is_err());
-    assert_eq!(c.scan.rows, 2);
-}
-
-#[test]
-fn refresh_profile_groups_frames_and_preserves_normal_scan() {
-    use super::refresh::{ProfileCollector, ProfileEvent};
-
-    let event = Cell::new(None);
-    let time = Cell::new(0);
-    let ticks = Cell::new(0);
-    let mut profile = ProfileCollector::new();
-    let mut c = controller(&event);
-    let mut delay = Delay(&time);
-    let bytes = [0xff; crate::FRAME_BYTES];
-    let frame = crate::Frame::from_bytes(&bytes).unwrap();
-    c.initialize(&mut delay, || time.get()).unwrap();
-    c.refresh_observed(
-        frame,
-        &mut delay,
-        || time.get(),
-        |event| {
-            ticks.set(ticks.get() + 10);
-            profile.record(event, ticks.get());
-        },
-    )
-    .unwrap();
-    let p = profile.finish();
-    assert!(p.valid);
-    for (group, count) in [(p.uniform, 49), (p.image, 9)] {
-        assert_eq!(group.frames, count);
-        assert_eq!(group.rail_before_us, count as u64 * 10);
-        assert_eq!(group.spv_us, count as u64 * 20);
-        assert_eq!(group.setup_us, count as u64 * 50);
-        assert_eq!(group.rows_us, count as u64 * 10);
-        assert_eq!(group.settle_us, count as u64 * 10);
-        assert_eq!(group.rail_after_us, count as u64 * 10);
-    }
-    assert_eq!(p.power_up_us, 10);
-    assert_eq!(p.shutdown_us, 10);
-    assert_eq!(p.total_us, p.power_up_us + p.scan_us + p.shutdown_us);
-    assert_eq!(c.scan.rows, 58 * 720);
-    assert_eq!(c.scan.repeats, 49 * 719);
-    assert_eq!(c.state(), State::Idle);
-    let mut profile = ProfileCollector::new();
-    profile.record(ProfileEvent::Begin, 10);
-    profile.record(ProfileEvent::ScanBegin, 9);
-    assert!(!profile.finish().valid);
-}
-
-#[cfg(feature = "encoded-demo")]
-mod encoded_refresh {
-    use super::std::{vec, vec::Vec};
-    use super::*;
-    use crate::{
-        Frame, HEIGHT, ROW_BYTES,
-        encoded::{ENCODED_BYTES, EncodedFrame, encode},
-        refresh_plan::FrameStep,
-        scanline::DMA_ROW_BYTES,
-    };
-
-    fn image_bytes() -> Vec<u8> {
-        // Encode the row index into the first pixels, then vary shades
-        // across the rest of the row. Rows and phases must be distinguishable.
-        let mut bytes = vec![0; crate::FRAME_BYTES];
-        for (y, row) in bytes.chunks_exact_mut(ROW_BYTES).enumerate() {
-            for (x, byte) in row.iter_mut().enumerate() {
-                *byte = ((x * 19 + y * 31 + (x ^ y) * 7) & 255) as u8;
-            }
-            for (bit, byte) in row[..10].iter_mut().enumerate() {
-                *byte = if y & (1 << bit) == 0 { 0x00 } else { 0xff };
-            }
-        }
-        bytes
-    }
-
-    #[test]
-    fn encoded_consumer_matches_complete_gray_scan() {
-        use super::refresh::ProfileEvent;
-
-        let bytes = image_bytes();
-        let gray = Frame::from_bytes(&bytes).unwrap();
-        let mut storage = vec![0; ENCODED_BYTES];
-        assert!(encode(gray, &mut storage));
-        let encoded = EncodedFrame::checked_against(&storage, gray).unwrap();
-
-        let event = Cell::new(None);
-        let time = Cell::new(0);
-        let mut delay = Delay(&time);
-        let mut c = controller(&event);
-        c.initialize(&mut delay, || time.get()).unwrap();
-        c.scan.trace = Some(Vec::new());
-        c.scan.timing_trace = Some(Vec::new());
-        let mut gray_events = Vec::new();
-        c.refresh_observed(
-            gray,
-            &mut delay,
-            || time.get(),
-            |event| {
-                gray_events.push(event);
-            },
-        )
-        .unwrap();
-        assert_eq!(c.state(), State::Idle);
-        let gray_trace = c.scan.trace.take().unwrap();
-        let gray_timing = c.scan.timing_trace.take().unwrap();
-        assert_eq!(gray_trace.len(), 58 * HEIGHT);
-        assert_eq!(c.scan.repeats, 49 * (HEIGHT - 1));
-
-        let mut c = controller(&event);
-        c.initialize(&mut delay, || time.get()).unwrap();
-        c.scan.trace = Some(Vec::new());
-        c.scan.timing_trace = Some(Vec::new());
-        let mut encoded_events = Vec::new();
-        c.refresh_encoded_observed(
-            encoded,
-            &mut delay,
-            || time.get(),
-            |event| {
-                encoded_events.push(event);
-            },
-        )
-        .unwrap();
-        let trace = c.scan.trace.take().unwrap();
-        assert_eq!(trace.len(), 58 * HEIGHT);
-        assert_eq!(trace, gray_trace);
-        assert_eq!(c.scan.timing_trace.take().unwrap(), gray_timing);
-        assert_eq!(encoded_events, gray_events);
-        assert_eq!(
-            encoded_events
-                .iter()
-                .filter(|event| **event == ProfileEvent::FrameBegin(false))
-                .count(),
-            9
-        );
-
-        // Independently specify the cleaning passes and final park.
-        let mut cleaning = vec![0xaa];
-        cleaning.extend([0x55; 11]);
-        cleaning.push(0);
-        cleaning.extend([0xaa; 11]);
-        cleaning.push(0);
-        cleaning.extend([0x55; 11]);
-        cleaning.push(0);
-        cleaning.extend([0xaa; 11]);
-        assert_eq!(cleaning.len(), 48);
-        for (index, value) in cleaning.into_iter().enumerate() {
-            for row in &trace[index * HEIGHT..(index + 1) * HEIGHT] {
-                assert_eq!(&row[..320], &[value; 320]);
-                assert_eq!(&row[320..], &[0; 16]);
-            }
-        }
-        for (phase, rows) in trace[48 * HEIGHT..56 * HEIGHT]
-            .chunks_exact(HEIGHT)
-            .enumerate()
-        {
-            for (y, row) in rows.iter().enumerate() {
-                let offset = (phase * HEIGHT + y) * DMA_ROW_BYTES;
-                assert_eq!(row.as_slice(), &storage[offset..offset + DMA_ROW_BYTES]);
-            }
-        }
-        assert!(
-            trace[56 * HEIGHT..57 * HEIGHT]
-                .iter()
-                .all(|row| *row == [0; DMA_ROW_BYTES])
-        );
-        for row in &trace[57 * HEIGHT..] {
-            assert_eq!(&row[..320], &[0xff; 320]);
-            assert_eq!(&row[320..], &[0; 16]);
-        }
-        assert_eq!(c.scan.repeats, 50 * (HEIGHT - 1));
-        assert_eq!(c.scan.starts, 1);
-        assert_eq!(c.scan.stops, 1);
-        assert_eq!(c.state(), State::Idle);
-        assert_eq!(c.bus.out, 0xc0);
-        assert_eq!(c.bus.gate, 0xfe);
-    }
-
-    #[test]
-    fn encoded_row_failure_preserves_primary_and_cleanup_errors() {
-        let bytes = image_bytes();
-        let gray = Frame::from_bytes(&bytes).unwrap();
-        let mut storage = vec![0; ENCODED_BYTES];
-        assert!(encode(gray, &mut storage));
-        let encoded = EncodedFrame::checked_against(&storage, gray).unwrap();
-
-        for fail_stop in [false, true] {
-            let event = Cell::new(None);
-            let time = Cell::new(0);
-            let mut c = controller(&event);
-            let mut delay = Delay(&time);
-            c.initialize(&mut delay, || time.get()).unwrap();
-            let failed_row = 51 * HEIGHT + 17;
-            c.scan.fail_row = Some(failed_row);
-            c.scan.fail_stop = fail_stop;
-            match c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |_| {}) {
-                Err(RefreshError::Frame {
-                    index: 51,
-                    step: FrameStep::Image(3),
-                    primary:
-                        OperationError::Frame {
-                            primary:
-                                frame_scan::Error::Io(FrameIoError::Transport(ErrorKind::Other)),
-                            cleanup,
-                        },
-                }) => {
-                    assert_eq!(cleanup.verified(), !fail_stop);
-                    assert_eq!(
-                        cleanup.transport,
-                        if fail_stop {
-                            Err(ErrorKind::Other)
-                        } else {
-                            Ok(())
-                        }
-                    );
-                    assert!(cleanup.power.as_ref().unwrap().digital_shutdown_verified());
-                }
-                result => panic!("unexpected encoded failure: {result:?}"),
-            }
-            assert_eq!(c.scan.rows, failed_row);
-            assert_eq!(c.scan.starts, 1);
-            assert_eq!(c.scan.stops, 1);
-            assert_eq!(c.state(), State::Faulted);
-            assert_eq!(c.bus.out, 0xc0);
-            assert_eq!(c.bus.gate, 0xfe);
-            assert!(matches!(
-                c.refresh_encoded_observed(encoded, &mut delay, || time.get(), |_| {}),
-                Err(RefreshError::Start(OperationError::InvalidState(
-                    State::Faulted
-                )))
-            ));
-            assert!(matches!(
-                c.refresh(gray, &mut delay, || time.get()),
-                Err(RefreshError::Start(OperationError::InvalidState(
-                    State::Faulted
-                )))
-            ));
-            assert_eq!(c.scan.rows, failed_row);
-            assert_eq!(c.scan.starts, 1);
-            assert_eq!(c.scan.stops, 1);
-        }
-    }
 }

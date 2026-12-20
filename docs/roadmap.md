@@ -1,13 +1,37 @@
-# Roadmap
+# Roadmap and open work
 
-The working comparison baseline is [EPDPi fork PR #5](https://github.com/marre/epdpi/pull/5), merged at 22a495983d5052c9d03289d4d4eb15dc0f379b89. Its profiled 400 kHz revision reported approximately 2.92 s for full refresh and operator-confirmed native and inverse test charts. Those results are not validation of this project.
+## Delivered
 
-1. Establish license, source provenance, BSP architecture, resource map and API contract. Compile-check typed board-resource ownership, DMA memory and constructor recovery semantics before integrating hardware.
-2. Implement immutable Frame and mutable borrowed Framebuffer and graphics adapter with host tests.
-3. Use the imported MIT waveform and implement a pure encoder. Check all shade/phase combinations and byte layout against independent specifications and authorized test vectors.
-4. Confirm ownership and Apache-2.0 authorization of separable original code, audit vendor-derived parts against compatible references and selectively extract board power/timing with mocked sequencing, deadlines, fault recovery and failure injection. Review hardware documentation before any powered operation.
-5. Implement classic ESP32 I2S1 DMA transport with stock esp-hal and private direct I2S register handling, preserving HAL clock ownership. Upstream changes are explicitly outside the critical path; revisit after functional hardware validation. Validate packing, counts, timing and stop behavior using logic-only tests.
-6. Compose full refresh and clear, test success/failure sequences on host; perform staged hardware validation with operator authorization.
-7. Compare native/inverse grayscale chart, repeat refresh, digital shutdown, measured timings and available physical measurements. Record exact tested revision and limitations before release.
+- Apache-2.0 BSP architecture, portable framebuffer/embedded-graphics,
+  typed resource ownership, explicit 16-bit DMA full-grayscale refresh,
+  checked power lifecycle, repeatable in-boot refreshes, recovery and
+  diagnostics mode.
+- Hardware bring-up on one Inkplate 5 Gen 2 (ESP32 v3.1, Normal single-core
+  40 MHz PSRAM, LUT4), with staged logic-only and powered evidence.
+- Consolidation to one production refresh path; experiment surfaces and
+  obsolete feature flags retired (see [HISTORY.md](../HISTORY.md)).
+- Post-validation review fixes and producer hardening (`a7e70e3`) revalidated
+  on the exact diagnostics/ordinary ELFs: routed logic-only checks and
+  three same-boot powered refreshes passed with 248 us minimum producer
+  margin ([evidence](evidence/integration/README.md)).
 
-Test Wi-Fi/interrupt/watchdog coexistence and repeated boots/deep-sleep wake; investigate actual physical shutdown and temperature range separately. No partial updates, optimization or additional boards until the full-refresh baseline is stable. Publishing is disabled in Cargo until provenance and hardware validation gates pass.
+## Open validation (not new feature scope)
+
+- ED052TC4 XSTL hold upper bound conflict: requires scope measurement or
+  vendor clarification; see [panel-timing.md](panel-timing.md).
+- Analog rail voltages, physical CL/SPH/LE/CKV/SPV pulse widths, setup/hold
+  and PMIC analog behavior (no scope/logic analyzer available).
+- Final consolidated-output operator visual confirmation (earlier PoC was
+  informally accepted).
+- Temperature range, long-term endurance, repeated boots, watchdog/reset
+  under bias, Wi-Fi/interrupt coexistence and deep-sleep behavior.
+- PGOOD interrupt handling from #65/#66 remains a documented follow-up if
+  needed; do not delay merge for it.
+
+## Explicit non-goals
+
+No partial/async refresh, other panels/boards, heap allocator, raw power/
+transport API, arbitrary waveform upload, or further encoder/transport
+experiments in this merge. Any future performance work starts from the
+measured consolidated baseline (`a7e70e3`) and must preserve fault handling,
+timing guards and power checks.

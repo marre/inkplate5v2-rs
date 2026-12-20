@@ -1,5 +1,12 @@
 # Code provenance and licensing
 
+Status note (current consolidated driver, `df29cc5`): the delivered crate
+contains the explicit 16-bit DMA refresh path, power supervisor, framebuffer
+and diagnostics feature. Sections below describing retired native/experiment
+surfaces are retained as provenance and measurement history; their code is
+archived in Git/PR history and was not imported from restricted sources. The
+MIT waveform notice and Apache-2.0 original-code policy are unchanged.
+
 The project aims to distribute its original code under Apache-2.0. Compatible third-party components retain their applicable licenses and notices. This policy is a practical engineering safeguard, not a legal opinion.
 
 ## Rules
@@ -123,3 +130,126 @@ Promote the direct-store loop developed independently in this repository's #48 C
 ## LUT and DMA preparation performance hypotheses
 
 Reference inspected: [Soldered Arduino Inkplate5V2 driver](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/boards/Inkplate5V2/Inkplate5V2Driver.cpp) and [UtilI2S](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/system/UtilI2S/UtilI2S.cpp). Observations only: 32-bit lookup entries, tables generated outside scan, instruction RAM annotations, one DMA row buffer and reusable descriptor layout. No LGPL code or tables imported. The diagnostic kernels derive from this BSP's MIT waveform, existing Gray4 mapping and tested physical row contract. Data and instruction placement use the pinned HAL ram attribute; the isolated DMA buffer test uses public HAL buffer operations without connecting a peripheral. No claim of formal clean-room development or electrical equivalence to the vendor sender.
+
+## Explicit-clock frame engine
+
+Original Apache-2.0 code in src/explicit_frame.rs and the private
+transport/registers/explicit.rs module. Reuses this repository's
+Apache-2.0 waveform encoder and #65/#69 local I2S profile concepts;
+no EPDPi or vendor C/C++ code imported. Descriptor layout and allocation
+use the pinned esp-hal public unstable DmaDescriptor and DMA allocation
+macros at 7d89defe15b838fd0171f168c84c5d684748b65a; no HAL patch.
+See docs/explicit-frame-engine.md for evidence and unvalidated assumptions.
+
+## Explicit uniform logic-only qualification
+
+Original Apache-2.0 code in src/explicit_frame/uniform.rs,
+src/transport/registers/explicit/uniform.rs and
+src/power/lifecycle/uniform.rs plus examples/uniform_logic.rs. Reuses the
+private explicit finite-chain transport, existing checked logic-only
+activation and PCNT/GPIO ownership; no EPDPi or vendor implementation
+imported. Timing findings and the operator procedure are recorded in
+docs/uniform-logic-qualification.md. The ED052TC4 v2.0 timing review uses
+the public E Ink specification pages 6-13 (pin assignments, AC
+characteristics, power sequence) as requirements only; no third-party
+source code or table data is copied. The operator-authorized routed trials
+provide limited digital evidence. The 2026-12-18 routed diagnostic/control
+work resolved the 32-row count plateau by clearing CONF1 `TX_STOP_EN`
+(`EXPLICIT_CONF1 = 0x89`), an original change based on the repository's
+explicit profile and classic ESP32 TRM v5.9 register 22.28 requirements;
+no EPDPi or vendor source was imported. The XSTL hold-width discrepancy,
+physical timing and powered qualification remain open.
+
+Chain progress diagnostics (`Progress`, `ProgressSample`, `PadTally`,
+`I2sProgress`) stored on the caller-owned `PadCounters` and printed by the
+qualification example, plus the host-tested `EXPLICIT_CONF1` constant, are
+original Apache-2.0 code derived from the repository's explicit profile,
+pinned HAL PAC register reads and observed hardware behavior. They are
+read-only diagnostics and do not replace PCNT checks, scope timing or
+powered validation.
+
+## Bounded uniform session and exact PCNT accumulation
+
+Original Apache-2.0 code in `explicit_frame/uniform.rs`,
+`power/lifecycle/uniform.rs`, `transport/registers/explicit/uniform.rs`,
+`transport/probe.rs`, `transport.rs`, `board.rs` and `examples/uniform_logic.rs`
+adds a bounded 2/8/49-chain 720-row session sequence, storage reuse only
+after proven chain completion, EOF-descriptor readback and bounded
+non-wrapping PCNT accumulation. The cleaning/parking pattern sequence reuses
+this repository's own `refresh_plan`; descriptor layout and DMA/timing
+semantics reuse the existing explicit chain and pinned HAL/TRM references.
+The exact-accumulation proof is a bounded software snapshot strategy based
+on the configured 16 MHz CL profile and the existing monotonic poll
+deadline, not an independent physical counter. No EPDPi or vendor source is
+imported. The session hardware procedure was operator-authorized and ran
+instrument-free on one board with exact count matches on 2026-12-18; this
+is functional logic-only evidence, not physical/optical qualification.
+Detached `0x89` benchmark logs are original code measurements on one board;
+earlier `0x189` PR #70 timings remain DMA/timing diagnostics only.
+
+The explicit GPIO enable correction is original code based on the
+[ESP32 TRM v5.9 chapter 6](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf#page=147),
+the pinned esp-hal routing semantics and
+[esp32 PAC 24c4ff8](https://github.com/esp-rs/esp-pacs/blob/24c4ff81da2cb9c8e9831d28c92d4e64cabde15f/esp32/src/gpio/func_out_sel_cfg.rs).
+No vendor implementation was imported. See the qualification document
+for register scope and evidence limits.
+
+## Detached full cycle
+
+Original scheduling and tests use the BSP full_step plan, native demo chart,
+MIT-derived waveform above and existing explicit DMA profile. No restricted
+source imported. The EOF descriptor observation follows the local uniform
+probe on classic ESP32 with the same pinned HAL/PAC. No new register writes.
+Timing reference is [ED052TC4 P-511(A77)-003 V2](https://www.laskakit.cz/user/related_files/ed052tc4_final_ver_2.pdf)
+pages 9–13, SHA-256
+`174e719c258bc90d93ea52e641e264a4ad43283558c796f6da6f06902e32552b`.
+
+## TX_IDLE semantics and explicit progress contract
+
+Original Apache-2.0 code and documentation derived from the classic
+[ESP32 TRM v5.9 chapter 22](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
+(registers 22.15, 22.21, 22.24, 22.28, 22.35 and section 22.6.2), the
+pinned esp-hal revision `7d89defe15b838fd0171f168c84c5d684748b65a` and its
+[PR #6641](https://github.com/esp-rs/esp-hal/pull/6641), Espressif
+I80-over-I2S sources at ESP-IDF v4.4.8
+(`components/esp_lcd/src/esp_lcd_panel_io_i2s.c`) and v5.4.2
+(`components/esp_lcd/i80/esp_lcd_panel_io_i2s.c`), LovyanGFX commit
+`c920d79e8f0ad66e2b06499573e11d5b132eb375` (`Bus_Parallel8.inl`), the
+MIT Inkplate MicroPython `epd_i2s.c` at `7496fca…` and the Soldered
+Arduino `UtilI2S.cpp` at `6bdf5d5…`. These files were behavior references
+only; no vendor source, register sequences or waveform data were copied.
+The routed and detached hardware records are original measurements on
+one board (evidence/explicit-cycle/README.md).
+
+## One-shot explicit report storage and stack watermark
+
+Original Apache-2.0 code. One-shot `ExplicitFrameReport`, `StreamReport`
+and `ImageStreamReport` storage is placed in statics guarded by the
+existing terminal `CLAIMED` flag and exposed as shared references only on
+success; no external code is used. The detached demo's main-stack marker
+uses the pinned HAL's `xtensa_lx` stack-pointer and interrupt-free
+helpers with linker stack bounds; `tests/stack_watermark.rs` covers the
+scan logic. The cycle-path nominal 1 µs guards use the same pinned
+`xtensa_lx::timer::delay` helper as the HAL I2S implementation and the
+existing SPH guard.
+
+## Explicit optical proof of concept
+
+Original Apache-2.0 composition of the existing BSP modules, MIT-derived
+grayscale waveform table, fixed refresh plan, pinned HAL I2S/GPIO/PCNT
+interfaces and the existing power supervisor. The idle/pre-roll word
+streams, checked CKV GPIO/I2S matrix handover, session-scoped explicit
+optical lifecycle orchestration (persistent DMA storage claimed once per
+boot and reused only after verified stop/detach and shutdown), routed pad
+mask self-check and the small 5x7 text glyph
+table added to the demo chart are original code. The explicit-build
+microsecond helper is placed in IRAM using the pinned HAL ram attribute
+and still reads the HAL LACT clock source; no shared clock configuration is
+modified. Soldered Inkplate
+MicroPython/Arduino drivers and the prior powered BSP implementation were
+compared for timing behavior only; no vendor source, table or code was
+copied. The XSTL discrepancy and functional-equivalence contract are
+documented in [panel timing](panel-timing.md) and
+[evidence](evidence/explicit-optical-poc/README.md); hardware evidence is
+limited to the recorded non-powered checks and awaits separately authorized
+powered optical observation.

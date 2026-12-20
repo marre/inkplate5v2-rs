@@ -1,0 +1,47 @@
+v:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=029ech ( 10732) map
+I (76) esp_image: segment 1: paddr=00012a14 vaddr=3ffb0000 size=013d4h (  5076) load
+I (82) esp_image: segment 2: paddr=00013df0 vaddr=40080000 size=025c8h (  9672) load
+I (91) esp_image: segment 3: paddr=000163c0 vaddr=00000000 size=09c58h ( 40024)
+I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=25a0ch (154124) map
+I (166) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 2109440 bytes, mask 85, APP=false
+PSRAM probe passed: 2109440 bytes, mask 170, APP=false
+DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE | STATUS | RECOVER
+Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4
+Word controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE | BENCH WORD LUT4 IMAGE PACED
+Word locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT
+Detached qualification: DETACHED CYCLE | DETACHED CYCLE INVERT | DETACHED PREFILL | DETACHED PREFILL INVERT
+Explicit optical: ARM EXPLICIT LOGIC NORMAL | ARM EXPLICIT LOGIC INVERT | ARM EXPLICIT NORMAL | ARM EXPLICIT INVERT (one-shot per boot; reset required)
+
+
+[2026-12-19T08:53:17Z collected, STATUS]
+State: Idle
+
+[2026-12-19T08:53:17Z collected, ARM EXPLICIT INVERT]
+Explicit refresh: Ok(()); 2795898 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2795822 power_up=85654 scan=2008338 shutdown=701830 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 117200, setup_us: 224368, spv_us: 197337, rows_us: 851638, settle_us: 11415, rail_after_us: 118694 }
+Image: FrameProfile { frames: 9, rail_before_us: 21717, setup_us: 61945, spv_us: 37576, rows_us: 572371, settle_us: 2631, rail_after_us: 25069 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=2008346 max_refill_us=1681 max_late_us=1 min_margin_us=142 max_handoff_us=163 uniform_range_us=[26980, 27528] image_range_us=[75887, 76239]
+One-shot explicit refresh used; reset required before another attempt

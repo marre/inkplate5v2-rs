@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Internal ownership and sequencing boundary for power and scan control.
-//! No target transport or public board constructor is provided here.
+//! No raw power or transport entry point is exposed here.
 
 use super::{
     Control, LatchError, Observation, bias, cold_start, containment, deassert_latch, inspect,
     logic, recovery, standby,
 };
-use crate::frame_scan::{self, Event, Source};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,7 +19,6 @@ pub(crate) enum State {
 
 /// Internal contract, not an extensible public hardware abstraction.
 /// Construction must leave direct pads detached and DMA stopped.
-/// Establish powered idle levels only after verified logic activation.
 /// Quiesce must attempt both DMA stop and pad detachment even on error.
 pub(crate) trait ScanControl {
     type Error;
@@ -30,21 +28,7 @@ pub(crate) trait ScanControl {
         Ok(())
     }
 
-    fn establish_idle(&mut self) -> Result<(), Self::Error>;
     fn quiesce(&mut self) -> Result<(), Self::Error>;
-}
-
-/// Only these scan operations are exposed at the frame boundary.
-pub(crate) trait FrameScan: ScanControl {
-    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error>;
-    fn send_row(&mut self, row: &[u8; crate::scanline::DMA_ROW_BYTES]) -> Result<(), Self::Error>;
-    fn repeat_row(&mut self) -> Result<(), Self::Error>;
-}
-
-#[derive(Debug)]
-pub(crate) enum FrameIoError<I, T> {
-    Power(bias::Error<I>),
-    Transport(T),
 }
 
 #[derive(Debug)]
@@ -90,10 +74,6 @@ pub(crate) enum InitError<I, T> {
 pub(crate) enum OperationError<I, T> {
     InvalidState(State),
     Logic(logic::EnableError<I>),
-    Frame {
-        primary: frame_scan::Error<FrameIoError<I, T>>,
-        cleanup: Cleanup<I, T>,
-    },
     Transport {
         primary: T,
         cleanup: Cleanup<I, T>,
@@ -162,159 +142,6 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         Ok(())
     }
 
-    /// Establish direct idle and verified bias with OE still low. The
-    /// caller must immediately proceed to checked output activation or
-    /// cleanup. The controller remains fault-latched throughout the ramp.
-    fn prepare_bias<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        if self.state != State::Idle {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        self.state = State::Faulted;
-        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
-            .map_err(OperationError::Logic)?;
-        if let Err(primary) = self.scan.establish_idle() {
-            return Err(OperationError::Transport {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        if let Err(primary) = bias::ramp(&mut self.bus, delay, &mut now_ms) {
-            return Err(OperationError::Bias {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        Ok(())
-    }
-
-    /// Start a complete powered scan cycle. The low-level logic activation
-    /// already owns its cleanup on failure while the pads are detached.
-    pub(crate) fn start<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        self.prepare_bias(delay, &mut now_ms)?;
-        if let Err(primary) = bias::enable_output(&mut self.bus) {
-            return Err(OperationError::Bias {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        self.state = State::On;
-        Ok(())
-    }
-
-    /// Internal frame execution boundary. No mutable bus or scan access is
-    /// exposed elsewhere. The future frame engine supplies the actual
-    /// bounded transport operation here.
-    pub(crate) fn frame<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        now_ms: impl FnMut() -> u64,
-        send: impl FnOnce(&mut T) -> Result<(), T::Error>,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        if self.state != State::On {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        self.state = State::Faulted;
-        if let Err(primary) = bias::verify_output(&mut self.bus) {
-            return Err(OperationError::Bias {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        if let Err(primary) = send(&mut self.scan) {
-            return Err(OperationError::Transport {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        self.state = State::On;
-        Ok(())
-    }
-
-    /// Execute exactly one complete frame with the same shared I2C owner.
-    /// No arbitrary application callback or raw power access is exposed.
-    pub(crate) fn scan_frame<D: DelayNs>(
-        &mut self,
-        source: Source<'_>,
-        delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-        mut observe: impl FnMut(refresh::ProfileEvent),
-    ) -> Result<(), OperationError<I::Error, T::Error>>
-    where
-        T: FrameScan,
-    {
-        if self.state != State::On {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        self.state = State::Faulted;
-        if let Err(primary) = bias::verify_output(&mut self.bus) {
-            return Err(OperationError::Bias {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        observe(refresh::ProfileEvent::RailBeforeDone);
-        let result = frame_scan::run(source, &mut now_ms, |event| match event {
-            Event::Timing(crate::timing::Step::Spv(high)) => {
-                observe(refresh::ProfileEvent::SpvStart);
-                let result = bias::set_scan_spv(&mut self.bus, high).map_err(FrameIoError::Power);
-                observe(refresh::ProfileEvent::SpvEnd);
-                result
-            }
-            Event::Timing(step) => self.scan.direct_step(step).map_err(FrameIoError::Transport),
-            Event::Row(row) => self.scan.send_row(row).map_err(FrameIoError::Transport),
-            Event::RepeatRow => self.scan.repeat_row().map_err(FrameIoError::Transport),
-            Event::RowsStart => {
-                observe(refresh::ProfileEvent::RowsStart);
-                Ok(())
-            }
-            Event::RowsEnd => {
-                observe(refresh::ProfileEvent::RowsEnd);
-                Ok(())
-            }
-        });
-        if let Err(primary) = result {
-            return Err(OperationError::Frame {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        observe(refresh::ProfileEvent::BodyDone);
-        if let Err(primary) = bias::verify_output(&mut self.bus) {
-            return Err(OperationError::Bias {
-                primary,
-                cleanup: self.cleanup(delay, now_ms),
-            });
-        }
-        self.state = State::On;
-        observe(refresh::ProfileEvent::FrameDone);
-        Ok(())
-    }
-
-    /// Normal shutdown can return to Idle only after all stages succeed.
-    pub(crate) fn finish<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        now_ms: impl FnMut() -> u64,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        if self.state != State::On {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        let cleanup = self.cleanup(delay, now_ms);
-        if !cleanup.verified() {
-            return Err(OperationError::Shutdown(cleanup));
-        }
-        self.state = State::Idle;
-        Ok(())
-    }
-
     /// Recovery is explicit and never rearms a faulted controller.
     /// No blind writes on an uninitialized or unknown retained board.
     pub(crate) fn recover<D: DelayNs>(
@@ -325,8 +152,6 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         if self.state != State::On && self.state != State::Faulted {
             return Err(OperationError::InvalidState(self.state));
         }
-        // Only a known control configuration may be modified. The
-        // recovery helper checks it independently before its own writes.
         Ok(self.cleanup(delay, now_ms))
     }
 
@@ -334,6 +159,15 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
+    ) -> Cleanup<I::Error, T::Error> {
+        self.cleanup_with(delay, now_ms, ScanControl::quiesce)
+    }
+
+    fn cleanup_with<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+        quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
     ) -> Cleanup<I::Error, T::Error> {
         self.state = State::Faulted;
         // Suppress OE/GMODE before changing direct pins. Retain all errors
@@ -348,7 +182,12 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
             Ok(_) => Err(SuppressError::Untrusted),
             Err(error) => Err(SuppressError::Inspect(error)),
         };
-        let transport = self.scan.quiesce();
+        // Skip diagnostic handover if suppression is uncertain.
+        let transport = if suppress.is_ok() {
+            quiesce(&mut self.scan)
+        } else {
+            self.scan.quiesce()
+        };
         let power = recovery::recover(&mut self.bus, delay, now_ms);
         Cleanup {
             suppress,
@@ -358,20 +197,10 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
     }
 }
 
-#[cfg(all(feature = "transport-profile", target_arch = "xtensa"))]
-impl<I: I2c> Controller<I, crate::transport::ScanSlot<'_>> {
-    pub(crate) fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
-        if self.state != State::Idle {
-            return None;
-        }
-        self.scan.transport_breakdown()
-    }
-}
-
 pub(crate) mod refresh;
 
-#[cfg(any(test, feature = "demo"))]
-pub(crate) mod diagnostic;
+#[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
+pub(crate) mod optical;
 
 #[cfg(test)]
 mod tests;

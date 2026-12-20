@@ -6,7 +6,10 @@
 //! before calling this module, supervise the ramp, and quiesce the transport
 //! before invoking recovery on failure. No public activation entry point.
 
-use super::{DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood};
+use super::{
+    CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood,
+    read_pair,
+};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -34,7 +37,7 @@ pub(crate) enum Error<E> {
     Pull(pgood::Error<E>),
     Fault { int1: u8, int2: u8 },
     RailsLost { pg: u8, enable: u8 },
-    Timeout,
+    Timeout { last_pg: Option<u8> },
     ClockRegressed,
 }
 
@@ -92,10 +95,10 @@ fn transition<I: I2c>(
     Ok(())
 }
 
-fn check_deadline<E>(start: u64, now: u64) -> Result<(), Error<E>> {
+fn check_deadline<E>(start: u64, now: u64, last_pg: Option<u8>) -> Result<(), Error<E>> {
     match now.checked_sub(start) {
         None => Err(Error::ClockRegressed),
-        Some(ms) if ms >= STARTUP_MS => Err(Error::Timeout),
+        Some(ms) if ms >= STARTUP_MS => Err(Error::Timeout { last_pg }),
         Some(_) => Ok(()),
     }
 }
@@ -137,13 +140,47 @@ pub(crate) fn verify_output<I: I2c>(bus: &mut I) -> Result<(), Error<I::Error>> 
     verify_live(bus, BIASED | OE)
 }
 
+/// Six-transaction SPV transition used only by the explicit optical frame
+/// path. It validates the output latch, direction and input levels (including
+/// gate and PGOOD) before the masked write and output/input readback after
+/// it. Polarity, latch and PGOOD pull configuration are verified by the full
+/// frame-boundary checks; a configuration change between boundaries may
+/// therefore escape detection until the next check. All other transitions
+/// retain the full checked `transition` sequence.
+fn scan_spv_transition<I: I2c>(bus: &mut I, from: u8, to: u8) -> Result<(), Error<I::Error>> {
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 & DISPLAY0 != from || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let [direction0, direction1] = read_pair(bus, 0x06).map_err(Error::Bus)?;
+    if direction0 & (DISPLAY0 | PGOOD) != PGOOD || direction1 & CLOCK_GATE != 0 {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & DISPLAY0 != from || input0 & PGOOD == 0 || input1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let value = (output0 & !DISPLAY0) | to;
+    bus.write(EXPANDER_ADDRESS, &[2, value])
+        .map_err(Error::Bus)?;
+    let [output0, output1] = read_pair(bus, 0x02).map_err(Error::Bus)?;
+    if output0 != value || output1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    let [input0, input1] = read_pair(bus, 0x00).map_err(Error::Bus)?;
+    if input0 & DISPLAY0 != to || input0 & PGOOD == 0 || input1 & CLOCK_GATE != CLOCK_GATE {
+        return Err(Error::ControlMismatch);
+    }
+    Ok(())
+}
+
 /// Only the owning frame scanner may toggle SPV in the fully enabled state.
 /// Require the opposite starting level and preserve every other latch bit.
 pub(super) fn set_scan_spv<I: I2c>(bus: &mut I, high: bool) -> Result<(), Error<I::Error>> {
     let full = BIASED | OE;
     let low = full & !0x04;
     let (from, to) = if high { (low, full) } else { (full, low) };
-    transition(bus, from, to, true)
+    scan_spv_transition(bus, from, to)
 }
 
 /// Request bias only after verified refresh logic and direct-pin idle
@@ -163,13 +200,15 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
     let start = now_ms();
     transition(bus, mode, requested, false)?;
 
+    let mut last_pg = None;
     for _ in 0..STARTUP_MS {
-        check_deadline(start, now_ms())?;
+        check_deadline(start, now_ms(), last_pg)?;
         let before = snapshot(bus, requested)?;
         let pg = read(bus, PG)?;
+        last_pg = Some(pg);
         faults(bus)?;
         let after = snapshot(bus, requested)?;
-        check_deadline(start, now_ms())?;
+        check_deadline(start, now_ms(), last_pg)?;
         if pg == READY_PG && (before.port0.input & after.port0.input & PGOOD != 0) {
             delay.delay_ms(1);
             let settled = snapshot(bus, requested)?;
@@ -184,16 +223,16 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
                 });
             }
             faults(bus)?;
-            check_deadline(start, now_ms())?;
+            check_deadline(start, now_ms(), last_pg)?;
             transition(bus, requested, requested | VCOM, true)?;
             delay.delay_ms(1);
             verify_bias(bus)?;
-            check_deadline(start, now_ms())?;
+            check_deadline(start, now_ms(), last_pg)?;
             return Ok(());
         }
         delay.delay_ms(1);
     }
-    Err(Error::Timeout)
+    Err(Error::Timeout { last_pg })
 }
 
 #[cfg(test)]

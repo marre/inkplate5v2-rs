@@ -1,122 +1,100 @@
 # Testing and hardware validation
 
-[AGENTS.md](../AGENTS.md) governs safety and merge requirements. See [development](development.md) for setup and CI commands, [API](api.md), [panel timing](panel-timing.md) and [I2S transport](i2s-transport.md) for the contracts under test.
-
 ## Verification levels
 
-| Level | Evidence | Does not establish |
+| Level | Evidence | Proves |
 | --- | --- | --- |
-| Host tests | Image layout, waveform encoding, frame plans, pure timing calculations, state transitions and injected errors | Real GPIO timing, DMA, rail voltage or optical output |
-| ESP32 library check | Target-specific types, feature gating and HAL compatibility | Firmware linking, booting or electrical correctness |
-| Linked demo and boot, no panel power | Actual build/boot and explicitly observed safe initialization | Successful scan or optical result |
-| Logic-only instrumented checks | Measured clocks, data ordering, latch and routing where observed | Bias rail safety or optical quality |
-| Authorized powered test | Observed operation on a specific device and revision | All devices, environments or temperatures |
+| Host tests | `cargo test` and diagnostics-feature run | Pure image/waveform/cadence, DMA poll/watchdog, power-state and failure-path logic |
+| Target compilation | ESP32 library and release demo builds | Feature/ABI/register code compiles and links |
+| Routed logic-only | Diagnostics `ARM LOGIC NORMAL/INVERT` | Pad levels, CKV handover, LUT4 row stream counts/margins with bias/OE/SPV inactive |
+| Powered refresh | Ordinary or diagnostics `ARM REFRESH ...` | Digital power-up, scan, verified shutdown and optical output |
+| Physical measurements | Scope/logic analyzer/rail meter (not available) | Actual pulse timing, setup/hold and analog rails |
 
-## Automated testing
+Host and digital checks do not establish physical timing, rail voltage or
+optical quality. Hardware runs require separate operator authorization after
+the earlier stage and a fresh isolation/boot; stop on any fault, unexpected
+margin/timing or visual anomaly.
 
-Run the exact CI checks documented in [development.md](development.md). Keep host tests deterministic; use controlled time and narrow mock interfaces for hardware interactions. Test success, boundary values, repeated use, and failure before and after each relevant state transition. For I2C, include failures where a write may already have reached the device. For DMA, cover bounded wait, descriptor errors, stop failure, and ownership retention. For cleanup, verify attempts continue where required, original and secondary errors remain visible, and uncertain state does not authorize another scan. Check unrelated expander bits are preserved.
+## Automated checks
 
-Use independent expected values, protocol traces or documented reference vectors with compatible provenance; don't derive every expected result from the production algorithm. Cover image size, edge clipping, nibble ordering, every shade and phase, physical packing/padding and frame ordering. Add regression tests for concrete bugs before or with the fix. Never weaken a test to hide a failure. Host mocks are intentionally limited models, not electrical simulations.
+CI is authoritative (`.github/workflows/ci.yml`):
 
-## Device validation gates
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy --lib --tests --features diagnostics -- -D warnings
+cargo test
+cargo test --lib --tests --features diagnostics
+cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+```
 
-Current development is staged; this document does not authorize energizing hardware. Do not flash unreviewed firmware, bypass power checks or perform VCOM calibration/EEPROM writes. Establish exact board revision and jumper configuration, recovery capability (known-good full-flash backup and ROM recovery), a reviewed build and a safe test procedure before device work.
+Host coverage includes exhaustive waveform/encoder mapping, independent
+packer/lane histogram on the native chart, framebuffer layout and drawing,
+53-frame plan, pacing/launch-window/progress-watchdog contracts, DMA poll
+bounds, power inspection/ramp/standby/discharge/recovery failure injection,
+explicit refresh/session/end-session failure paths, SPV transaction order and
+configuration-failure injection, and chart coverage/inversion. Current host
+count: 113 library + 8 integration tests (121 per feature run).
 
-Advance only with explicit operator authorization for the relevant stage, successful earlier gates and documented acceptance criteria:
+## Device procedure (exact ELF)
 
-1. Build and link the intended diagnostic firmware; check serial recovery and boot behavior with panel drive and bias disabled.
-2. Verify retained-state containment, digital standby, detached pads and bounded I2C/transport operations using the reviewed logic-only path. Check measured timing and physical pad behavior against the documented sequence where instruments are available. Digital PGOOD is not a rail measurement.
-3. Use a separately reviewed staged bias/power procedure, only when authorized. Verify required logic and bias checks, rail conditions with appropriate measurement where available, and shutdown. If necessary evidence is unavailable, stop and document the gap.
-4. Only after the preceding gates, authorize a full refresh. Verify native and inverse test charts, black/white and eight physical gray shades, edge/row alignment, repeated updates and shutdown. Compare against the observed EPDPi baseline, not its implementation. Check timing, interrupt/Wi-Fi coexistence, and reboot/deep-sleep recovery as separate tests.
-5. Stop on unexpected signals, timing, optical artifacts, faults or uncertain power. Use the reviewed recovery procedure; never automatically retry an uncertain powered operation. Do not claim that a reset or successful host test made the hardware safe.
+1. Record source commit, clean archive of the release ELF/Cargo.lock and tool
+   versions; confirm flash backup and ROM recovery. Diagnose `arm`/panel power
+   isolation and stop conditions before flashing.
+2. Flash the diagnostics build for logic checks. Boot must print
+   `Initialize: Ok(()); state=Idle`, 4 MiB PSRAM Normal 40 MHz single-core,
+   and both 460,800-byte PSRAM probes with `APP=false`. No command at boot.
+3. From Idle, send `STATUS`, then exactly one `ARM LOGIC NORMAL` on a fresh
+   boot. Require `Logic check: Ok(...)`, masks `idle=0x02`, `begin=0x02`,
+   `vertical=0x0a`, `handover=0x0a`, `rows=0x02`, `second_begin=0x02`,
+   30 blocks, positive refill/late/margin/handoff values, terminal
+   `state=Faulted`, and no bias/OE/SPV request. Reset for a separate fresh
+   boot and run `ARM LOGIC INVERT` with the same checks. A logic failure is
+   terminal; stop and inspect.
+4. For powered validation, boot fresh and confirm `STATUS: Idle`. On the
+   diagnostics ELF, send `ARM PROFILED NORMAL`, then `ARM PROFILED INVERT`,
+   then `ARM PROFILED NORMAL` again on the same boot with `STATUS` Idle
+   between commands. On the ordinary ELF, send `ARM REFRESH NORMAL` then
+   `ARM REFRESH INVERT`. Require `Refresh: Ok`, `Digital shutdown verified`,
+   `Refresh complete; board Idle`, no reset/fault, and unchanged benign
+   scheduling margins. Check the visible chart and inverse; record timings,
+   frame groups, margins and shutdown.
+5. On any failure/uncertain shutdown, stop, retain the primary/cleanup log,
+   attempt `RECOVER` only if safe, and do not retry the powered command
+   without a fresh reset/boot and authorization.
 
-## Permanent demo target
+## Current evidence
 
-Maintain a reproducible demo/test firmware once the reviewed board API and hardware path exist. The demo is an application of the BSP, not a second driver; it should use public APIs, provide clear serial diagnostics and require explicit arming before powered tests. Keep normal boot non-energizing and preserve application ownership of unused resources. Provide native 1280 × 720 patterns with labeled gray steps, alignment marks, thin lines, black/white areas, inversion and repeated refresh. Record build/flash commands and expected output in this document when the target is implemented. The implemented demo, build instructions and explicit serial commands are documented in [demo.md](demo.md).
+Exact consolidated source `a7e70e3`, diagnostics ELF `c8abecdb…`, ordinary
+ELF `65903e4e…`: fresh-boot normal/invert logic checks passed (Ok/Faulted,
+all masks, 30 blocks, max refill 1,609 us, min margin 251/252 us, max late
+1 us, max handoff 176 us, 677.5 ms); three powered refreshes on one boot
+without reset returned Ok/verified shutdown/Idle in 2,513,064 / 2,513,044 /
+2,513,046 us (scan 1,727.8 ms, shutdown 699.7 ms, max refill 1,597 us, min
+margin 248 us, max late 1 us, max handoff 180 us). Ordinary demo
+normal/invert returned 2,509,276 / 2,509,221 us. Operator visual confirmation
+of these final outputs is pending. Logs and build identities:
+[integration evidence](evidence/integration/README.md). Post-validation
+review-fix source `cea7751` (initialization owner preservation and
+completion-wait progress monitoring) passed formatted/Clippy host checks
+(121 tests per feature run) and both ESP32 release builds, but its exact-ELF
+logic check exposed a deterministic frame-0 block-0 `ProducerLate` failure
+(`refill_us=1860`); `a7e70e3` adds the IRAM fill wrapper and first image
+phase slot prefill/skip and supersedes it with the validated results above.
 
-## Classic ESP32 evidence
+Historical validation records for native, explicit experiments and the first
+powered optical PoC are preserved in [testing-history.md](testing-history.md),
+[explicit optical result](evidence/explicit-optical-poc/RESULT.md) and
+[detached cycle evidence](evidence/explicit-cycle/README.md).
 
-Follow [ESP32 engineering guidelines](esp32-guidelines.md) for silicon revision, register ordering, DMA memory, cache and multicore constraints. Resolve safety-relevant MMIO uncertainties before powered validation; record actual chip and clock evidence and application coexistence limits. Do not exercise unsupported concurrent flash/cache-off or sleep operations during powered scans.
+## Limitations and gates
 
-## Evidence record
-
-For each hardware test record date/operator, exact commit and build configuration, toolchain/dependency versions, board/panel revision and jumper state, test stage/authorization, test pattern, observed digital states, measurements with units and measurement method, errors and cleanup result, and photo/trace references where available. Explicitly label missing measurements and untested behavior. Report actual refresh and scan timings separately where instrumented. Keep evidence tied to the tested revision; the separate EPDPi results are comparison data only.
-
-## First strict logic-only hardware result
-
-Operator report, 2026-12-14, [PR #40](https://github.com/marre/inkplate5v2-rs/pull/40#issuecomment-7716452230), inferred build revision 4b78753460306d99dc14e94445411d8b4fcd5f51 (serial log has no embedded build hash), merged as 07052f4bcd4980422d5c61953e347e3ea97a8e04 after green CI #120 and independent Codex review. The strict check completed 32/32 rows with CL=336, SPH-low=320, LE=1 and D0/D1-high counts matching the four patterns on every row; 756716 us elapsed; Idle, bias never requested, verified digital shutdown. The characterization in the same PR identified one nominal source-period guard as the matching setting. Exact running ELF hash, full toolchain/dependency resolution, board/jumper confirmation and physical timing/rail measurements remain to be recorded. At this milestone no powered test had been performed. The subsequent bias and refresh results are recorded below. No timing or transport modifications are implied by this evidence.
-
-## First powered hardware result
-
-Operator report on 2026-12-14, [PR #41](https://github.com/marre/inkplate5v2-rs/pull/41#issuecomment-7716801463). Inferred tested head 6206ad4c2a40b3043b08450a7cd8013197d1d6bf, merged as c008677a5958a1dc9646fc721d59490083a24843 after green CI #123 and independent Codex review. The log does not embed a commit or ELF hash.
-
-| Operation | Reported duration | Result |
-| --- | ---: | --- |
-| Initialization | Not reported | Idle, 4194304 bytes PSRAM |
-| Strict logic check | 752007 us | 32 rows, 336/320/1, expected data counts, Idle |
-| Bias check | 786791 us | Verified digital indicators and shutdown, OE never requested, no scan, Idle |
-| Full refresh 1 | 4769854 us | Ok, digital shutdown verified, Idle |
-| Full refresh 2 | 4769852 us | Ok, digital shutdown verified, Idle |
-
-An earlier rejected command demonstrates rejection in this session, but its exact text was not reported. The operator described the optical result as looking good. The specific refresh commands, individual shade/alignment observations, photographs, measured rail voltages and physical pulse timing were not supplied. Full-refresh timings include power cycling and are not scan-only measurements. This is initial functional evidence on one device, not release qualification. Board/jumper confirmation, toolchain/dependency evidence, scope/rail measurements, watchdog/reset behavior, explicit stage authorization records, temperature range and application coexistence remain open. No change to the tested firmware is implied. Preserve the staged gates and do not optimize before establishing a stable baseline.
-
-## Uniform-row reuse benchmark
-
-[PR #43](https://github.com/marre/inkplate5v2-rs/pull/43#issuecomment-7716998524), inferred tested head b028286e5e7cdbe3182a02a37b5bd20d394fb029, merged as 21f4973c32ef79a98feb9b32dfcddb823e99b393 after green CI #126 and independent Codex review. Logic check 751708 us (32 rows, 336/320/1, including repeat path), bias check 786839 us, refresh 4646747 and 4646739 us, both verified digital shutdown and Idle. [Operator confirmed optical appearance](https://github.com/marre/inkplate5v2-rs/pull/43#issuecomment-7717018330). Mean full refresh 4.646743 s versus 4.769853 s, 123110 us saved (2.58% elapsed time reduction). Exact running ELF hash, physical measurements and stage authorization record remain unverified. Next measurement: frame-boundary profile, before changing I2C or transport further.
-
-## Profiled refresh baseline
-
-[PR #44 hardware report](https://github.com/marre/inkplate5v2-rs/pull/44#issuecomment-7717539757), inferred tested head e452336744c080ac0cf96b0ac5afb6b3e77ac6de, merged as 44e893fb5e6a1ca562b2832fc70ff171bc21f214 after green CI run 49418502017 and independent Codex review. Operator reported 32/32 strict logic rows (751497 us), bias check (786851 us), two successful refreshes (4721008/4721016 us), all Idle with verified digital shutdown, and good optical appearance. Exact running ELF hash, physical rails and pulse-width evidence, command/authorization record and toolchain/board details remain unverified.
-
-| Mean phase (us) | Measured |
-| --- | ---: |
-| Full refresh (outer timer) | 4721012 |
-| Power-up | 96539 |
-| Panel scan | 3922769 |
-| Uniform frames (49) | 2536763.5 |
-| Uniform pre/post rail checks | 328686.5 |
-| Uniform setup (includes SPV) | 299474.5 |
-| Uniform SPV (subset of setup) | 290173 |
-| Uniform rows | 1896500.5 |
-| Image frames (9) | 1385138 |
-| Image pre/post rail checks | 63193 |
-| Image setup (includes SPV) | 55689 |
-| Image SPV (subset of setup) | 53364 |
-| Image rows | 1263660 |
-| Shutdown | 701608 |
-
-Outer elapsed is 74269 us (+1.60%) above the unprofiled #43 benchmark; timestamp and compiler-layout effects are not isolated. The separate EPDPi baseline has different measurement boundaries and verification semantics. Prioritize a narrow paired-read experiment: repeated fresh snapshots dominate the rail checks and SPV operations; preserve all checked values and their order. Compare against this profiled revision before touching DMA descriptor handling or encoding.
-
-## Paired expander reads benchmark
-
-[PR #45 first hardware report](https://github.com/marre/inkplate5v2-rs/pull/45#issuecomment-7717643422) and [repeat report](https://github.com/marre/inkplate5v2-rs/pull/45#issuecomment-7717727580), inferred heads 0eacb7f295f0d68451ec6b66cde033b575b540cd and c201b93194c5add3b98609309c9fcf4bba9bb8d6 (the latter only reformats a test helper). Merged as bf476c1b3236ad3fc70c1608dd4fcfac6c61e23b after green CI run 49421418631 and independent Codex review. Both logic checks passed in 691576 us, bias checks in 773552/773549 us; four refreshes succeeded with verified digital shutdown and Idle. Operator confirmed good appearance in the first session. Mean outer elapsed 4480681.75 us, 240330.25 us (5.09%) below #44; both sessions have the same mean scan time, 3702128 us. Exact running ELF hash, physical measurements, explicit command/authorization record and toolchain/board details remain unverified.
-
-| Mean phase (us) | Measured |
-| --- | ---: |
-| Full refresh (outer timer) | 4480681.75 |
-| Panel scan | 3702128 |
-| All pre/post rail checks | 282324 |
-| All SPV (subset of setup) | 233652 |
-| Uniform rows | 1896545 |
-| Image rows | 1262946.5 |
-
-The rail and SPV savings account for 219440.5 us of the 220641 us scan reduction. Row processing is essentially unchanged. Use this baseline for the next narrow transport experiment; do not treat the separate historical sender timings as identical measurement boundaries.
-
-## Rejected encoder experiment (#47)
-
-[Hardware report](https://github.com/marre/inkplate5v2-rs/pull/47#issuecomment-7718161667), inferred head 84e1ffdcf829c4a2e37dbe96aaa53c88929edf31. Strict logic check 691554 us, bias check 773397 us and two successful refreshes 4801734/4801730 us; verified digital shutdown, Idle. Exact ELF identity, optical result for this revision and physical measurements unverified. Mean full refresh 4801732 us (+412608 us, 9.40% regression from #46), image row loop 1593706 us (+411329 us, 34.79%), uniform row loop 1882524.5 us (+368.5 us). CI green but PR rejected and closed without merge; no review needed for rejected candidate. Whole-build profile does not isolate encoder execution from other image-row processing. Benchmark candidates in one CPU-only build before changing production again. #46 remains the baseline (4389124 us outer; 1182377 us image rows). No powered test requested for CPU benchmark.
-
-## CPU-only row benchmark (#48)
-
-Operator reported `CPU-only row benchmark (us): Some([[524008, 515968, 718218, 428623, 354547, 321579], [524007, 515967, 718216, 428623, 354547, 321578], [524006, 515968, 718219, 428623, 354547, 321578]]); state=Idle` on inferred head 40b7996a6938651c33d7bd21e2d820a083e5de7a. No powered operation was reported. Candidate equivalence passed before timing. Exact running ELF hash and toolchain details remain unverified.
-
-| Variant | Mean (us) |
-| --- | ---: |
-| Production encoder | 524007.0 |
-| Split scalar | 515967.7 |
-| Grouped unroll (#47) | 718217.7 |
-| Direct unroll | 428623.0 |
-| Bitwise pack | 354547.0 |
-| Reversal LUT pack | 321578.3 |
-
-Direct unrolling saves 95384 us (18.20%) in the setup-inclusive encoder workload; grouped unrolling instead costs 194210.7 us (37.06%). Reversal LUT saves 32968.7 us (9.30%) in the separate packing workload. The exact instruction-level reason for grouped regression is not established. Prefer direct unrolling, then separate LUT packing evaluation in production. CPU-only results do not establish live refresh savings or optical/physical equivalence. No automatic selection or production change in this benchmark.
+No oscilloscope or logic analyzer is available; digital PGOOD/PMIC and
+expander checks are not analog rail or pulse-width measurements. The ED052TC4
+XSTL hold upper bound remains unresolved ([panel timing](panel-timing.md)).
+The 30 s watchdog is not fed inside refresh, but timeout/reset behavior under
+bias is unverified. Temperature range, endurance, repeated boots,
+Wi-Fi/interrupt coexistence and deep-sleep behavior remain open. Do not claim
+release or electrical qualification from these checks.

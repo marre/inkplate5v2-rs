@@ -1,0 +1,168 @@
+# Engineering history
+
+This is a curated record of how `inkplate5v2-rs` reached the current
+single-board driver: what was tried, what was measured, what was rejected
+and what remains open. It is not a changelog or a log dump. Current
+behaviour and use are in the [README](README.md), [API](docs/api.md) and
+[demo](docs/demo.md); detailed evidence is linked from each milestone and
+from [docs/archive.md](docs/archive.md).
+
+## Current endpoint
+
+The consolidated `integration/merge-ready-bsp` tree at source `a7e70e3`
+(2026-12-20) promotes the validated explicit 16-bit I2S1 DMA engine to the
+only supported full-grayscale refresh path. The ordinary API is
+`Inkplate5V2::initialize()` -> `Framebuffer` -> `Display::refresh(Frame)`,
+with checked power-up/shutdown, repeatable Idle-to-Idle refreshes, explicit
+recovery and no diagnostic feature required. Native 8-bit, encoded,
+uniform-logic, detached-cycle and benchmark experiment surfaces were removed
+from the production crate and CI; their evidence and provenance remain in
+this repository and the superseded PR branches.
+
+Final verification on the exact source/ELF: two routed logic-only commands
+(fresh boots, Ok/Faulted, all pad masks, 30 blocks, max refill 1,609 us,
+251/252 us margin), then three powered refreshes (normal, inverted, normal)
+on one boot without reset, all `Ok` / verified digital shutdown / Idle in
+2.513 s (scan 1.728 s, max refill 1,597 us, min margin 248 us), plus two
+ordinary-demo refreshes in 2.509 s. See
+[final integration evidence](docs/evidence/integration/README.md).
+The two post-validation Codex findings (initialization owner preservation;
+image completion-wait progress monitoring) remain included. Their first
+exact source `cea7751` exposed a layout-sensitive `ProducerLate` failure in
+the first image block; `a7e70e3` keeps the paced fill wrapper in IRAM and
+prefills the first image phase's second DMA slot, moving post-draw cache
+work out of the producer budget without weakening checks.
+
+## Timeline
+
+| Date | Milestone | Key outcome / decision |
+| --- | --- | --- |
+| 2026-12-14 | Foundation and staged hardware gates | Apache-2.0 BSP architecture, typed peripheral ownership, framebuffer/embedded-graphics, MIT waveform import with notice, native 8-bit DMA bring-up and strict logic/bias/refresh gates ([docs/roadmap.md](docs/roadmap.md), [provenance](docs/provenance.md)). |
+| 2026-12-15–16 | Native transport and encoder investigations | Native 8-bit refresh improved 4.72 s → 3.54 s via paired expander reads, repeat-stop, unrolled encoding and lean/IRAM transport. Grouped I2C reads were rejected after a device timeout. CPU encoder wins were kept experimental and are now retired ([performance](docs/performance.md), PRs #44–#55). |
+| 2026-12-17–18 | Explicit 16-bit waveform/finite-chain architecture | One 16-bit parallel word stream replaced native BCK; evenodd APP startup failure was fixed; APP-off Normal single-core 40 MHz PSRAM and LUT4 positioned encoding were selected; uniform 720-row chains and paced 24-row two-slot image blocks were qualified; `TX_STOP_EN` was cleared (`CONF1=0x89`) after the auto-stop variant froze after row 0 ([engine](docs/explicit-frame-engine.md), [uniform qualification](docs/uniform-logic-qualification.md), PRs #65–#74). |
+| 2026-12-18 | TX_IDLE/EOF investigation and detached qualification | `TX_IDLE` proved to be a live status bit under `TX_STOP_EN=0`, not an early-end indicator. The instantaneous idle guard became a progress watchdog on descriptor advance (including transition to 0) and sticky total EOF; the documented 20/10 µs launch envelope and slot schedule were made host-tested; 58-frame detached cycle passed on `b4d437a`; stack reports were trimmed ([detached evidence](docs/evidence/explicit-cycle/README.md), PRs #79–#82). |
+| 2026-12-19 | Powered explicit optical PoC (PR #83) | Added checked CKV GPIO/I2S handover, pre-roll idle words, power/bias/rail supervision, ordered shutdown and a routed pad self-check. Normal and inverted powered refreshes returned Ok/verified shutdown/Idle at 2.7959 s (2.0084 s scan); operator judged both physical images acceptable ("I think it looks ok"). The ED052TC4 XSTL 240-period hold bound conflict was documented as a functional-equivalence limitation, not a waiver ([result](docs/evidence/explicit-optical-poc/RESULT.md), [timing](docs/panel-timing.md)). |
+| 2026-12-19 | Rail/SPV optimization (1128ac1) | Removed duplicate back-to-back frame-boundary rail checks (keeping one fresh full check per boundary), used the documented six-transaction scan-only SPV transition with full configuration checks retained at frame boundaries, and reused the fresh inactive discharge sample before the 500 ms dwell. Full refresh 2.7959 s → 2.5198 s; scan 2.0084 s → 1.7344 s; rows unchanged. The SPV check-frequency tradeoff is flagged for independent review. |
+| 2026-12-19 | Repeatable same-boot refreshes (66e058b) | Made HAL static-cell DMA storage persistent and session-gated after verified stop/detach/shutdown; explicit-build `now_us` moved to IRAM after a detached-cycle layout/cache failure; an intermediate released-claim build that panicked in `static_cell` on session 2 was discarded. Two powered refreshes in one boot passed at 2.5199/2.5198 s ([repeat evidence](docs/evidence/explicit-optical-poc/README.md)). |
+| 2026-12-19 | Consolidation for merge (df29cc5) | Single explicit production path; retired native/encoded/uniform/detached/benchmark code and feature flags; simplified `BoardResources` (no caller DMA buffer), ordinary demo and CI; retained diagnostics behind `diagnostics`; final logic checks and three same-boot powered refreshes passed at 2.507 s ([integration evidence](docs/evidence/integration/README.md)). |
+| 2026-12-20 | Review fixes and producer hardening (a7e70e3) | Included Codex findings from `cea7751` (initialize owner preservation; image completion-wait progress monitoring). Its exact-ELF logic check then exposed deterministic `CycleRefill` `ProducerLate` at frame 0 block 0 (`refill_us=1860`, `link_us=1948` versus `df29cc5` 1780/1781): the flash-resident fill wrapper was evicted by PSRAM cache traffic in the shared external-memory cache, and block 0 inherited dirty cache lines from the caller's framebuffer writes. Kept the fill wrapper in IRAM alongside the word kernel, prefilled the second DMA slot during first image phase preparation and skipped its block-0 refill while retaining progress/early-EOF checks. Exact `a7e70e3` ELFs passed logic checks (max refill 1,609 us, margin 251/252 us) and three same-boot powered refreshes at 2.5131 s (scan 1.7278 s, max refill 1,597 us, min margin 248 us), plus ordinary 2.5093 s ([integration evidence](docs/evidence/integration/README.md)). |
+
+## Why the explicit 16-bit architecture won
+
+The original native 8-bit path used one DMA row at a time with per-row
+start/stop/latch sequencing. Explicit 16-bit LCD samples let one finite
+descriptor chain carry all 720 rows of a uniform frame, while the image
+path uses two alternating 24-row slots with a shared immutable timing filler
+(1911 µs blocks on a 2120 µs launch schedule). Hardware CL stays at 16 MHz:
+336 clocks per row, 320 active-low SPH/XSTL clocks and 16 padding clocks.
+The validated waveform, 48 cleaning frames + 9 image phases + 1 park frame,
+row ordering, vertical CKV/SPV sequence and 230 µs frame settle were kept.
+The paced producer's fill wrapper and LUT word kernel are IRAM-resident; the
+first image phase pre-fills both 24-row slots before vertical start and
+skips block-0 refill, keeping post-draw cache work outside the 1911 µs
+producer window while progress and early-EOF checks remain active.
+
+```mermaid
+flowchart LR
+    A[EPDPi historical baseline] --> B[Apache-2.0 BSP foundation]
+    B --> C[Native 8-bit transport #44-#55]
+    C --> D[Explicit 16-bit finite-chain experiments #65-#74]
+    D --> E[TX_IDLE/EOF progress contract #79-#82]
+    E --> F[Powered optical PoC + CKV handover #83]
+    F --> G[Rail/SPV optimization + persistent sessions]
+    G --> H[Consolidated explicit-only driver df29cc5]
+    H --> I[Review fixes + IRAM fill/prefill a7e70e3]
+```
+
+Key negative results retained:
+
+- Grouped/alternating I2C transaction experiment timed out on device and
+  was never merged; paired independent reads remain.
+- Native 16-bit BCK experiments validated counts but finite per-row resets
+  and synchronization were expensive; the explicit parallel stream was
+  chosen instead.
+- `TX_STOP_EN=1` froze multi-row output after row 0 despite DMA completion;
+  `TX_STOP_EN=0` is required with explicit checkes on total EOF, TX idle,
+  descriptor error, stopped readback and final EOF address.
+- Early `TX_IDLE` sampling was a false failure; the progress watchdog
+  replaced it without loosening producer, completion, handoff, chain or
+  session deadlines.
+- Six-transaction SPV transitions intentionally reduce per-transition
+  configuration-read coverage; full frame-boundary checks remain and the
+  detection-latency tradeoff is an explicit review item.
+- A released-claim repeatability attempt and a layout-sensitive IRAM
+  change each produced deterministic/real failures (detached block 20
+  handoff; second-session `static_cell` panic). Both were diagnosed and
+  fixed without changing timing bounds.
+- A flash-layout change in `cea7751` pushed the first image block-0 refill
+  over the 1911 µs producer budget (`ProducerLate`); the fix moved the fill
+  wrapper to IRAM and pre-loaded the first image phase's second slot instead
+  of loosening any timing check.
+
+## Performance progression
+
+Times are operator/CPU-observed on one Inkplate 5 Gen 2 unless marked
+historical. BSP/EPDPi full-refresh times include power-up, scan and
+shutdown; the Soldered reference is scan-only and uses different checks and
+boundaries. Digital checks are not analog rail or pulse measurements.
+
+| Implementation | Full refresh (ms) | Scan (ms) | Notes |
+| --- | ---: | ---: | --- |
+| EPDPi fork historical | 2923.7 | 2070.4 | Separate driver; comparison baseline only |
+| BSP #44 native baseline | 4721.0 | 3922.8 | Native 8-bit ordinary Gray4 |
+| BSP #45 paired I2C | 4480.7 | 3702.1 | Mean of four refreshes |
+| BSP #49 unrolled encoder | 4230.8 | 3448.8 | Best ordinary Gray4 in that sequence |
+| BSP #52 IRAM guard | 3652.2 | 2871.7 | Encoded experiment |
+| BSP #53 lean transport | 3541.7 | 2761.2 | Encoded experiment; visually accepted |
+| Explicit PoC c69be52 | 2795.9 | 2008.4 | First visible grayscale explicit image |
+| Explicit optimized 1128ac1 | 2519.8 | 1734.4 | Shared rails + six-tx SPV + shutdown sample reuse |
+| Explicit repeatable 66e058b | 2519.9 | 1734.5 | Persistent DMA reuse; IRAM timer helper |
+| Consolidated df29cc5 (diagnostics ELF) | 2507.1 | 1721.9 | Three same-boot refreshes; logic checks passed |
+| Consolidated df29cc5 (ordinary ELF) | 2508.2 | not profiled | Two same-boot refreshes |
+| Hardened consolidated a7e70e3 (diagnostics ELF) | 2513.1 | 1727.8 | Three same-boot refreshes; logic checks; min margin 248 us |
+| Hardened consolidated a7e70e3 (ordinary ELF) | 2509.3 | not profiled | Two same-boot refreshes |
+| Soldered Arduino reference | not measured | ~1430–1440 | Scan only; different pulse/check model |
+
+Final profile groups (normal, us) on `a7e70e3`: power-up 85,462; scan
+1,727,816; shutdown 699,698. Uniform 49 frames: setup 97,949 (SPV 80,742),
+rows 852,257, settle 12,043, rail_after 120,587 (plus frame-0 rail_before
+2,407). Image 9 frames: setup 41,739 (SPV 16,002), rows 572,448, settle
+2,614, rail_after 24,885. Explicit cycle: max refill 1,597 us, min margin
+248 us, max late 1 us, max handoff 180 us. Rows are at vendor cadence; the
+remaining gap to the vendor scan-only reference is retained safety checks
+and setup. The final full refresh is ~14.0% faster than the historical
+EPDPi full refresh and scan ~16.5% faster; unlike the vendor reference it
+includes digital per-frame power verification, cleanup and shutdown.
+
+Static/ELF size on hardware-validated `a7e70e3` diagnostics build: `.text`
+98,053 B, `.rwtext` 9,340 B, `.rodata` 7,100 B, `.data` 1,732 B, `.bss`
+89,940 B, `.stack` region 104,936 B, app/part 163,664 / 4,128,768 B;
+ordinary demo app/part 150,736 B (`.text` 85,121 B). Prior `cea7751`
+`.text` was 98,025 B and `df29cc5` 98,785 B.
+
+## Provenance and safety boundaries
+
+All original code is Apache-2.0. The waveform table comes from the
+compatible MIT Soldered MicroPython distribution with its notice retained;
+EPDPi (GPL) and Soldered Arduino (LGPL) implementations were used as
+hardware/measurement references only, never copied or ported. See
+[provenance](docs/provenance.md) and [licenses](LICENSES). Safety behaviour
+retains fail-closed digital state checks, bounded waits, ordered shutdown,
+the 500 ms dwell, fault latching and no automatic retry; see
+[architecture](docs/architecture.md) and [testing](docs/testing.md).
+
+## Open limitations and follow-up work
+
+- Physical XSTL hold upper bound (`240·tcy − tstls`, about 14.95 µs)
+  conflicts with the 320-clock (~20 µs) low window used by the accepted
+  prior and vendor waveforms; strict datasheet compliance needs scope
+  measurement or vendor clarification ([panel timing](docs/panel-timing.md)).
+- No oscilloscope/logic analyzer or analog rail measurements were available;
+  PMIC/PGOOD checks are digital evidence only. Final operator visual
+  confirmation of the consolidated outputs is pending.
+- Temperature range, long-term endurance, watchdog/reset-under-bias,
+  Wi-Fi/interrupt coexistence and deep-sleep behavior are unverified.
+  PGOOD IRQ work (#65/#66) and further timing/measurement follow-ups remain
+  separate, not part of the merge scope.
+- Diagnostics remain opt-in (`diagnostics` feature); the production path
+  exposes only refresh, status and explicit recovery.

@@ -1,24 +1,79 @@
 # inkplate5v2-rs
 
-Native `no_std` Rust board support package (BSP) for Soldered Inkplate 5 Gen 2, powered by esp-hal and embedded-graphics. The first release supports the display only.
+Native `no_std` Rust board support package (BSP) for the Soldered Inkplate 5 Gen 2, built on the pinned esp-hal and embedded-graphics-core. The supported target is the classic ESP32 WROVER-E with the ED052TC4 1280 x 720, eight-shade panel.
 
-**Status: planning / pre-alpha. Portable image types are implemented; no functional display driver yet. Do not energize the panel using this repository.**
+**Status: pre-1.0, single-board bring-up.** The explicit 16-bit I2S1 DMA full-grayscale refresh path is implemented and has been exercised on one physical board (ESP32 revision v3.1, Normal single-core 40 MHz PSRAM, LUT4). Operator visual checks have been informal; physical timing, analog rails, XSTL datasheet compliance, temperature/endurance and application coexistence remain unverified. This is not a release-qualified or electrically qualified driver.
+A post-validation review-fix and producer-hardening source `a7e70e3` was
+revalidated on its exact ELFs; history and results are recorded in
+[HISTORY.md](HISTORY.md) and [integration evidence](docs/evidence/integration/README.md);
+operator visual confirmation of the final outputs remains pending.
 
-## Scope
+## Features
 
-- Inkplate 5 Gen 2 only: classic ESP32 WROVER-E, ED052TC4 (1280 × 720, eight physical grayscale shades).
-- Blocking full refresh, caller-owned framebuffer in PSRAM, embedded-graphics integration.
-- Automatic checked power-up and shutdown; no application-facing waveform or rail controls.
-- Stock esp-hal with narrowly isolated I2S1 DMA hardware access if needed.
+- Caller-owned 1280 x 720 Gray4 `Framebuffer`/`Frame` and embedded-graphics draw target, with no allocator.
+- Blocking full grayscale refresh (48 cleaning frames, 9 image phases, 1 park frame) using one explicit 16-bit I2S1 DMA stream and the validated MIT-derived waveform.
+- Automatic checked logic/bias ramp, per-frame digital rail/expander verification, checked vertical CKV/SPV sequence, ordered shutdown and explicit recovery.
+- Repeatable refreshes on the same board instance: each verified refresh returns Idle and reuses persistent internal DMA storage; any fault is latched Faulted and never retried.
+- A safe ordinary example (`demo`) and optional `diagnostics` mode for routed logic-only checks and timing profiles.
 
-Battery, SD card, RTC and expansion GPIO support can be added later. Partial refresh, async operation, other panels and other boards are out of scope for the first release. The application owns networking, scheduling and deep sleep.
+Battery, SD, RTC, expansion GPIO, partial/async refresh, other panels and other boards are out of scope. Networking, scheduling, PSRAM allocation and watchdog supervision stay with the application.
 
-## Development
+## Quick start
 
-See [architecture](docs/architecture.md), [board resource map](docs/board-resources.md), [API contract](docs/api.md), [implementation roadmap](docs/roadmap.md) and [code provenance](docs/provenance.md). The existing [EPDPi fork](https://github.com/marre/epdpi/pull/5) is a hardware-validation baseline, not a source-code dependency.
+Enable the target feature `esp32` for the board API. The example application supplies typed peripheral tokens, allocates its PSRAM framebuffer and configures an independent watchdog; the BSP owns the I2S1/DMA peripherals, board I2C/expander/PMIC and its internal static DMA arena/descriptors.
 
-See the [development guide](docs/development.md) for host and ESP32 toolchain setup, exact CI commands and review workflow, and the [testing guide](docs/testing.md) for staged validation and the planned demo firmware.
+```rust,ignore
+let p = esp_hal::init(esp_hal::Config::default());
+let resources = BoardResources {
+    i2c: p.I2C0, sda: p.GPIO21, scl: p.GPIO22,
+    i2s: p.I2S1, dma_channel: p.DMA_I2S1,
+    cl: p.GPIO0, le: p.GPIO2, ckv: p.GPIO32, sph: p.GPIO33,
+    d0: p.GPIO4, d1: p.GPIO5, d2: p.GPIO18, d3: p.GPIO19,
+    d4: p.GPIO23, d5: p.GPIO25, d6: p.GPIO26, d7: p.GPIO27,
+};
+let mut board = Inkplate5V2::new(resources);
+board.initialize()?;                    // inert preflight and checked standby
+let mut storage = unsafe { core::slice::from_raw_parts_mut(psram_ptr, FRAME_BYTES) };
+let mut fb = Framebuffer::new(storage)?; // draw with embedded-graphics
+board.display().refresh(fb.as_frame())?; // full refresh and verified shutdown
+```
+
+`Display::refresh` returns once digital shutdown is verified and the board is Idle, ready for another refresh. Failures retain primary and cleanup evidence (via `Debug`) in `RefreshFailure`, leave the board Faulted and cannot be retried until reset. `board.display().recover()` attempts explicit containment without rearming.
+
+## Build
+
+Host checks (portable library, no ESP32 toolchain required):
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo test --lib --tests --features diagnostics
+```
+
+Target library and examples (requires the Xtensa Rust toolchain; see [development](docs/development.md)):
+
+```sh
+cargo +esp check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+The example boots inert (no panel refresh), performs checked standby and a PSRAM probe, and accepts explicit serial commands. Confirm flash backup/ROM recovery and obtain separate hardware authorization before any powered stage. See [demo](docs/demo.md) and [testing](docs/testing.md) for the staged procedure, commands and evidence.
+
+## Documentation
+
+- [Engineering history and performance progression](HISTORY.md)
+- [API contract](docs/api.md) and [architecture](docs/architecture.md)
+- [Demo firmware and serial commands](docs/demo.md)
+- [Testing, hardware gates and evidence](docs/testing.md)
+- [Performance measurements](docs/performance.md)
+- [Board resources and electrical constraints](docs/board-resources.md)
+- [Panel timing contract and XSTL limitation](docs/panel-timing.md)
+- [Provenance and licensing](docs/provenance.md)
+- [Final integration evidence](docs/evidence/integration/README.md)
+- [Expertimental history archive](docs/archive.md)
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). Contributions must comply with [CONTRIBUTING.md](CONTRIBUTING.md).
+Apache-2.0. The imported MIT waveform notice is retained under [LICENSES](LICENSES). See [LICENSE](LICENSE), [CONTRIBUTING.md](CONTRIBUTING.md) and [provenance](docs/provenance.md).

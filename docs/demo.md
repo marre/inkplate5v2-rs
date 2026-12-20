@@ -1,245 +1,89 @@
-# On-device demo target
+# Demo firmware
 
-The dedicated Cargo example `demo` uses the public board and framebuffer API, with one 460800-byte packed Gray4 image in PSRAM and one internal SRAM DMA row buffer. There is no separate display driver or extra image allocation.
+The Cargo example `demo` is an application of the public BSP API. It uses one
+460,800-byte packed Gray4 framebuffer in PSRAM; the BSP owns the fixed board
+peripherals and persistent static internal DMA storage. No separate driver or
+allocator is used.
 
-Build:
+## Build and flash
 
 ```sh
-cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+# Ordinary production demo (safe boot, two armed refresh commands)
+cargo +esp build --release --example demo --features demo \
+  --target xtensa-esp32-none-elf -Zbuild-std=core
+
+# Diagnostics build adds routed logic-only and profiled refresh commands
+cargo +esp build --release --example demo --features diagnostics \
+  --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
-The example is checked by target CI. Confirm the original full-flash backup and ROM recovery before flashing. This is bring-up firmware with initial functional hardware evidence, not a qualified release. Perform the logic-only transport check and verify physical timing before first authorized powered testing.
+Confirm the original full-flash backup and ROM recovery, record the exact
+commit/ELF/Cargo.lock, and obtain explicit operator authorization before any
+powered stage. The example boots inert: no automatic refresh. It configures
+an independent 30 s TIMG1 system-reset watchdog, fed only at idle command
+boundaries and immediately before a command, never during a blocking
+refresh.
 
-UART0, 115200 baud. Boot performs digital standby and detached transport preparation before PSRAM setup. No refresh at boot. Commands are exact complete lines:
+UART0 runs at 115200 baud. Boot performs I2C preflight, retained-power
+containment/standby verification, then PSRAM Normal 40 MHz single-core setup
+and a 460,800-byte probe with masks `0x55`/`0xaa`. Boot prints
+`Initialize: Ok(()); state=Idle`; on preflight or PSRAM failure it refuses
+commands.
 
-- `STATUS`: print board state.
-- `ARM TIMING CHECK`: one-shot logic-only characterization, 32 rows at eight nominal guard settings; never qualifies powered demo.
-- `ARM LOGIC CHECK`: run 32 fixed rows with only panel logic enabled; required before bias check.
-- `ARM BIAS CHECK`: separately authorized one-shot bias ramp with OE low and no scan, immediately followed by checked shutdown; requires a successful logic check and Idle.
-- `ARM DEMO NORMAL`: draw the native chart and refresh, only when Idle and both logic and bias checks have passed in this boot.
-- `ARM DEMO INVERT`: draw its inverse and refresh under the same prerequisites.
-- `RECOVER`: explicit containment attempt; does not rearm.
+## Commands
 
-The chart has a white margin, black border, four distinct corner markers, eight native physical shade patches, one-pixel vertical and horizontal patterns, an 8-pixel checkerboard and black/striped bars. The host test checks shade values, orientation markers, native detail and exact bytewise inversion.
+Exact complete lines; commands are rejected unless the board is Idle.
 
-After refresh, serial reports elapsed microseconds, result and board state. Success requires verified digital shutdown, not measured physical rail voltage. Faults retain the board and prevent retries. The first two powered refreshes succeeded on the operator's device; see the [hardware evidence](testing.md#first-powered-hardware-result) and remaining validation gaps. The demo configures an independent 30-second system-reset watchdog; its actual timeout and retained-power recovery behavior still require hardware validation. No external images or assets are used.
+| Command | Build | Action |
+| --- | --- | --- |
+| `STATUS` | both | Print `State: Idle/Faulted` |
+| `RECOVER` | both | Attempt checked containment without rearming; prints digital shutdown verification |
+| `ARM REFRESH NORMAL` | both | Draw the normal native chart and perform one blocking full refresh via `Display::refresh` |
+| `ARM REFRESH INVERT` | both | Draw its exact inverse and refresh |
+| `ARM PROFILED NORMAL` | diagnostics | Same refresh via `Display::refresh_profiled`, printing profile groups and cycle margins |
+| `ARM PROFILED INVERT` | diagnostics | Inverted profiled refresh |
+| `ARM LOGIC NORMAL` | diagnostics | Routed logic-only check with bias/OE/GMODE/SPV inactive; terminal Faulted |
+| `ARM LOGIC INVERT` | diagnostics | Inverted routed logic check; terminal Faulted |
 
-## First hardware session
+A successful powered refresh reports `Refresh: Ok(...); <us> us; state=Idle`,
+`Digital shutdown verified`, and `Refresh complete; board Idle and ready for
+another refresh`. The board returns Idle and accepts another refresh on the
+same boot. Any fault reports `Fault; no automatic retry`, leaves the board
+Faulted and requires reset. A logic check always ends Faulted with verified
+cleanup and requires reset. Commands queued while a refresh runs are
+discarded.
 
-1. Build and flash the example only after CI and independent review of the exact commit, and confirmation of flash backup/recovery. Record the commit SHA and boot output. No automatic powered refresh.
-2. Send `ARM LOGIC CHECK`. The diagnostic uses the production DMA and GPIO path with WAKEUP and logic supply on, but leaves OE, GMODE, SPV, PWRUP and VCOM low. It sends 32 rows in adjacent pairs of AA, 55, 00 and FF (16 freshly staged and 16 repeated rows) and verifies the logic-only state around every row. Five exclusively owned PCNT units count CL rising edges, CL rising edges while SPH is low, LE rising edges, and CL rising edges while D0 or D1 is high at the ESP32 pads. Each row must match 336/320/1 and the expected 0 or 320 data-high counts; a mismatch reports the zero-based row index and measured counts, attempts containment and latches the fault. The counters are disconnected afterwards and are not used in ordinary refresh. It requires verified digital shutdown before reporting success. On error, stop and retain the complete serial log; no retries.
-3. Compare CL, SPH and LE at the pads using suitable measurement equipment (expected 336 CL cycles per row, 320 while SPH low, one LE pulse). Check actual rail voltages and timing against the validated board baseline. The PCNT results measure edge counts, not pulse width, setup/hold, rail voltage or signal integrity. Use external measurements as needed; a successful count check alone is not authorization for bias testing.
-4. Only after independent logic-only validation, physical timing verification, safety-relevant MMIO and watchdog/panic behavior review, and explicit operator authorization, send `ARM BIAS CHECK`. The shared production ramp establishes the checked bias state with OE low; it verifies PGOOD, PMIC PG and enable bits, relevant fault indicators and control readback, then immediately attempts ordinary ordered shutdown. No row, vertical scan, waveform, VCOM calibration or EEPROM write is issued. Capture rail conditions with suitable equipment during this transient operation where available; do not hold rails on while waiting for input. A successful result is digital evidence only. Stop and document the result; do not proceed automatically.
-5. Only after separate bias-stage acceptance and explicit operator authorization, send `ARM DEMO NORMAL`, followed by `ARM DEMO INVERT` if successful and separately authorized. Record appearance, timings and digital shutdown evidence. A failed operation requires containment and investigation, not automatic retry.
+## Chart and expected appearance
 
-Counter implementation uses only the pinned esp-hal PCNT Unit and frozen GPIO input-route APIs. No additional pins, raw register writes, or changes to the normal display resource bundle. Counter input routing occurs only after checked logic activation; pad detachment and power containment remain the responsibility of the production lifecycle. The expected counts matched the strict 32-row BSP hardware test recorded in [PR #40](https://github.com/marre/inkplate5v2-rs/pull/40#issuecomment-7716452230); rerun the strict test on each new firmware build because compiler layout can affect timing.
+The native 1280 x 720 chart has a white margin, black border, four distinct
+corner markers, eight left-to-right grayscale patches, one-pixel vertical and
+horizontal stripes, an 8x8 checkerboard, solid and striped bars, three lines
+of 5x7 text near the bottom (`INKPLATE 5 GEN 2`, `GRAY4 0123456789`,
+`NORMAL / INVERT`) and distinct single-pixel features on all four inner
+edges. The inverted command produces the exact bytewise complement. Host
+tests check shade values, edges, text/text gap, inversion and the independent
+lane histogram.
 
-## Watchdog and reset behavior
+## Staged validation
 
-At the pinned revision, [esp-hal init](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/lib.rs#L770) disables the RTC and both timer-group watchdogs. The demo explicitly enables TIMG1's main watchdog (Stage0 system reset, 30 seconds). TIMG0 is reserved for HAL's LACT monotonic clock. The watchdog is fed only at idle command boundaries and immediately before a bounded operation; not from a timer ISR, a row loop or a panic handler. Normal driver deadlines remain the primary containment mechanism. Thirty seconds is a conservative outer bring-up deadline, not a measured safe exposure time.
+1. Flash the diagnostics build; verify boot preflight/PSRAM and `STATUS` Idle.
+2. On a fresh boot send `ARM LOGIC NORMAL`; on another fresh boot send
+   `ARM LOGIC INVERT`. Require Ok/debug report with pad masks
+   `0x02/0x02/0x0a/0x0a/0x02/0x02`, 30 blocks, positive margins, Faulted and
+   verified digital cleanup. Do not energize after a logic failure.
+3. On a fresh boot run the powered sequence on one boot without reset:
+   diagnostics `ARM PROFILED NORMAL` -> `STATUS` -> `ARM PROFILED INVERT` ->
+   `STATUS` -> `ARM PROFILED NORMAL`; or ordinary `ARM REFRESH NORMAL` ->
+   `STATUS` -> `ARM REFRESH INVERT`. Require Ok/verified shutdown/Idle after
+   each and inspect the physical images. Record serial profiles, margins,
+   shutdown, errors and visual observations.
+4. Stop on any fault, timing/margin anomaly, reset or visual defect. Use
+   `RECOVER` only as containment; never treat recovery as permission to rearm.
 
-A panic or hang after watchdog setup will trigger a reset, not a guaranteed rail shutdown. The external expander and PMIC can retain state across MCU reset, and reset may disturb scan pads while rails are active. On every boot the demo performs board preflight and attempts retained-power containment before PSRAM initialization. A failed initialization cannot arm a refresh, and serial authorization is not retained across reset. No reset path is treated as verified off. The demo is for supervised bring-up only; if shutdown cannot be verified or the device stops responding, remove board power and investigate before trying again. Do not deliberately induce a panic or watchdog reset with high-voltage bias active. Validate watchdog/reset behavior with bias disabled first. The production library does not own application watchdog resources.
-
-## Logic-only timing characterization
-
-After CI and independent review, boot and explicitly send `ARM TIMING CHECK` instead of `ARM LOGIC CHECK`. The same bounded logic-only lifecycle sends the four AA/55/00/FF rows at each of eight nominal post-EOF guards (0, 1, 2, 3, 4, 6, 8, 12 source periods; one period is 62.5 ns at the intended 16 MHz). All samples use the same compiled transport. No timing values can be supplied through the serial interface. Only SPH-low counts may vary; all 336 CL, one LE, D0/D1-high counts and logic checks must pass. Any impossible count, data mismatch, DMA or logic fault stops the sweep and attempts containment. Serial samples are printed only after verified digital shutdown; a failure reports the first hard failure and cleanup status. The completed sweep deliberately leaves the controller Faulted as a one-shot diagnostic lockout, even with verified shutdown. It never sets the powered demo prerequisite, never adjusts the normal guard or changes the exact acceptance criterion, and is not a successful ordinary logic check. Do not retry or arm the powered demo. The additional PCNT inputs are owned only by the demo and use frozen pad routes. Data-high counts do not prove ordering, physical setup/hold or all eight data lines.
-
-## Bias-only diagnostic limits
-
-The new command is not permission to energize the panel. It uses the same internal ramp helper as normal refresh, without calling output activation or the frame scanner. On success it reports `Bias check: Ok(()); <elapsed> us; state=Idle` and verifies digital shutdown. No deliberate extra dwell is added. A failure retains the primary and cleanup error and faults the board; remove power if shutdown is uncertain or the device becomes unresponsive. The demo invalidates bias acceptance whenever the logic check is rerun, and cannot arm either refresh without both successful stages. A successful bias check does not establish physical voltages, panel-side timing or authorization to refresh.
-
-## Frame-boundary performance profile
-
-The demo uses the demo-only `refresh_profiled` entry point, which shares the normal refresh implementation and reports timing only after successful verified shutdown. The production `refresh` entry point supplies a statically dispatched no-op observer. No additional per-row time samples, logs while powered, DMA register changes, I2C changes or shortened timing guards. After `Refresh: Ok(())` and `Digital shutdown verified`, expect `Profile (us): total=... power_up=... scan=... shutdown=... valid=true` and separate `Uniform: FrameProfile {...}` (49 frames) and `Image: FrameProfile {...}` (9 frames). Each group gives summed pre-rail, setup (includes row/table preparation before scan, vertical start and SPV), rows (includes encoding, staging, transfers and latches), settle and post-rail elapsed microseconds. SPV time is a subset of setup; do not add it again. Whole-scan time also includes frame-loop bookkeeping. These are elapsed CPU-observed phase durations, not physical pulse measurements. A regressing diagnostic clock marks the profile invalid without changing driver deadlines. No profile is returned on failed refresh. Compiler layout and timestamp overhead can change timing: rerun strict logic/bias and compare optical output under the existing authorization gates. Compare to the unprofiled 4.646743 s baseline; do not assume timing equality.
-
-## CPU-only row benchmark
-
-After green CI and independent review, boot the demo and use `BENCH ROWS` from Idle. Do not send any ARM commands. The existing command clears both authorization flags and fills the existing PSRAM framebuffer. No panel logic, bias, OE or DMA is requested by the benchmark. Boot preflight still applies.
-
-Three rotated trials report eight columns, in microseconds:
-
-1. Current direct-unrolled encoder plus bitwise pack.
-2. Current encoder plus reversal LUT pack.
-3. Fused scalar encoder.
-4. Fused unrolled encoder.
-5. Fused unrolled encoder with sequential output stores.
-6. Variant 5 with constant final phase reuse.
-7. Variant 1 plus simulated staging copy.
-8. Variant 6 plus simulated staging copy.
-
-All include phase setup and nine phases of 720 rows. Constant reuse prepares one zero row for the final phase and retains 720 iterations. Staging is a CPU memory copy into a separate local array, not actual DMA ownership or transfer. All candidates must match the existing encoder and packer for every row and phase before timing; None means equivalence failed. Host tests also exercise every four-pixel combination. No automatic selection, production changes, timing guard changes or powered test. Compiler layout, memory placement and transport overhead may affect live results. The 30-second watchdog remains unchanged. Record the exact commit, toolchain and complete serial result.
-
-## Encoded image diagnostic (experimental)
-
-Build with `--features encoded-demo` instead of `--features demo`. The host build script generates the normal chart using the same Rust pattern and encoding code. It embeds 1,935,360 bytes of phase-major DMA-ready rows (eight phases, 720 rows of 336 bytes per phase). Verify actual flash and application partition capacity before flashing. The ninth constant phase, cleaning and parking are generated by the driver, not stored in the image. PSRAM needs 2,396,160 bytes for the chart reference plus encoded scratch storage.
-
-- `BENCH ENCODED`: CPU-only, Idle, clears both authorization flags. Reports Gray4 drawing and encoding times separately; compares all bytes to the flash image; measures three alternating flash/PSRAM row-copy trials; then draws the same chart directly into the encoded buffer and compares all bytes. Direct drawing includes initialization. No DMA or panel power requested.
-- `ARM ENCODED FLASH` and `ARM ENCODED PSRAM`: after successful separate logic and bias checks and physical acceptance, explicitly authorize one complete refresh of the normal chart from the specified storage. Both check every encoded byte against the reference before power-up, consume the authorization flags, use the existing complete waveform and shutdown, and report frame-boundary profiles. PSRAM copy and verification are outside the timed refresh. Compare optical output against the normal chart. Re-run the staged checks before each encoded refresh. No automatic retry.
-- `ARM DEMO NORMAL`: existing reference refresh with ordinary Gray4 encoding.
-
-This is not yet a portable serialized file format or an API for arbitrary downloaded waveform data. The diagnostic only accepts bytes equivalent to the supplied Gray4 reference. No direct DMA access to flash or PSRAM is attempted. Actual DMA overlap, compiler variants, Wi-Fi coexistence and additional transport profiling are separate experiments. The strict logic check already exercises actual staged and repeated DMA transfers without bias; it is not an end-to-end rendering benchmark. The outer watchdog and all driver timeouts remain unchanged.
-
-The strict `ARM LOGIC CHECK` also reports 16 staged and 16 repeated row durations (count, sum, min, max). Timestamps surround the actual stage/send/latch operation, excluding the PCNT setup, I2C checks and shutdown. Timing is CPU-observed, at microsecond resolution, not physical pulse-width measurement. The timing sweep remains a separate one-shot diagnostic and is not comparable to the strict check. No extra rows or changed guard values.
-
-## LUT and DMA buffer comparisons
-
-The additional commands run from Idle, clear both authorization flags, use the same repeating 16-bit Gray4 input as BENCH ROWS, and do not request panel logic or bias. Run each separately (the watchdog remains 30 seconds). All candidates process nine phases of 720 rows and must match the established logical encoder and physical packer, including zero padding. Three rotated trials report elapsed microseconds. The final zero phase is deliberately not skipped in these comparisons.
-
-`BENCH LUTS` columns:
-
-1. Generate one 8-bit table pair per phase in internal stack RAM; execute from flash (setup included).
-2. Precomputed 8-bit tables in flash; execute from flash.
-3. Precomputed 8-bit tables in internal DRAM; execute from flash.
-4. Precomputed 32-bit tables in flash; execute from flash.
-5. Precomputed 32-bit tables in internal DRAM; execute from flash.
-6. Precomputed 8-bit DRAM tables; row kernel in IRAM.
-7. Precomputed 32-bit DRAM tables; row kernel in IRAM.
-8. Precomputed 32-bit DRAM tables; explicit little-endian u32 output into an aligned word array (flash kernel).
-
-The table banks are 4608 and 18432 bytes each, with both DRAM banks present in this diagnostic build. Report includes eight addresses (flash8 bank, flash32 bank, DRAM8 bank, DRAM32 bank, flash8 function, flash32 function, IRAM8 function, IRAM32 function) to verify actual placement in the linked image. Compare emitted instructions to establish actual load/store widths. An IRAM annotation does not imply cache-off safety; PSRAM remains in use. These are row kernels, not the complete scan path.
-
-`BENCH DMA` columns:
-
-1. Fused encoder into a temporary row, HAL fill (includes length setup), per-row burst configuration, HAL descriptor prepare.
-2. Same, but burst configured only once before timing.
-3. Fused encoder directly into a dedicated DMA-capable buffer; fixed length and burst configuration before timing; HAL prepare each row.
-4. Same direct encoder but omit prepare, purely to measure its CPU cost with no live DMA.
-
-The diagnostic buffer is separate from the board's production buffer, is never published to any peripheral, and cannot start DMA. It adds 336 bytes of internal buffer storage plus descriptor/alignment overhead. Validate bytes and configured length before timing. No skipped prepare is permitted in the real transfer path based on this experiment. Differences measure CPU buffer work only; actual transport, register operations, FIFO drain and physical pulse timing are excluded. Compare against staged/repeated timing from the existing strict logic check.
-
-The added table and code placement experiments increase RAM and firmware size. Record addresses, ELF section sizes, toolchain, exact SHA, serial results and actual flash partition capacity. No change to production transfer, waveform, guards or power sequencing is intended.
-
-## Encoded traversal and streaming comparisons
-
-With the encoded-demo feature, run `BENCH LOCALITY` separately from the other CPU-only commands. It uses the normal chart and reports the number of identical adjacent logical rows, out of 719 comparisons. Three rotated trials report four elapsed microsecond values:
-
-1. Phase-major baseline (ordinary encoder and packer).
-2. Row-major traversal, encoding all eight phases before advancing to the next source row.
-3. Same, but explicitly copy the source row to a 640-byte internal scratch buffer first.
-4. Phase-major traversal with exact adjacent-row equality checks and reuse of the previous encoded row.
-
-All produce the identical phase-major encoded output and compare every result to the build-time chart outside the timed interval. The row-major methods trade sequential output writes for better input locality. The streaming measurement includes drawing one Gray4 row into internal scratch and encoding it into all eight output phases; it does not read or write the full Gray4 framebuffer. Compare streaming time to gray_draw_us + encode_us from BENCH ENCODED. The overall diagnostic firmware still reserves the full reference framebuffer for other tests. Row-major and streaming methods currently use eight phase table pairs (4096 bytes) plus row scratch on the stack; validate stack headroom on target. No new flash assets or additional PSRAM allocation. This is not a generic embedded-graphics tile renderer or compressed format. Host tests check normal/inverted equivalence and reject a wrong-sized output. The outer watchdog and all panel authorization requirements remain unchanged.
-
-## Live transport profiling (opt-in)
-
-Build with `--features transport-profile` (includes encoded-demo). This adds
-CPU timestamps to the actual row sender, not to the CPU-only DMA benchmark.
-Run the strict logic check first. Exact pad counts, all existing deadlines,
-DMA ownership rules, guards, frame plan and power sequencing remain mandatory.
-No extra clock edges, no timestamp between EOF observation and SPH release,
-no serial output while powered. The profiling build changes timing and code
-layout: do not infer physical equivalence from host tests or assume an
-instrumented duration is the uninstrumented duration. Stop on any mismatch.
-
-After successful checked shutdown the demo prints a TransportBreakdown with
-staged/repeated counts and eight cumulative phase durations in microseconds:
-pre-stop/check, reset, descriptor/link setup, FIFO readiness plus pre-TX guard,
-TX start through SPH release, drain plus post-release guard, stop/fence, latch.
-The staging copy and encoder are outside these buckets. Divide by the relevant
-row count, not total rows. The strict check expects 16 staged and 16 repeated;
-ordinary refresh expects 6529 staged and 35231 repeated; encoded refresh
-expects 5810 staged and 35950 repeated. Compare the sustained rows with the
-logic-only result, which has I2C checks and PCNT operations between rows.
-Clock regression invalidates the profile; only completed rows are counted.
-The non-profiling build has no added row timestamp calls or storage.
-
-Do not flash before CI and independent review of the exact revision. Run
-separate logic/bias gates and explicitly authorize each powered comparison
-only after confirming physical timing and rails. Existing A/B/C results
-serve as uninstrumented baselines; no need to rerun CPU benchmarks.
-
-## IRAM transport placement experiment
-
-Build with `--features encoded-demo,iram-transport` (without transport-profile
-for the initial comparison). The opt-in feature places the owned row transfer,
-stop/check, reset, link-stop and latch functions in IRAM using the pinned HAL
-ram attribute, and requests inlining of the small polling helpers. No change
-to register operations, delays, timeout values, GPIO routes, buffer ownership,
-waveform, PMIC checks or shutdown dwell. The original timing-sensitive
-start_and_release function remains in IRAM unchanged. HAL calls may still
-execute from flash; this does not establish cache-off safety.
-
-Compare ordinary and encoded flash refreshes with the uninstrumented A/B
-baseline on e790f524. Verify linked addresses and IRAM/DRAM section sizes with
-the Xtensa ELF tools; record toolchain and exact SHA. Rerun the strict logic
-check and verify physical timing before independently authorizing bias/refresh.
-No assumption that faster code preserves SPH placement or optical response.
-If a mismatch occurs stop, record the error and do not proceed. No new
-production default selected until device evidence and review. For a secondary
-diagnostic only, combine iram-transport with transport-profile; the resulting
-timestamps perturb the row timing and are not directly comparable with the
-uninstrumented run.
-
-### IRAM guard characterization
-
-On intended revision 5747d2db (ELF identity not supplied), the operator
-reported a strict logic failure at guard 1: CL=336, SPH-low=319, LE=1,
-verified digital cleanup and Faulted. The subsequent logic-only sweep
-reported the following counts, identical for patterns AA,55,00,FF:
-
-| Guard | SPH-low |
-| --- | ---: |
-| 0 | 317 |
-| 1 | 319 |
-| 2 | 320 |
-| 3 | 321 |
-| 4 | 322 |
-| 6 | 324 |
-| 8 | 326 |
-| 12 | 330 |
-
-All 32 rows had CL=336, LE=1 and expected D0/D1 counts; digital shutdown
-verified, state Faulted. Select guard 2 as the IRAM-only candidate. Both
-normal row paths and the strict diagnostic use the same constant; the
-original build retains guard 1 and the sweep retains its explicit guards.
-This intentionally supersedes the earlier unchanged-guard experiment.
-The correction itself changes the binary, so rerun strict checks on the
-new exact build. No bias or powered refresh on a count mismatch. Combined
-profiling/IRAM builds also require independent timing validation. The
-sweep does not prove physical timing or qualify powered operation.
-
-## Lean transport experiment
-
-Build with `--features encoded-demo,lean-transport` (includes iram-transport,
-not transport-profile). Compare with the corrected IRAM baseline 99a50ff7:
-3652230 us total, 2871727 us scan, 1843317 us uniform rows, 492414 us image rows.
-This feature omits duplicate explicit pre-row stop commands for staged rows
-but retains the full stopped predicate, fence, and explicit post-row stop.
-The previous stop is established by routing or successful finite completion;
-staging changes only buffer contents and cannot start DMA. Errors continue
-to request explicit stop, retain ownership and fault the owner.
-
-Ordinary bounded polls use the initial timestamp as the initial deadline
-check rather than immediately sampling the timer again. Fresh completion
-time checks, periodic checks (256 polls), finite poll cap and zero-timeout
-rejection remain. A status error on the initial sample may now be reported
-before a clock error; it is still a failure, never permission to proceed.
-The separate EOF-to-SPH edge wait, all physical guards (including IRAM
-candidate guard 2), reset, descriptor checks, FIFO/drain predicates and
-power lifecycle remain unchanged. Host tests check immediate-success
-clock read count, timeout on late completion, periodic expiry, zero timeout,
-clock regression and stalled clock. No claim of cache-off safety.
-
-The previous IRAM strict check passed 32 rows 336/320/1 and the encoded
-refresh completed digitally. Optical confirmation, exact ELF identity
-and physical timing/rail measurements remain outstanding. New build
-layout may shift SPH timing: after exact-head CI and Codex review, perform
-the strict logic-only check first, stop on any mismatch, use the separate
-timing sweep if needed, and independently authorize each powered stage.
-Do not enable additional instrumentation for the first comparison.
-
-The operator's lean-transport comparison on intended 05b7ec6a succeeded:
-32 strict logic rows at 336/320/1, staged 16 rows in 867 us, repeated 16
-in 778 us, bias check 773017 us, encoded refresh 3541730 us (scan 2761229,
-uniform rows 1755128, image rows 470018, shutdown 701888). Visual appearance
-accepted. Exact ELF identity and physical rail/pad measurements not supplied.
-Compared with IRAM-only, 110500 us (3.03%) elapsed reduction.
-
-The shared row-attempt sequencing now has host operation-trace tests for
-first/subsequent staged rows, repeated rows, preflight failure, explicit stop
-failure, invalid ownership/guard and transfer failure. The target adapter
-uses that same sequencing, with unchanged low-level reset, descriptor,
-DMA and pin operations. This is a timing-sensitive refactor; repeat strict
-logic checks and optical validation after exact-head CI and Codex review.
-
-See [performance wrap-up](performance.md) for historical comparisons and consolidation decisions.
+Final consolidated device results and logs are in
+[integration evidence](evidence/integration/README.md). Historical experiment
+commands (encoder benchmarks, uniform chains, detached cycle, old native demo)
+were retired in the merge-ready branch and are preserved in
+[demo-history.md](demo-history.md), [evidence](evidence/integration/README.md) and the
+superseded PR branches. No physical pulse/rail/temperature/endurance
+qualification is claimed.

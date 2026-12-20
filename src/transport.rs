@@ -2,14 +2,12 @@
 
 //! Exclusive ownership of the detached classic ESP32 scan transport.
 //!
-//! The HAL keeps responsibility for peripheral and clock guards. Real
-//! panel pins are never handed to its eager parallel-output constructor.
+//! The HAL keeps responsibility for peripheral and clock guards. Real panel
+//! pins are never handed to its eager parallel-output constructor.
 
-use crate::resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
-use crate::row_attempt::TransferState;
+use crate::resources::BoardResources;
 use esp_hal::{
     Blocking,
-    dma::DmaTxBuf,
     gpio::{AnyPin, Flex, NoPin, OutputConfig, Pin},
     i2s::parallel::{I2sParallel, TxEightBits},
     peripherals::{DMA_I2S1, GPIO0, GPIO2, GPIO21, GPIO22, GPIO32, GPIO33, I2C0, I2S1},
@@ -27,7 +25,6 @@ pub(crate) struct BusResources<'d> {
 pub(crate) struct PendingScan<'d> {
     i2s: I2S1<'d>,
     dma_channel: DMA_I2S1<'d>,
-    buffer: DmaTxBuf,
     data: [AnyPin<'d>; 8],
     cl: GPIO0<'d>,
     le: GPIO2<'d>,
@@ -44,7 +41,6 @@ pub(crate) fn split<'d>(resources: BoardResources<'d>) -> (BusResources<'d>, Pen
     let scan = PendingScan {
         i2s: resources.i2s,
         dma_channel: resources.dma_channel,
-        buffer: resources.dma_buffer,
         data: [
             resources.d0.degrade(),
             resources.d1.degrade(),
@@ -82,32 +78,44 @@ fn park<'d>(pin: impl Pin + 'd) -> Flex<'d> {
     pad
 }
 
-/// Owns the I2S1 clock guards, static DMA buffer and every scan pad.
-/// Initially detached; powered routing requires a separate checked step.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TransferState {
+    Unconfigured,
+    Ready,
+    Faulted,
+}
+
+/// Persistent internal DMA arena and descriptor storage for the powered
+/// explicit path. The HAL static cells initialise this storage once per boot;
+/// raw pointers are stored so each operation creates a short-lived exclusive
+/// borrow only while the session is active and after verified DMA stop.
+/// CLAIMED remains held after the first claim; the active-session flag gates
+/// reuse across verified refreshes.
+pub(crate) struct OpticalStorage {
+    pub(crate) arena: *mut u8,
+    pub(crate) arena_len: usize,
+    pub(crate) descriptors: *mut esp_hal::dma::DmaDescriptor,
+    pub(crate) descriptor_count: usize,
+}
+
+/// Owns the I2S1 clock guards and every scan pad. Initially detached; powered
+/// routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
     parallel: I2sParallel<'d, Blocking>,
-    buffer: DmaTxBuf,
     pins: Pins<'d>,
     state: TransferState,
     // Set before OUTLINK_START; clear only after verified finite completion.
     dma_pending: bool,
-    routed: bool,
-    #[cfg(feature = "transport-profile")]
-    row_profile: crate::TransportBreakdown,
+    explicit_routed: bool,
+    optical_storage: Option<OpticalStorage>,
+    optical_session_active: bool,
+    ckv_direct: bool,
 }
 
 impl<'d> PendingScan<'d> {
     /// This is a hardware operation. Call only after the owning board has
     /// inspected retained power and established verified digital standby.
-    /// The caller must not use a freshly allocated token as off-state proof.
-    ///
-    /// Insufficient capacity leaves every scan token with the caller,
-    /// without touching I2S or GPIO.
-    pub(crate) fn initialize_detached(self) -> Result<DetachedScan<'d>, (Self, DmaCapacityError)> {
-        let actual = self.buffer.capacity();
-        if actual < DMA_ROW_BYTES {
-            return Err((self, DmaCapacityError { actual }));
-        }
+    pub(crate) fn initialize_detached(self) -> DetachedScan<'d> {
         let pins = Pins {
             data: self.data.map(park),
             cl: park(self.cl),
@@ -118,37 +126,21 @@ impl<'d> PendingScan<'d> {
         let parallel = I2sParallel::new(
             self.i2s,
             self.dma_channel,
-            Rate::from_mhz(16),
+            Rate::from_mhz(32),
             TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
             NoPin,
         );
-        Ok(DetachedScan {
+        DetachedScan {
             parallel,
-            buffer: self.buffer,
             pins,
             state: TransferState::Unconfigured,
             // The owned HAL constructor resets TX/DMA without starting a link.
             dma_pending: false,
-            routed: false,
-            #[cfg(feature = "transport-profile")]
-            row_profile: crate::TransportBreakdown::default(),
-        })
-    }
-}
-
-impl DetachedScan<'_> {
-    /// Stage only when no DMA access is possible. A faulted owner never
-    /// exposes or rewrites its buffer or descriptors.
-    pub(crate) fn stage(
-        &mut self,
-        packed: &[u8; DMA_ROW_BYTES],
-    ) -> Result<(), registers::TransferError> {
-        if !self.state.can_stage(self.dma_pending) {
-            return Err(registers::TransferError::InvalidState);
+            explicit_routed: false,
+            optical_storage: None,
+            optical_session_active: false,
+            ckv_direct: false,
         }
-        self.buffer.fill(packed);
-        self.state = TransferState::Staged;
-        Ok(())
     }
 }
 
@@ -161,37 +153,16 @@ mod pins;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ScanError {
     Configuration(registers::ConfigError),
-    Capacity(DmaCapacityError),
+    Explicit(registers::TransferError),
     NotPrepared,
     Route(pins::RouteError),
-    Stage(registers::TransferError),
-    Transfer(registers::FailedTransfer),
 }
 
 impl crate::power::lifecycle::ScanControl for DetachedScan<'_> {
     type Error = ScanError;
 
-    fn establish_idle(&mut self) -> Result<(), Self::Error> {
-        self.route_powered_idle().map_err(ScanError::Route)
-    }
-
     fn quiesce(&mut self) -> Result<(), Self::Error> {
         DetachedScan::quiesce(self).map_err(ScanError::Route)
-    }
-}
-
-impl crate::power::lifecycle::FrameScan for DetachedScan<'_> {
-    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
-        DetachedScan::direct_step(self, step).map_err(ScanError::Route)
-    }
-
-    fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
-        self.stage(row).map_err(ScanError::Stage)?;
-        self.send_staged().map_err(ScanError::Transfer)
-    }
-
-    fn repeat_row(&mut self) -> Result<(), Self::Error> {
-        self.send_repeated().map_err(ScanError::Transfer)
     }
 }
 
@@ -208,11 +179,6 @@ impl<'d> ScanSlot<'d> {
         }
     }
 
-    #[cfg(feature = "transport-profile")]
-    pub(crate) fn transport_breakdown(&self) -> Option<crate::TransportBreakdown> {
-        self.active.as_ref().map(|scan| scan.row_profile)
-    }
-
     fn active(&mut self) -> Result<&mut DetachedScan<'d>, ScanError> {
         self.active.as_mut().ok_or(ScanError::NotPrepared)
     }
@@ -223,22 +189,11 @@ impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
 
     fn prepare(&mut self) -> Result<(), Self::Error> {
         let pending = self.pending.take().ok_or(ScanError::NotPrepared)?;
-        match pending.initialize_detached() {
-            Ok(scan) => self.active = Some(scan),
-            Err((pending, error)) => {
-                self.pending = Some(pending);
-                return Err(ScanError::Capacity(error));
-            }
-        }
+        let scan = pending.initialize_detached();
+        self.active = Some(scan);
         self.active()?
             .configure_scan_profile()
             .map_err(ScanError::Configuration)
-    }
-
-    fn establish_idle(&mut self) -> Result<(), Self::Error> {
-        self.active()?
-            .route_powered_idle()
-            .map_err(ScanError::Route)
     }
 
     fn quiesce(&mut self) -> Result<(), Self::Error> {
@@ -248,21 +203,3 @@ impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
         }
     }
 }
-
-impl crate::power::lifecycle::FrameScan for ScanSlot<'_> {
-    fn direct_step(&mut self, step: crate::timing::Step) -> Result<(), Self::Error> {
-        self.active()?.direct_step(step).map_err(ScanError::Route)
-    }
-
-    fn send_row(&mut self, row: &[u8; DMA_ROW_BYTES]) -> Result<(), Self::Error> {
-        self.active()?.stage(row).map_err(ScanError::Stage)?;
-        self.active()?.send_staged().map_err(ScanError::Transfer)
-    }
-
-    fn repeat_row(&mut self) -> Result<(), Self::Error> {
-        self.active()?.send_repeated().map_err(ScanError::Transfer)
-    }
-}
-
-#[cfg(feature = "demo")]
-pub(crate) mod probe;

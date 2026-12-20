@@ -11,10 +11,6 @@ pub(crate) enum PollError {
 }
 
 /// A TX idle indication alone says nothing about DMA ownership.
-#[cfg_attr(
-    all(feature = "iram-transport", target_arch = "xtensa"),
-    inline(always)
-)]
 pub(crate) fn stopped(
     dma_pending: bool,
     tx_started: bool,
@@ -31,10 +27,6 @@ pub(crate) fn stopped(
 
 /// A finite TX descriptor list must finish without descriptor errors,
 /// and the transmitter must independently drain.
-#[cfg_attr(
-    all(feature = "iram-transport", target_arch = "xtensa"),
-    inline(always)
-)]
 pub(crate) fn completed(
     total_eof: bool,
     tx_idle: bool,
@@ -52,10 +44,6 @@ pub(crate) fn completed(
 const POLL_LIMIT: usize = 1_000_000;
 const CLOCK_INTERVAL: usize = 256;
 
-#[cfg_attr(
-    all(feature = "iram-transport", target_arch = "xtensa"),
-    inline(always)
-)]
 fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
     match now.checked_sub(start) {
         None => Err(PollError::ClockRegressed),
@@ -64,10 +52,6 @@ fn deadline(start: u64, now: u64, timeout: u64) -> Result<(), PollError> {
     }
 }
 
-#[cfg_attr(
-    all(feature = "iram-transport", target_arch = "xtensa"),
-    inline(always)
-)]
 pub(crate) fn wait(
     timeout_us: u64,
     mut now_us: impl FnMut() -> u64,
@@ -75,11 +59,7 @@ pub(crate) fn wait(
 ) -> Result<(), PollError> {
     let start = now_us();
     for index in 0..POLL_LIMIT {
-        if cfg!(feature = "lean-transport") && index == 0 {
-            // The start timestamp already establishes the initial deadline.
-            // Still reject zero timeout, and check fresh time before success.
-            deadline(start, start, timeout_us)?;
-        } else if index % CLOCK_INTERVAL == 0 {
+        if index % CLOCK_INTERVAL == 0 {
             deadline(start, now_us(), timeout_us)?;
         }
         if sample()? {
@@ -271,14 +251,7 @@ mod tests {
             Ok(())
         );
         assert_eq!(samples.get(), 1);
-        assert_eq!(
-            reads.get(),
-            if cfg!(feature = "lean-transport") {
-                2
-            } else {
-                3
-            }
-        );
+        assert_eq!(reads.get(), 3);
     }
 
     #[test]
@@ -327,6 +300,26 @@ mod tests {
             Err(PollError::Timeout)
         );
         assert_eq!(count, POLL_LIMIT);
+    }
+
+    #[test]
+    fn dma_deadline_spans_32_bit_microsecond_rollover() {
+        for start in [u64::from(u32::MAX) - 10, 5_000_000_000, u64::MAX - 5000] {
+            for (delta, expected) in [(4999, Ok(())), (5000, Err(PollError::Timeout))] {
+                let ready = Cell::new(false);
+                assert_eq!(
+                    wait(
+                        5000,
+                        || if ready.get() { start + delta } else { start },
+                        || {
+                            ready.set(true);
+                            Ok(true)
+                        }
+                    ),
+                    expected
+                );
+            }
+        }
     }
 
     #[test]

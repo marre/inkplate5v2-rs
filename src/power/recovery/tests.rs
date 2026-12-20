@@ -84,7 +84,7 @@ impl I2c for Bus {
                         }
                         (0x48, 1) => {
                             assert_ne!(self.out0 & 8, 0);
-                            if self.active_again && self.samples >= 3 {
+                            if self.active_again && self.samples >= 2 {
                                 0x21
                             } else {
                                 self.enable
@@ -188,7 +188,16 @@ fn timeout_never_disables_logic_but_still_attempts_containment() {
     let mut bus = Bus::active();
     bus.pg = 1;
     let report = run(&mut bus);
-    assert_eq!(report.rails, Err(discharge::Error::Timeout));
+    assert_eq!(
+        report.rails,
+        Err(discharge::Error::Timeout {
+            last: Some(discharge::RailStatus {
+                pg: 1,
+                enable: 0x20,
+                pin_high: false
+            })
+        })
+    );
     assert!(report.logic.is_none());
     assert_eq!(bus.pmic_writes, 0);
     assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
@@ -253,5 +262,27 @@ fn sleeping_pmic_is_not_woken_by_recovery() {
     assert_eq!(report.rails, Err(discharge::Error::UntrustedControl));
     assert_eq!(bus.samples, 0);
     assert_eq!(bus.pmic_writes, 0);
+    assert!(!report.digital_shutdown_verified());
+}
+
+#[test]
+fn partial_power_with_clear_enable_requires_supply_removal() {
+    let mut bus = Bus::active();
+    bus.pg = 0xa0;
+    bus.enable = 0;
+    let report = run(&mut bus);
+    assert_eq!(
+        report.rails,
+        Err(discharge::Error::Timeout {
+            last: Some(discharge::RailStatus {
+                pg: 0xa0,
+                enable: 0,
+                pin_high: false
+            })
+        })
+    );
+    assert!(report.logic.is_none());
+    assert_eq!(bus.pmic_writes, 0);
+    assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
     assert!(!report.digital_shutdown_verified());
 }

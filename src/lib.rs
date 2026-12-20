@@ -4,32 +4,14 @@
 
 //! Inkplate 5 Gen 2 board support package.
 //!
-//! The portable image types are available on the host. The target-only board API provides checked
-//! initialization and blocking full refresh.
+//! Portable framebuffer types are available on the host. The target-only board
+//! API provides checked initialization, blocking grayscale refresh through the
+//! explicit 16-bit DMA engine, and containment recovery. Optional diagnostics
+//! add profiled refresh and routed logic-only checks for qualification.
 
-#[cfg(feature = "encoded-demo")]
-pub mod encoded;
 pub mod framebuffer;
 
-#[cfg(feature = "transport-profile")]
-mod row_profile;
-#[cfg(all(feature = "transport-profile", target_arch = "xtensa"))]
-pub use row_profile::{RowBreakdown, TransportBreakdown};
-
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use board::{BiasCheckFailure, LogicCheckFailure};
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use power::lifecycle::diagnostic::{LogicCheckReport, PadCounts, TimingReport, TimingSample};
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-pub use transport::probe::{LogicTransportProfile, PadCounters, RowTiming};
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-#[doc(hidden)]
-pub use waveform::bench::run as benchmark_rows;
-#[cfg(all(feature = "demo", target_arch = "xtensa"))]
-#[doc(hidden)]
-pub use waveform::lut_bench::{LutReport, run as benchmark_luts, run_dma as benchmark_dma};
+pub use framebuffer::{BufferError, FRAME_BYTES, Frame, Framebuffer, HEIGHT, ROW_BYTES, WIDTH};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod resources;
@@ -43,47 +25,49 @@ pub use board::{
 };
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-pub use resources::{BoardResources, DMA_ROW_BYTES, DmaCapacityError};
+pub use resources::BoardResources;
 
-pub use framebuffer::{BufferError, FRAME_BYTES, Frame, Framebuffer, HEIGHT, ROW_BYTES, WIDTH};
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use board::{ExplicitLogicFailure, ExplicitRefreshFailure};
 
-// Internal pure encoder; hardware integration will consume it in a later PR.
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::cadence::CycleReport;
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
+
 #[allow(dead_code)]
 mod waveform;
 
-// Pure scanline packing; the target transport will consume it later.
 #[allow(dead_code)]
 mod scanline;
 
-// Fixed full-refresh plan, consumed by the future display engine.
 #[allow(dead_code)]
 mod refresh_plan;
 
-// Internal board power observation, not yet connected to the constructor.
 #[allow(dead_code)]
 mod power;
 
-// Internal panel timing, consumed by the future scan transport.
 #[allow(dead_code)]
 mod timing;
 
-// Classic ESP32 scan ownership; no public power or transfer entry point.
+#[allow(dead_code)]
+mod dma_poll;
+
+#[allow(dead_code)]
+mod explicit_frame;
+
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 #[allow(dead_code)]
 mod transport;
 
-// Pure register profile, also verified by host tests.
-#[allow(dead_code)]
-mod scan_profile;
+#[cfg(test)]
+extern crate self as inkplate5v2;
 
-// Host-testable bounded transfer polling.
-#[allow(dead_code)]
-mod dma_poll;
-
-// Shared row-attempt sequencing and host fault-injection tests.
-#[allow(dead_code)]
-mod row_attempt;
-
-// Fixed complete-frame scanner, shared with host tests.
-#[allow(dead_code)]
-mod frame_scan;
+#[cfg(test)]
+#[path = "../examples/demo/pattern.rs"]
+mod cycle_pattern;

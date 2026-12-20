@@ -1,93 +1,83 @@
-# Performance experiment wrap-up
+# Performance measurements
 
-2026-12-16. Inkplate 5 Gen 2, ED052TC4, classic ESP32 at nominal 240 MHz,
-I2S CL nominal 16 MHz, 400 kHz I2C. Historical operator reports; build
-identities inferred from the corresponding test instructions, not embedded
-ELF hashes. Digital checks and optical reports are not measured analog rails
-or physical pulse widths. No release qualification is implied.
+Measured/observed on one Inkplate 5 Gen 2 (classic ESP32, ED052TC4,
+240 MHz CPU, 16 MHz CL nominal, 400 kHz I2C, Normal single-core 40 MHz
+PSRAM, LUT4 explicit engine) unless marked historical. BSP/EPDPi full refresh
+times include power-up, scan and shutdown; the Soldered reference is scan
+only with different pulse timing and checks. CPU/digital timings are not
+analog rail or pulse measurements.
 
-## Full-refresh comparisons
+## Current consolidated baseline
 
-All BSP and EPDPi times below include power-up, scan and shutdown. Pre-encoded
-image times exclude drawing, encoding, loading and reference validation before
-refresh; they are not end-to-end framebuffer timings. The Soldered reference
-reports scan only and uses different pulse timing and checks. Do not equate
-these boundaries or assume equivalent electrical safety.
+Source `a7e70e3` (`integration/merge-ready-bsp`), diagnostics ELF
+`c8abecdb9d12d5d294af6ac70f267c79874f840d9c738c36aa7b830940d2db15`,
+ordinary demo ELF `65903e4e0ed5c29d4e843ab0d66434acb34164a8050def85fb74cbcf875238e9`,
+archived lock `dfc1ea574a14384e0f3f0f3e222c94f8dc1e5e4c0d1851850429794eae7ada63`.
 
-| Implementation / test | Full refresh (ms) | Scan (ms) | Notes |
+| Path | Full refresh (ms) | Scan (ms) | Notes |
 | --- | ---: | ---: | --- |
-| BSP #44 baseline | 4721.0 | 3922.8 | Ordinary Gray4, 49 uniform + 9 image frames |
+| Diagnostics, normal (first) | 2513.064 | 1727.816 | Profile total 2512.976; verified shutdown, Idle |
+| Diagnostics, inverted | 2513.044 | 1727.834 | Profile total 2512.957; same boot, no reset |
+| Diagnostics, normal (repeat) | 2513.046 | 1727.834 | Same boot, no reset |
+| Ordinary demo, normal / inverted | 2509.276 / 2509.221 | not profiled | Same-boot repeat, verified shutdown/Idle |
+| Previous consolidated `df29cc5` | 2507.167 / 2507.144 / 2507.144 | 1721.945 / 1721.961 / 1721.962 | Prior base; max refill 1683/1701 us, min margin 160/141 us |
+| Previous `66e058b` | 2519.920 / 2519.876 | 1734.538 / 1734.543 | Repeatable build before consolidation |
+| First powered optical PoC `c69be52` | 2795.910 / 2795.898 | 2008.351 / 2008.338 | Pre-optimization explicit build |
+| Historical EPDPi fork | 2923.7 | 2070.4 | Separate driver; comparison baseline only |
+| Soldered Arduino reference | not measured | ~1430–1440 | Scan only; different checks/timing |
+
+Final diagnostics normal profile groups (us): power-up 85,462; scan 1,727,816;
+shutdown 699,698. Uniform 49 frames: rail_before 2,407 (frame 0 only),
+setup 97,949 (SPV subset 80,742), rows 852,257, settle 12,043, rail_after
+120,587. Image 9 frames: rail_before 0, setup 41,739 (SPV subset 16,002),
+rows 572,448, settle 2,614, rail_after 24,885. Explicit cycle: 58 frames,
+319 blocks, elapsed 1,727,813 us, max refill 1,597 us, max late 1 us, min
+margin 248 us, max handoff 180 us. `rail_before` is zero after frame 0
+because the preceding frame's fresh post-frame check is also the next
+pre-frame check (no expander/PMIC write intervenes); shared checks count in
+`rail_after`.
+
+Row streams are at vendor cadence (49 uniform + 9 image ≈ 1,424.2 ms); the
+remaining gap to the vendor scan-only reference (~298 ms) is retained
+digital safety/setup overhead (frame-boundary rails ~146 ms, SPV ~96.7 ms,
+other setup, settle, bookkeeping). The final full refresh is ~14.0% faster
+than the historical EPDPi full refresh and scan ~16.5% faster, with
+different safety/check boundaries. Current app size is 163,664 B diagnostics
+(ordinary 150,736 B) and `.text` is 98,053 B. Timings increased ~6.1 ms
+diagnostics / ~1.1 ms ordinary over `df29cc5`: the first image phase now
+pre-fills the second DMA slot before vertical start (image setup +~1.8 ms)
+and skips block-0 refill, moving post-draw cache writebacks out of the
+1911 us producer budget; min refill margin improved from 40 us to 248 us.
+The remaining group differences are run/layout variance.
+
+[Final integration evidence](evidence/integration/README.md) has complete
+profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
+exact-ELF logic check exposed the producer-late layout regression; both
+review fixes remain included.
+
+## Historical progression
+
+| Implementation/test | Full (ms) | Scan (ms) | Notes |
+| --- | ---: | ---: | --- |
+| BSP #44 baseline | 4721.0 | 3922.8 | Native 8-bit ordinary Gray4 |
 | BSP #45 paired I2C | 4480.7 | 3702.1 | Mean of four refreshes |
 | BSP #46 repeat-stop | 4389.1 | 3607.2 | Ordinary Gray4 |
-| BSP #49 unrolled encoder | 4230.8 | 3448.8 | Best observed ordinary Gray4 in this sequence |
-| BSP #50 comparison Gray4 | 4300.2 | 3518.8 | Same benchmark build as following encoded tests |
-| BSP #50 pre-encoded flash | 3774.3 | 2993.8 | A/B/C comparison |
-| BSP #50 pre-encoded PSRAM | 3776.8 | 2996.3 | Similar to flash |
-| BSP #51 instrumented encoded | 4180.6 | 3400.0 | Profiling overhead; not an optimization result |
-| BSP #52 IRAM, corrected guard | 3652.2 | 2871.7 | Encoded flash; strict digital checks pass |
-| BSP #53 lean transport | 3541.7 | 2761.2 | Encoded flash; operator visually accepted |
-| Previous EPDPi fork, best historical | 2923.7 | 2070.4 | Ordinary grayscale native chart; separate driver |
-| Soldered Arduino reference | Not measured | ~1430–1440 | 49 uniform ~853.8 ms + 9 image ~575–584 ms; scan only |
+| BSP #49 unrolled encoder | 4230.8 | 3448.8 | Best ordinary Gray4 sequence |
+| BSP #50 pre-encoded flash/PSRAM | 3774.3 / 3776.8 | 2993.8 / 2996.3 | A/B/C experiment |
+| BSP #51 instrumented encoded | 4180.6 | 3400.0 | Profiling overhead |
+| BSP #52 IRAM | 3652.2 | 2871.7 | Encoded experiment |
+| BSP #53 lean transport | 3541.7 | 2761.2 | Encoded experiment; visually accepted |
+| Explicit PoC `c69be52` | 2795.9 | 2008.4 | First visible grayscale image |
+| Optimized `1128ac1` | 2519.8 | 1734.4 | Shared rails/six-tx SPV/discharge sample reuse |
+| Repeatable `66e058b` | 2519.9 | 1734.5 | Persistent DMA sessions; IRAM timer helper |
+| Consolidated `df29cc5` | 2507.1 | 1721.9 | Explicit-only production driver |
+| Hardened consolidated `a7e70e3` | 2513.1 | 1727.8 | IRAM fill wrapper; first image slot prefill; 248 us min margin |
 
-See [testing history](testing.md), [demo experiments](demo.md),
-[#50](https://github.com/marre/inkplate5v2-rs/pull/50),
-[#52](https://github.com/marre/inkplate5v2-rs/pull/52),
-[#53](https://github.com/marre/inkplate5v2-rs/pull/53) and the historical
-[EPDPi fork](https://github.com/marre/epdpi). Soldered comparison source:
-[Inkplate5V2Driver.cpp](https://github.com/SolderedElectronics/Inkplate-Arduino-library/blob/6bdf5d5c6d74c2d12e2390a5273e3371407a0f61/src/boards/Inkplate5V2/Inkplate5V2Driver.cpp).
-Reference timings are operator observations from the earlier bring-up, not
-new measurements of the linked source revisions.
-
-## Latest measured lean transport
-
-On intended 05b7ec6a, visual appearance accepted; strict 32-row test
-CL=336, SPH-low=320, LE=1; bias and encoded refresh complete with verified
-digital shutdown. Guard 2 for IRAM/lean builds, guard 1 otherwise.
-This evidence predates the shared row-attempt test seam; do not attach it
-to a later ELF without repeating device validation.
-
-| Phase | Time (ms) |
-| --- | ---: |
-| Power-up | 78.613 |
-| Uniform rows (49 x 720) | 1755.128 |
-| Image rows (9 x 720) | 470.018 |
-| All rail-before checks | 138.599 |
-| All rail-after checks | 141.733 |
-| SPV transitions (subset of setup) | 231.737 |
-| Full scan | 2761.229 |
-| Shutdown | 701.888 |
-| Total | 3541.730 |
-
-25.0% elapsed reduction relative to the 4721 ms baseline. Same-build
-Gray4-to-encoded improvement on #50: 525.876 ms (12.2%); IRAM then saved
-122.105 ms and lean transport another 110.500 ms. Latest scan is 33.4%
-longer than historical EPDPi scan and ~1.9x the vendor scan. Latest full
-refresh is 21.1% longer than historical EPDPi. The gap is predominantly
-uniform frame transmission and frame verification/setup, not image
-encoding alone. Uniform sustained row time 49.75 us, compared with about
-31.93 us in the earlier EPDPi uniform sender (different measurement
-boundary) and ~24.2 us per row-equivalent of vendor uniform frame time.
-Nominal raw clocks take 21 us for 336 clocks at 16 MHz; real bus timing
-and minimum physical guards must be verified, not inferred.
-
-## Consolidation decisions
-
-- Retain the ordinary Gray4 path and its validated encoder; encoded image
-  experiments, profiling and IRAM/lean transport remain opt-in. The current
-  measurements do not authorize a new production default or arbitrary
-  raw waveform data. CPU-only winners are candidates, not proven production
-  optimizations.
-- Park grouped I2C transaction experiment #54, unmerged: device timeout
-  and incomplete standby recovery evidence, incremental follow-up not
-  validated. Sleeping PMIC is not a cause of expander communication failure.
-  Preserve normal paired reads and all live checks.
-- No removal of 500 ms shutdown dwell; digital PG does not measure VGL
-  discharge. Separate electrical validation is required.
-- Do not introduce a custom I2C driver, new waveform or partial refresh in
-  this series. Revisit configuration-read frequency, timing-aware transport
-  optimizations and production encoded API independently if needed.
-- PR #53 needs green CI, independent review and renewed strict logic-only
-  validation on its final code; separately authorize bias and normal/inverted
-  optical regression only after appropriate physical checks. No automatic
-  flash or panel power. Merge in dependency order. A successful old device
-  run is not proof of edge timing after a refactor.
+The native 8-bit transport was improved through paired expander reads,
+repeat-stop avoidance, encoder tuning, IRAM placement and lean polling, but
+was retired from the production path after the explicit 16-bit finite-chain
+engine proved faster and simpler to maintain. Encoder/CPU benchmark surfaces
+were also retired. Detailed older measurements and failed experiments are
+preserved in [testing-history.md](testing-history.md),
+[demo-history.md](demo-history.md), [evidence](evidence/README.md) and
+[HISTORY.md](../HISTORY.md).

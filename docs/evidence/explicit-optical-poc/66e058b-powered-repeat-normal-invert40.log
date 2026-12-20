@@ -1,0 +1,56 @@
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=029dch ( 10716) map
+I (76) esp_image: segment 1: paddr=00012a04 vaddr=3ffb0000 size=013c4h (  5060) load
+I (82) esp_image: segment 2: paddr=00013dd0 vaddr=40080000 size=02694h (  9876) load
+I (92) esp_image: segment 3: paddr=0001646c vaddr=00000000 size=09bach ( 39852)
+I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=25b44h (154436) map
+I (166) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 2109440 bytes, mask 85, APP=false
+PSRAM probe passed: 2109440 bytes, mask 170, APP=false
+DETACHED: BENCH EXPLICIT FRAME | BENCH STREAM SINGLE | STATUS | RECOVER
+Input controls: BENCH PSRAM WINDOW | BENCH SRAM WINDOW | BENCH SRAM REPEAT | BENCH COMPACT FULL | BENCH COMPACT PSRAM | BENCH COMPACT SRAM | BENCH COMPACT LUT4
+Word controls: BENCH WORD DIRECT | BENCH WORD LUT | BENCH WORD DIRECT4 | BENCH WORD LUT4 | BENCH WORD LUT4 IMAGE | BENCH WORD LUT4 IMAGE PACED
+Word locality: BENCH WORD LUT4 PSRAM WINDOW | BENCH WORD LUT4 SRAM WINDOW | BENCH WORD LUT4 SRAM REPEAT
+Detached qualification: DETACHED CYCLE | DETACHED CYCLE INVERT | DETACHED PREFILL | DETACHED PREFILL INVERT
+Explicit optical: ARM EXPLICIT LOGIC NORMAL | ARM EXPLICIT LOGIC INVERT | ARM EXPLICIT NORMAL | ARM EXPLICIT INVERT (logic check terminal; powered refresh repeatable while Idle)
+
+
+[2026-12-19T10:19:42Z collected, STATUS]
+State: Idle
+
+
+[2026-12-19T10:19:42Z collected, ARM EXPLICIT NORMAL]
+Explicit refresh: Ok(()); 2519920 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2519837 power_up=85596 scan=1734538 shutdown=699703 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 2451, setup_us: 107841, spv_us: 80773, rows_us: 851383, settle_us: 11673, rail_after_us: 119598 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 40017, spv_us: 15759, rows_us: 572455, settle_us: 2641, rail_after_us: 25148 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1734539 max_refill_us=1681 max_late_us=0 min_margin_us=154 max_handoff_us=175 uniform_range_us=[22226, 25246] image_range_us=[71059, 71413]
+Explicit refresh complete; board Idle and ready for another explicit refresh
+
+
+[2026-12-19T10:19:46Z collected, STATUS]
+State: Idle
+
+
+[2026-12-19T10:19:47Z collected, ARM EXPLICIT INVERT]
+Explicit refresh: Ok(()); 2519876 us; state=Idle
+Digital shutdown verified
+Profile (us): total=2519793 power_up=85547 scan=1734543 shutdown=699703 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 2451, setup_us: 107838, spv_us: 80773, rows_us: 851385, settle_us: 11673, rail_after_us: 119597 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 40024, spv_us: 15760, rows_us: 572455, settle_us: 2642, rail_after_us: 25149 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1734544 max_refill_us=1693 max_late_us=0 min_margin_us=133 max_handoff_us=175 uniform_range_us=[22226, 25244] image_range_us=[71061, 71416]
+Explicit refresh complete; board Idle and ready for another explicit refresh
+
+
+[2026-12-19T10:19:51Z collected, STATUS]
+State: Idle
