@@ -24,11 +24,16 @@ an independent 30 s TIMG1 system-reset watchdog, fed only at idle command
 boundaries and immediately before a command, never during a blocking
 refresh.
 
-UART0 runs at 115200 baud. Boot performs I2C preflight, retained-power
-containment/standby verification, then PSRAM Normal 40 MHz single-core setup
-and a 460,800-byte probe with masks `0x55`/`0xaa`. Boot prints
-`Initialize: Ok(()); state=Idle`; on preflight or PSRAM failure it refuses
-commands.
+UART0 runs at 115200 baud. In the diagnostics build, before initialization
+the demo prints
+`Select supervision before initialize: INIT POLLED | INIT IRQ` and accepts
+`INIT POLLED` or `INIT IRQ`; if nothing is received within 2,000 ms it
+defaults to IRQ. The ordinary demo always supplies the IRQ tokens. Selection
+happens once before any power-up; there is no live mode switch. Boot then
+performs I2C preflight, retained-power containment/standby verification,
+PSRAM Normal 40 MHz single-core setup and a 460,800-byte probe with masks
+`0x55`/`0xaa`. Boot prints `Initialize: Ok(()); state=Idle`; on preflight or
+PSRAM failure it refuses commands.
 
 ## Commands
 
@@ -44,18 +49,22 @@ Exact complete lines; commands are rejected unless the board is Idle.
 | `ARM PROFILED INVERT` | diagnostics | Inverted profiled refresh |
 | `ARM LOGIC NORMAL` | diagnostics | Routed logic-only check with bias/OE/GMODE/SPV inactive; terminal Faulted |
 | `ARM LOGIC INVERT` | diagnostics | Inverted routed logic check; terminal Faulted |
+| `ARM PGOOD FIXTURE` | diagnostics, INIT IRQ | Panel-off P1.7/GPIO34 safe fixture plus logic-only transport-abort check; terminal Faulted, no bias/OE/GMODE/SPV |
 
 A successful powered refresh reports `Refresh: Ok(...); <us> us; state=Idle`,
 `Digital shutdown verified`, and `Refresh complete; board Idle and ready for
 another refresh`. The board returns Idle and accepts another refresh on the
 same boot. The demo supplies the optional `IO_MUX`/`GPIO34` PGOOD IRQ-shadow
-tokens; diagnostics `ARM PROFILED` also prints `Supervision: SupervisionReport
-{ ... }` with arm/disarm/checkpoint/input/line-check/event counts for the
-latest session (zero counts on the polled fallback). Any fault reports
-`Fault; no automatic retry`, leaves the board
-Faulted and requires reset. A logic check always ends Faulted with verified
-cleanup and requires reset. Commands queued while a refresh runs are
-discarded.
+tokens when IRQ mode is selected (ordinary demo always; diagnostics mode via
+boot selection). Diagnostics `ARM PROFILED` prints
+`Supervision: SupervisionReport { ... }` with arm/disarm/checkpoint/input/
+line-check/event counts and `Transactions: TransactionProfile { ... }` with
+per-phase I2C counts and arm/disarm timing for the latest session (zero counts
+on the polled fallback). Any fault reports `Fault; no automatic retry`, leaves
+the board Faulted and requires reset. A logic check ends Faulted with verified
+cleanup; the PGOOD fixture ends Faulted on success with verified cleanup or
+retains the primary/restoration error in Faulted; both require reset.
+Commands queued while a refresh runs are discarded.
 
 ## Chart and expected appearance
 
@@ -70,17 +79,27 @@ lane histogram.
 
 ## Staged validation
 
-1. Flash the diagnostics build; verify boot preflight/PSRAM and `STATUS` Idle.
-2. On a fresh boot send `ARM LOGIC NORMAL`; on another fresh boot send
-   `ARM LOGIC INVERT`. Require Ok/debug report with pad masks
+1. Flash the diagnostics build; at the boot prompt select `INIT IRQ` or
+   `INIT POLLED` (default IRQ after 2,000 ms), verify boot preflight/PSRAM
+   and `STATUS` Idle.
+2. On a fresh boot selecting IRQ, send `ARM LOGIC NORMAL`; on another fresh
+   boot send `ARM LOGIC INVERT`. Require Ok/debug report with pad masks
    `0x02/0x02/0x0a/0x0a/0x02/0x02`, 30 blocks, positive margins, Faulted and
    verified digital cleanup. Do not energize after a logic failure.
-3. On a fresh boot run the powered sequence on one boot without reset:
-   diagnostics `ARM PROFILED NORMAL` -> `STATUS` -> `ARM PROFILED INVERT` ->
-   `STATUS` -> `ARM PROFILED NORMAL`; or ordinary `ARM REFRESH NORMAL` ->
-   `STATUS` -> `ARM REFRESH INVERT`. Require Ok/verified shutdown/Idle after
-   each and inspect the physical images. Record serial profiles, margins,
-   shutdown, errors and visual observations.
+2a. On a fresh boot selecting IRQ, send `ARM PGOOD FIXTURE` from Idle.
+   Require `Ok(PgoodFixtureReport ...)`, status before input `[0, 128]`,
+   expected input bit, status after `[0, 0]`, sticky/masking/disarm evidence,
+   `transport_aborted`/`transport_event_observed`/`cleanup_verified` true and
+   terminal Faulted. No bias/OE/GMODE/SPV is requested. Reset before powered
+   work.
+3. On a fresh boot choosing one mode before initialization, run the powered
+   sequence on one boot without reset: diagnostics `ARM PROFILED NORMAL` ->
+   `STATUS` -> `ARM PROFILED INVERT` -> `STATUS` -> `ARM PROFILED NORMAL`;
+   on a separate fresh boot choose the other mode and repeat for a controlled
+   same-ELF A/B. For the ordinary demo use `ARM REFRESH NORMAL` -> `STATUS` ->
+   `ARM REFRESH INVERT`. Require Ok/verified shutdown/Idle after each and
+   inspect the physical images. Record serial profiles, transactions,
+   margins, shutdown, errors and visual observations.
 4. Stop on any fault, timing/margin anomaly, reset or visual defect. Use
    `RECOVER` only as containment; never treat recovery as permission to rearm.
 

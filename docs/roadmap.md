@@ -23,6 +23,14 @@
   zero events; controlled pulse/fault-fixture and latency validation remain
   open ([PGOOD supervision](pgood-supervision.md),
   [evidence](evidence/pgood-irq/README.md)).
+- Follow-up #87 safe fixture and A/B experiment (`5ba48f7`): P1.7/GPIO34
+  panel-off fixture passed on two fresh boots (real ISR/sticky/status-before-
+  input ACK, arm/disarm masking capture, restoration, logic-only transport
+  abort), and same-ELF controlled POLLED vs IRQ A/B measured +139.3 ms
+  (+881 I2C transactions) with unchanged row margins; no check reduction
+  promoted. Simplified hybrid policy proposed for separate review
+  ([PGOOD supervision](pgood-supervision.md),
+  [evidence](evidence/pgood-fixture-ab/README.md)).
 
 ## Open validation (not new feature scope)
 
@@ -34,11 +42,12 @@
   informally accepted).
 - Temperature range, long-term endurance, repeated boots, watchdog/reset
   under bias, Wi-Fi/interrupt coexistence and deep-sleep behavior.
-- PGOOD IRQ shadow safe-fixture and latency gates from #65/#66/#87:
-  controlled INT/PGOOD pulse capture, ACK race, POR and fault containment
-  timing under DMA/cache interrupts, then any later polled-vs-IRQ A/B review;
-  no check reduction before evidence and review
-  ([PGOOD supervision](pgood-supervision.md)).
+- PGOOD IRQ shadow remaining gates from #65/#66/#87: asynchronous mid-DMA
+  stimulus and ISR-to-transport-abort latency under DMA/cache interrupts
+  (external safe fixture unavailable), PMIC fault/POR containment on a safe
+  fixture, and analog/optical qualification; the proposed simplified hybrid
+  policy needs host fault-matrix comparison and independent review before any
+  isolated opt-in experiment ([PGOOD supervision](pgood-supervision.md)).
 
 ## Explicit non-goals
 

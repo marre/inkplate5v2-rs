@@ -1,5 +1,9 @@
 # Evidence index
 
+- [Issue #87 safe fixture and controlled polling/IRQ A/B](pgood-fixture-ab/README.md) —
+  exact `5ba48f7` diagnostics ELF, full flash backup, two fresh-boot P1.7/
+  GPIO34 panel-off fixture runs, same-ELF POLLED vs IRQ powered A/B profiles
+  and transaction breakdown, and the documented remaining fixture limits.
 - [Issue #87 PGOOD IRQ-shadow device verification](pgood-irq/README.md) —
   exact `b4c27ce` diagnostics/ordinary ELFs, fresh-boot logic-only checks,
   three same-boot diagnostics refreshes with `SupervisionReport` metrics,

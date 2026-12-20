@@ -55,7 +55,9 @@ board.display().recover();                   // containment; never rearms
   one BSP-owned shared GPIO handler/IRQ shadow; it is selected once before
   any power-up and is not switched mid-session. Do not supply these tokens if
   the application uses GPIO interrupts concurrently: one shared dispatcher
-  is registered globally. See [PGOOD supervision](pgood-supervision.md).
+  is registered globally. The diagnostics demo's boot prompt (`INIT POLLED`/
+  `INIT IRQ`, selected before initialization) is a measurement surface, not a
+  production per-session API. See [PGOOD supervision](pgood-supervision.md).
 - The BSP owns the static
   internal DMA arena/descriptors and board I2C/expander/PMIC; callers do not
   pass a DMA buffer. Memory/ownership: application supplies the 460,800-byte
@@ -97,15 +99,26 @@ With `diagnostics`:
   performs the same refresh and returns `RefreshProfile` (power-up, scan,
   shutdown, uniform/image frame groups; rail_before is nonzero only on frame
   0, shared boundary checks count in rail_after), `CycleReport` (frame/
-  block counts, ranges, refill/margin/late/handoff maxima) and
+  block counts, ranges, refill/margin/late/handoff maxima),
   `SupervisionReport` (selected mode, arm/disarm/checkpoint/input/line-check
   counts and event count for the latest session; polled mode reports zero
-  counts). Failure evidence retains line cycle timestamps. Returned only
-  after verified shutdown.
+  counts), and `TransactionProfile` (per-phase I2C transaction counts and
+  measured arm/disarm timing). Failure evidence retains line cycle
+  timestamps. Returned only after verified shutdown.
 - `Display::explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
   performs a routed logic-only check (logic supply + clock gate only; bias,
   OE, GMODE and SPV inactive): samples pad masks, executes one 30-block LUT4
   image frame and always ends Faulted with checked cleanup. Reset required.
+- `Display::explicit_pgood_fixture(Frame<'_>) -> Result<PgoodFixtureReport, ExplicitPgoodFixtureFailure>`
+  is diagnostics-only and panel-off: it requires Idle, IRQ-shadow selection
+  and an unarmed supervisor; uses the unconnected P1.7 weak-pull stimulus to
+  exercise the production GPIO34 ISR/sticky path, status-before-input ACK,
+  masking-active capture and restoration, then exercises the production
+  transport-abort callback in a logic-only stage. It never enables panel
+  bias/OE/GMODE/SPV; success ends Faulted with verified cleanup and errors
+  retain the primary/restoration outcome in Faulted (reset required).
+  Unavailable in polled mode. See
+  [fixture evidence](evidence/pgood-fixture-ab/README.md).
 
 ## Timing and safety contract
 
@@ -127,11 +140,16 @@ With `diagnostics`:
   target compilation do not establish physical interrupt timing, fault
   latency, electrical pull-up integrity or analog behavior.
 - Explicit-build `now_us` is in IRAM and still uses the pinned HAL LACT clock
-  source; the paced LUT fill wrapper and word kernel are IRAM-resident. The
-  first image phase pre-fills both 24-row slots during preparation and skips
+  source; the paced LUT fill wrapper and word kernel are IRAM-resident. First
+  image phase pre-fills both 24-row slots before vertical start and skips
   block-0 refill (progress and early-EOF observation remain active), moving
-  post-draw PSRAM cache work out of the 1911 us producer budget. No shared
+  post-draw cache work out of the 1911 us producer budget. No shared
   clock configuration is modified.
+- The P1.7/GPIO34 fixture and same-ELF A/B on `5ba48f7` are digital evidence
+  only; async mid-DMA stimulus/edge latency, analog rails, optical output and
+  a hardware interlock remain unverified. The simplified hybrid policy in
+  [PGOOD supervision](pgood-supervision.md) is a proposal, not an enabled
+  mode; the current production paths keep all existing checks.
 - All failures stop further scan, suppress outputs, quiesce/detach and attempt
   ordered recovery while retaining primary and cleanup errors.
 

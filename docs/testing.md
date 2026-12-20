@@ -7,15 +7,16 @@
 | Host tests | `cargo test` and diagnostics-feature run | Pure image/waveform/cadence, DMA poll/watchdog, power-state and failure-path logic |
 | Target compilation | ESP32 library and release demo builds | Feature/ABI/register code compiles and links |
 | Routed logic-only | Diagnostics `ARM LOGIC NORMAL/INVERT` | Pad levels, CKV handover, LUT4 row stream counts/margins with bias/OE/SPV inactive |
+| Panel-off P1.7/GPIO34 fixture | Diagnostics `ARM PGOOD FIXTURE` (IRQ selected) | Production GPIO34 ISR/sticky path, status-before-input ACK, short-event retention, arm/disarm capture, restoration and logic-only transport-abort callback |
 | Powered refresh | Ordinary or diagnostics `ARM REFRESH ...` | Digital power-up, scan, verified shutdown and optical output |
 | Physical measurements | Scope/logic analyzer/rail meter (not available) | Actual pulse timing, setup/hold and analog rails |
 
 Host and digital checks do not establish physical timing, rail voltage or
 optical quality. Hardware runs require separate operator authorization after
 the earlier stage and a fresh isolation/boot; stop on any fault, unexpected
-margin/timing or visual anomaly. IRQ-shadow host fault injection and target
-compilation do not validate GPIO34/JP6 pull-up continuity, interrupt latency,
-DMA coexistence or fault containment on hardware; see
+margin/timing or visual anomaly. The P1.7/GPIO34 fixture establishes digital
+delivery on the recorded unit but does not provide an asynchronous mid-DMA
+stimulus, physical edge latency, analog rails or a hardware interlock; see
 [PGOOD supervision](pgood-supervision.md) for the staged gates.
 
 ## Automated checks
@@ -43,17 +44,22 @@ owner/supervision matrix: desired/confirmed/observed invalidation, masked
 updates preserving unrelated bits, transaction-boundary I2C/event/POR
 injection, status/input ACK races, arm-before-OE/disarm-before-shutdown
 lifecycle and repeated sessions, and baseline versus cached SPV candidates
-(concurrent overwrite and boundary coverage comparison). Current host count:
-143 library + 8 integration tests (151 per feature run).
+(concurrent overwrite and boundary coverage comparison). It also covers the
+panel-off P1.7 fixture's transaction-boundary failure injection and
+restoration, plus the diagnostics controller fixture's ISR/ACK/transport
+abort/report path. Current host count: 147 library + 8 integration tests
+(155 per feature run).
 
 ## Device procedure (exact ELF)
 
 1. Record source commit, clean archive of the release ELF/Cargo.lock and tool
    versions; confirm flash backup and ROM recovery. Diagnose `arm`/panel power
    isolation and stop conditions before flashing.
-2. Flash the diagnostics build for logic checks. Boot must print
-   `Initialize: Ok(()); state=Idle`, 4 MiB PSRAM Normal 40 MHz single-core,
-   and both 460,800-byte PSRAM probes with `APP=false`. No command at boot.
+2. Flash the diagnostics build for logic checks. At the boot prompt select
+   `INIT IRQ` or `INIT POLLED` (or wait for the 2,000 ms IRQ default); this
+   happens before initialization/refresh and cannot be changed live. Boot
+   must print `Initialize: Ok(()); state=Idle`, 4 MiB PSRAM Normal 40 MHz
+   single-core, and both 460,800-byte PSRAM probes with `APP=false`.
 3. From Idle, send `STATUS`, then exactly one `ARM LOGIC NORMAL` on a fresh
    boot. Require `Logic check: Ok(...)`, masks `idle=0x02`, `begin=0x02`,
    `vertical=0x0a`, `handover=0x0a`, `rows=0x02`, `second_begin=0x02`,
@@ -61,14 +67,23 @@ lifecycle and repeated sessions, and baseline versus cached SPV candidates
    `state=Faulted`, and no bias/OE/SPV request. Reset for a separate fresh
    boot and run `ARM LOGIC INVERT` with the same checks. A logic failure is
    terminal; stop and inspect.
-4. For powered validation, boot fresh and confirm `STATUS: Idle`. On the
+3a. Panel-off P1.7 fixture: fresh boot, select `INIT IRQ`, `STATUS` Idle,
+   then `ARM PGOOD FIXTURE`. Require `Ok(PgoodFixtureReport ...)` with
+   status before input `[0, 128]`, expected input bit, status after `[0, 0]`,
+   sticky retention, high/sticky evidence through mask restore/disarm,
+   restoration and `transport_aborted`/`transport_event_observed`/
+   `cleanup_verified` true, terminal `state=Faulted`. This never requests
+   panel bias/OE/GMODE/SPV; stop on any failure. Reset before any powered run.
+4. For powered validation, boot fresh, select the mode before initialize
+   (`INIT POLLED` or `INIT IRQ`), and confirm `STATUS: Idle`. On the
    diagnostics ELF, send `ARM PROFILED NORMAL`, then `ARM PROFILED INVERT`,
    then `ARM PROFILED NORMAL` again on the same boot with `STATUS` Idle
-   between commands. On the ordinary ELF, send `ARM REFRESH NORMAL` then
+   between commands; repeat with the other mode on a separate fresh boot for
+   a controlled A/B. On the ordinary ELF, send `ARM REFRESH NORMAL` then
    `ARM REFRESH INVERT`. Require `Refresh: Ok`, `Digital shutdown verified`,
    `Refresh complete; board Idle`, no reset/fault, and unchanged benign
    scheduling margins. Check the visible chart and inverse; record timings,
-   frame groups, margins and shutdown.
+   frame groups, margins, transactions and shutdown.
 5. On any failure/uncertain shutdown, stop, retain the primary/cleanup log,
    attempt `RECOVER` only if safe, and do not retry the powered command
    without a fresh reset/boot and authorization.
@@ -104,14 +119,28 @@ logic-only checks (`Ok`/Faulted, masks `0x02/0x02/0x0a/0x0a/0x02/0x02`,
 `SupervisionReport { mode_irq: true, arm_successes: 1, disarms: 1,
 checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }` and
 verified shutdown, plus ordinary normal/invert; see
-[device evidence](evidence/pgood-irq/README.md). Controlled GPIO34/PMIC INT
-pulse capture, ISR-to-flag/flag-to-stop latency, ACK-race/POR/fault
-containment on hardware and interrupt/DMA coexistence still require a
-detached logic-only/safe fixture and separate authorization/evidence; no
-powered-panel fault injection or check-frequency reduction is authorized.
-Failure evidence carries line CCOUNT timestamps (`first_edge_cycles`,
-`observed_cycles`); convert with the recorded CPU clock. Record exact
-source/ELF/lock hashes and stop on any event/uncertainty.
+[device evidence](evidence/pgood-irq/README.md).
+
+The focused follow-up experiment branch `5ba48f7` (exact diagnostics ELF
+`b8b29af6…`, app 213,392 B, lock `dfc1ea57…`, flash backup `17f94e23…`)
+added and passed the P1.7/GPIO34 panel-off fixture on two fresh boots
+(status-before-input `[0,0x80]`/input/status-after `[0,0]`, sticky retention,
+masking-active capture, transport abort and verified restoration; ISR CCOUNT
+intervals 45,423/33,778 cycles, software select-to-ACK 983/879 us) and a
+controlled same-ELF POLLED vs IRQ A/B: POLLED repeat 2,519,710 us / scan
+1,736,238; IRQ repeat 2,659,047 / 1,866,062 (+139,337 us total; +881 I2C
+transactions; max refill/max late/max handoff unchanged 1,590/1/190 us, min
+margin 255 vs 253 us). Exact results and logs:
+[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md). The proposed
+simplified hybrid policy and non-PGOOD detection-gap analysis are in
+[PGOOD supervision](pgood-supervision.md), not implemented or promoted.
+Asynchronous mid-DMA stimulus/latency under DMA/cache interrupts still
+requires an external safe fixture; analog/optical/timing qualification and
+#85 remain separate. No powered-panel fault injection or check-frequency
+reduction is authorized. Failure evidence carries line CCOUNT timestamps
+(`first_edge_cycles`, `observed_cycles`); convert with the recorded CPU
+clock. Record exact source/ELF/lock hashes and stop on any
+event/uncertainty.
 
 ## Limitations and gates
 

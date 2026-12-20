@@ -74,3 +74,16 @@ The IRQ shadow is an event-recording aid, not a hardware interlock; see
 [PGOOD supervision](pgood-supervision.md) and the #65/#66 archive records.
 Actual PCB revision, installed pull resistance, jumper continuity, rise
 time and fault latency remain unverified for this implementation.
+
+## Diagnostics P1.7 fixture stimulus
+
+The diagnostics-only P1.7/GPB_7 safe fixture uses an unconnected expansion
+input on the expansion header with only its weak pull-select/pull-enable and
+interrupt-mask bits to toggle the shared INT line; it requires Idle, the
+IRQ-shadow tokens, full masks and an unarmed supervisor, preserves all
+unrelated bits, verifies full restoration and always ends Faulted with
+cleanup. It never enables panel bias/OE/GMODE/SPV. It is not a production
+monitoring mode, is unavailable in polled mode or outside Idle, and does not
+validate an application's use of P1.7. Stock-board no-known-attachment was
+reported for #65; the fixture response on this unit is recorded in
+[fixture/A-B evidence](evidence/pgood-fixture-ab/README.md).

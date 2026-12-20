@@ -254,6 +254,22 @@ tests against the existing six-transaction path; they are not enabled in
 production. No EPDPi or vendor C/C++/MicroPython source, register sequence or
 waveform table was imported. Hardware validation is staged and not claimed.
 
+## P1.7 safe fixture and same-ELF A/B experiment
+
+Original Apache-2.0 diagnostics-only work in `src/power/fixture.rs`,
+`src/power/fixture/tests.rs`, the diagnostics controller fixture method,
+the boot-before-init selection in `examples/demo.rs`, and the per-phase
+transaction/arm/disarm instrumentation. The electrically safe P1.7/GPB_7
+weak-pull stimulus follows the #65 operator-recorded method in
+[archive/pr65-pgood-shadow-evidence.md](archive/pr65-pgood-shadow-evidence.md);
+register behavior follows the NXP PCAL6416A Rev. 7.1 datasheet sections
+7.4.7–7.4.10, and the P1_7/GPB_7 and INT/JP6/R48 schematic connection follows
+the board-resources V1.1.0 hardware reference. No restricted source, vendor
+driver or waveform data was imported. Device evidence is digital only on one
+unit and limited to the documented safe fixture/A-B scope; no asynchronous
+mid-DMA pulse, analog/optical qualification, hardware interlock or check
+reduction is claimed ([fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)).
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived

@@ -81,6 +81,41 @@ remain. See [device evidence](evidence/pgood-irq/README.md). No event
 pulse/latency measurement or check reduction has been performed; do not
 claim a speedup from host tests.
 
+## Controlled same-ELF POLLED vs IRQ A/B (`5ba48f7`)
+
+The focused follow-up experiment branch added a panel-off P1.7/GPIO34 safe
+fixture, boot-time mode selection before initialization, and phase I2C
+transaction counters. Exact diagnostics ELF
+`b8b29af601c9544dbbb2b394eef51ce1b08f93f724298543fb2ffd691f4ed004`
+(213,392 B app), lock `dfc1ea57…`, flash backup `17f94e23…`; identical ELF,
+board, clocks, PSRAM, chart and toolchain for both modes, fresh boot each,
+no live mode switching.
+
+| Path | POLLED | IRQ | Delta |
+| --- | ---: | ---: | ---: |
+| Full refresh repeat runs (us) | 2,519,708 / 2,519,710 | 2,659,045 / 2,659,047 | +139,337 (+5.53%) |
+| Scan (us) | 1,736,238 | 1,866,062 | +129,824 (+7.48%) |
+| Power-up (us) | 88,430 / 88,432 | 95,422 / 95,425 | +6,993 (+7.91%) |
+| Shutdown (us) | 695,040 | 697,560 | +2,520 (+0.36%) |
+| I2C transactions | 2,626 | 3,507 | +881 |
+| Max refill / max late / max handoff (us) | 1,590 / 1 / 190 | 1,590 / 1 / 190 | unchanged |
+| Min producer margin (us) | 255 | 253 | -2 |
+
+IRQ transaction deltas: +464 SPV/setup (8/frame), +348 post-frame rail
+checks (6/frame), +27 arm (4.30 ms), +15 disarm (2.15 ms), +6 frame-0 check
+and +21 other power-up/shutdown. These extra I2C reads account for ~96% of
+the 139.3 ms delta; the 48,355 line checks and ISR add only ~40 us of row
+time. The same-ELF rows use the current full frame audits, monitored SPV
+reads and six-transaction polled baseline; no check was reduced.
+
+Historical reference columns remain separate builds/runs (this ELF includes
+fixture/A-B instrumentation and code layout): `a7e70e3` #84
+2,513,064 us full / 1,727,816 scan; `b4c27ce` #95 2,635,576 / 1,840,448;
+this ELF POLLED 2,519,710 / 1,736,238 and IRQ 2,659,047 / 1,866,062. The
+proposed simplified hybrid policy (not implemented or promoted) and
+detection-gap analysis are in [PGOOD supervision](pgood-supervision.md).
+Complete logs and profiles: [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md).
+
 ## Power supervision audit (carried forward)
 
 The #65/#66 records are archived on `main` under
