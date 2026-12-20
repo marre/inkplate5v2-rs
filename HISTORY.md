@@ -9,8 +9,8 @@ from [docs/archive.md](docs/archive.md).
 
 ## Current endpoint
 
-The consolidated `integration/merge-ready-bsp` tree at source `df29cc5`
-(2026-12-19) promotes the validated explicit 16-bit I2S1 DMA engine to the
+The consolidated `integration/merge-ready-bsp` tree at source `a7e70e3`
+(2026-12-20) promotes the validated explicit 16-bit I2S1 DMA engine to the
 only supported full-grayscale refresh path. The ordinary API is
 `Inkplate5V2::initialize()` -> `Framebuffer` -> `Display::refresh(Frame)`,
 with checked power-up/shutdown, repeatable Idle-to-Idle refreshes, explicit
@@ -20,15 +20,18 @@ from the production crate and CI; their evidence and provenance remain in
 this repository and the superseded PR branches.
 
 Final verification on the exact source/ELF: two routed logic-only commands
-(fresh boots, Ok/Faulted, all pad masks and 30-block scheduling margins
-passing), then three powered refreshes (normal, inverted, normal) on one
-boot without reset, all `Ok` / verified digital shutdown / Idle in
-2.507 s, plus two ordinary-demo refreshes in 2.508 s. See
+(fresh boots, Ok/Faulted, all pad masks, 30 blocks, max refill 1,609 us,
+251/252 us margin), then three powered refreshes (normal, inverted, normal)
+on one boot without reset, all `Ok` / verified digital shutdown / Idle in
+2.513 s (scan 1.728 s, max refill 1,597 us, min margin 248 us), plus two
+ordinary-demo refreshes in 2.509 s. See
 [final integration evidence](docs/evidence/integration/README.md).
-Post-validation Codex findings were fixed in `cea7751` (initialization owner
-preservation; image completion-wait progress monitoring); host/target CI
-checks pass, but exact-ELF device revalidation was blocked by a board
-connection failure and remains pending.
+The two post-validation Codex findings (initialization owner preservation;
+image completion-wait progress monitoring) remain included. Their first
+exact source `cea7751` exposed a layout-sensitive `ProducerLate` failure in
+the first image block; `a7e70e3` keeps the paced fill wrapper in IRAM and
+prefills the first image phase's second DMA slot, moving post-draw cache
+work out of the producer budget without weakening checks.
 
 ## Timeline
 
@@ -42,6 +45,7 @@ connection failure and remains pending.
 | 2026-12-19 | Rail/SPV optimization (1128ac1) | Removed duplicate back-to-back frame-boundary rail checks (keeping one fresh full check per boundary), used the documented six-transaction scan-only SPV transition with full configuration checks retained at frame boundaries, and reused the fresh inactive discharge sample before the 500 ms dwell. Full refresh 2.7959 s → 2.5198 s; scan 2.0084 s → 1.7344 s; rows unchanged. The SPV check-frequency tradeoff is flagged for independent review. |
 | 2026-12-19 | Repeatable same-boot refreshes (66e058b) | Made HAL static-cell DMA storage persistent and session-gated after verified stop/detach/shutdown; explicit-build `now_us` moved to IRAM after a detached-cycle layout/cache failure; an intermediate released-claim build that panicked in `static_cell` on session 2 was discarded. Two powered refreshes in one boot passed at 2.5199/2.5198 s ([repeat evidence](docs/evidence/explicit-optical-poc/README.md)). |
 | 2026-12-19 | Consolidation for merge (df29cc5) | Single explicit production path; retired native/encoded/uniform/detached/benchmark code and feature flags; simplified `BoardResources` (no caller DMA buffer), ordinary demo and CI; retained diagnostics behind `diagnostics`; final logic checks and three same-boot powered refreshes passed at 2.507 s ([integration evidence](docs/evidence/integration/README.md)). |
+| 2026-12-20 | Review fixes and producer hardening (a7e70e3) | Included Codex findings from `cea7751` (initialize owner preservation; image completion-wait progress monitoring). Its exact-ELF logic check then exposed deterministic `CycleRefill` `ProducerLate` at frame 0 block 0 (`refill_us=1860`, `link_us=1948` versus `df29cc5` 1780/1781): the flash-resident fill wrapper was evicted by PSRAM cache traffic in the shared external-memory cache, and block 0 inherited dirty cache lines from the caller's framebuffer writes. Kept the fill wrapper in IRAM alongside the word kernel, prefilled the second DMA slot during first image phase preparation and skipped its block-0 refill while retaining progress/early-EOF checks. Exact `a7e70e3` ELFs passed logic checks (max refill 1,609 us, margin 251/252 us) and three same-boot powered refreshes at 2.5131 s (scan 1.7278 s, max refill 1,597 us, min margin 248 us), plus ordinary 2.5093 s ([integration evidence](docs/evidence/integration/README.md)). |
 
 ## Why the explicit 16-bit architecture won
 
@@ -53,6 +57,10 @@ path uses two alternating 24-row slots with a shared immutable timing filler
 336 clocks per row, 320 active-low SPH/XSTL clocks and 16 padding clocks.
 The validated waveform, 48 cleaning frames + 9 image phases + 1 park frame,
 row ordering, vertical CKV/SPV sequence and 230 µs frame settle were kept.
+The paced producer's fill wrapper and LUT word kernel are IRAM-resident; the
+first image phase pre-fills both 24-row slots before vertical start and
+skips block-0 refill, keeping post-draw cache work outside the 1911 µs
+producer window while progress and early-EOF checks remain active.
 
 ```mermaid
 flowchart LR
@@ -63,6 +71,7 @@ flowchart LR
     E --> F[Powered optical PoC + CKV handover #83]
     F --> G[Rail/SPV optimization + persistent sessions]
     G --> H[Consolidated explicit-only driver df29cc5]
+    H --> I[Review fixes + IRAM fill/prefill a7e70e3]
 ```
 
 Key negative results retained:
@@ -85,6 +94,10 @@ Key negative results retained:
   change each produced deterministic/real failures (detached block 20
   handoff; second-session `static_cell` panic). Both were diagnosed and
   fixed without changing timing bounds.
+- A flash-layout change in `cea7751` pushed the first image block-0 refill
+  over the 1911 µs producer budget (`ProducerLate`); the fix moved the fill
+  wrapper to IRAM and pre-loaded the first image phase's second slot instead
+  of loosening any timing check.
 
 ## Performance progression
 
@@ -106,22 +119,26 @@ boundaries. Digital checks are not analog rail or pulse measurements.
 | Explicit repeatable 66e058b | 2519.9 | 1734.5 | Persistent DMA reuse; IRAM timer helper |
 | Consolidated df29cc5 (diagnostics ELF) | 2507.1 | 1721.9 | Three same-boot refreshes; logic checks passed |
 | Consolidated df29cc5 (ordinary ELF) | 2508.2 | not profiled | Two same-boot refreshes |
+| Hardened consolidated a7e70e3 (diagnostics ELF) | 2513.1 | 1727.8 | Three same-boot refreshes; logic checks; min margin 248 us |
+| Hardened consolidated a7e70e3 (ordinary ELF) | 2509.3 | not profiled | Two same-boot refreshes |
 | Soldered Arduino reference | not measured | ~1430–1440 | Scan only; different pulse/check model |
 
-Final profile groups (normal, us): power-up 85,442; scan 1,721,945;
-shutdown 699,692. Uniform 49 frames: setup 94,595 (SPV 79,913), rows
-851,841, settle 11,672, rail_after 120,762 (plus frame-0 rail_before 2,400).
-Image 9 frames: setup 39,978 (SPV 15,895), rows 572,359, settle 2,570,
-rail_after 24,901. Rows are at vendor cadence; the remaining gap to the
-vendor scan-only reference is retained safety checks and setup. The final
-full refresh is ~14.3% faster than the historical EPDPi full refresh and
-scan ~16.8% faster; unlike the vendor reference it includes digital
-per-frame power verification, cleanup and shutdown.
+Final profile groups (normal, us) on `a7e70e3`: power-up 85,462; scan
+1,727,816; shutdown 699,698. Uniform 49 frames: setup 97,949 (SPV 80,742),
+rows 852,257, settle 12,043, rail_after 120,587 (plus frame-0 rail_before
+2,407). Image 9 frames: setup 41,739 (SPV 16,002), rows 572,448, settle
+2,614, rail_after 24,885. Explicit cycle: max refill 1,597 us, min margin
+248 us, max late 1 us, max handoff 180 us. Rows are at vendor cadence; the
+remaining gap to the vendor scan-only reference is retained safety checks
+and setup. The final full refresh is ~14.0% faster than the historical
+EPDPi full refresh and scan ~16.5% faster; unlike the vendor reference it
+includes digital per-frame power verification, cleanup and shutdown.
 
-Static/ELF size on hardware-validated `df29cc5` diagnostics build: `.text` 98,785 B, `.rwtext`
-9,216 B, `.rodata` 7,100 B, `.data` 1,732 B, `.bss` 89,940 B, `.stack`
-region 104,936 B, app/part 164,400 / 4,128,768 B; ordinary demo app/part
-151,584 B. Review-fix `cea7751` `.text` is 98,025 B.
+Static/ELF size on hardware-validated `a7e70e3` diagnostics build: `.text`
+98,053 B, `.rwtext` 9,340 B, `.rodata` 7,100 B, `.data` 1,732 B, `.bss`
+89,940 B, `.stack` region 104,936 B, app/part 163,664 / 4,128,768 B;
+ordinary demo app/part 150,736 B (`.text` 85,121 B). Prior `cea7751`
+`.text` was 98,025 B and `df29cc5` 98,785 B.
 
 ## Provenance and safety boundaries
 

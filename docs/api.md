@@ -101,7 +101,11 @@ With `diagnostics`:
   change between boundaries can escape until the next boundary. This is a
   documented review tradeoff, not an electrical qualification.
 - Explicit-build `now_us` is in IRAM and still uses the pinned HAL LACT clock
-  source; no shared clock configuration is modified.
+  source; the paced LUT fill wrapper and word kernel are IRAM-resident. The
+  first image phase pre-fills both 24-row slots during preparation and skips
+  block-0 refill (progress and early-EOF observation remain active), moving
+  post-draw PSRAM cache work out of the 1911 us producer budget. No shared
+  clock configuration is modified.
 - All failures stop further scan, suppress outputs, quiesce/detach and attempt
   ordered recovery while retaining primary and cleanup errors.
 

@@ -10,6 +10,10 @@
   40 MHz PSRAM, LUT4), with staged logic-only and powered evidence.
 - Consolidation to one production refresh path; experiment surfaces and
   obsolete feature flags retired (see [HISTORY.md](../HISTORY.md)).
+- Post-validation review fixes and producer hardening (`a7e70e3`) revalidated
+  on the exact diagnostics/ordinary ELFs: routed logic-only checks and
+  three same-boot powered refreshes passed with 248 us minimum producer
+  margin ([evidence](evidence/integration/README.md)).
 
 ## Open validation (not new feature scope)
 
@@ -29,5 +33,5 @@
 No partial/async refresh, other panels/boards, heap allocator, raw power/
 transport API, arbitrary waveform upload, or further encoder/transport
 experiments in this merge. Any future performance work starts from the
-measured consolidated baseline (`df29cc5`) and must preserve fault handling,
+measured consolidated baseline (`a7e70e3`) and must preserve fault handling,
 timing guards and power checks.

@@ -67,21 +67,22 @@ count: 113 library + 8 integration tests (121 per feature run).
 
 ## Current evidence
 
-Final consolidated source `df29cc5`, diagnostics ELF `5ab826c5…`, ordinary
-ELF `1a9650c7…`: fresh-boot normal/invert logic checks passed (Ok/Faulted,
-all masks, 30 blocks, max refill 1781/1780 us, min margin 40 us, max late
-1 us, max handoff 172/173 us, 675.5 ms); three powered refreshes on one boot
-without reset returned Ok/verified shutdown/Idle in 2,507,167 / 2,507,144 /
-2,507,144 us (scan 1,721.9 ms, shutdown 699.7 ms, max refill 1,683/1,701 us,
-min margin 160/141 us, max late 1 us, max handoff 177 us). Ordinary demo
-normal/invert returned 2,508,190 / 2,508,147 us. Operator visual confirmation
+Exact consolidated source `a7e70e3`, diagnostics ELF `c8abecdb…`, ordinary
+ELF `65903e4e…`: fresh-boot normal/invert logic checks passed (Ok/Faulted,
+all masks, 30 blocks, max refill 1,609 us, min margin 251/252 us, max late
+1 us, max handoff 176 us, 677.5 ms); three powered refreshes on one boot
+without reset returned Ok/verified shutdown/Idle in 2,513,064 / 2,513,044 /
+2,513,046 us (scan 1,727.8 ms, shutdown 699.7 ms, max refill 1,597 us, min
+margin 248 us, max late 1 us, max handoff 180 us). Ordinary demo
+normal/invert returned 2,509,276 / 2,509,221 us. Operator visual confirmation
 of these final outputs is pending. Logs and build identities:
-[integration evidence](evidence/integration/README.md). A post-validation
-review-fix commit `cea7751` (initialization owner preservation and
-completion-wait progress monitoring) passes formatted/Clippy host checks
-(121 tests per feature run) and both ESP32 release builds; its exact-ELF
-device revalidation was blocked by `/dev/ttyUSB0` connection failure and is
-recorded in the evidence README.
+[integration evidence](evidence/integration/README.md). Post-validation
+review-fix source `cea7751` (initialization owner preservation and
+completion-wait progress monitoring) passed formatted/Clippy host checks
+(121 tests per feature run) and both ESP32 release builds, but its exact-ELF
+logic check exposed a deterministic frame-0 block-0 `ProducerLate` failure
+(`refill_us=1860`); `a7e70e3` adds the IRAM fill wrapper and first image
+phase slot prefill/skip and supersedes it with the validated results above.
 
 Historical validation records for native, explicit experiments and the first
 powered optical PoC are preserved in [testing-history.md](testing-history.md),

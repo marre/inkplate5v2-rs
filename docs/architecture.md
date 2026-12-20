@@ -1,6 +1,6 @@
 # Architecture
 
-Status: current single-board driver (2026-12-19). The explicit 16-bit I2S1
+Status: current single-board driver (2026-12-20). The explicit 16-bit I2S1
 DMA full-grayscale refresh is the only supported display path; the native
 8-bit transport and experiment surfaces were retired in the consolidated
 integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
@@ -66,7 +66,10 @@ checked bias ramp -> OE activation -> 58 frames -> ordered shutdown ->
   with a shared timing filler (910 pairs/row-equivalent total cadence),
   1911 us blocks on 2120 us slots; progress is descriptor advance (including
   to 0), with 500 us stall bound; total EOF/TX idle/stop/final-EOF are
-  required completion evidence.
+  required completion evidence. The first image phase pre-fills both slots
+  before vertical start and skips block-0 refill; the IRAM-resident fill
+  wrapper and word kernel keep post-draw PSRAM cache work outside the
+  1911 us producer window while progress and early-EOF checks still run.
 - **Vertical sequence:** GPIO CKV direct edges with shared-I2C SPV
   transitions (six-transaction scan-only read/write/readback; full config
   checks at frame boundaries), then checked switch of CKV from GPIO high to
