@@ -146,6 +146,7 @@ impl RegisterTracker {
 pub(crate) struct Expander<I> {
     bus: I,
     tracker: RegisterTracker,
+    transactions: u32,
 }
 
 impl<I> Expander<I> {
@@ -153,7 +154,12 @@ impl<I> Expander<I> {
         Self {
             bus,
             tracker: RegisterTracker::default(),
+            transactions: 0,
         }
+    }
+
+    pub(crate) fn transactions(&self) -> u32 {
+        self.transactions
     }
 
     pub(crate) fn tracker(&self) -> &RegisterTracker {
@@ -203,6 +209,7 @@ impl<I: I2c> I2c for Expander<I> {
         address: u8,
         operations: &mut [Operation<'_>],
     ) -> Result<(), Self::Error> {
+        self.transactions = self.transactions.saturating_add(1);
         let result = self.bus.transaction(address, operations);
         if address == EXPANDER_ADDRESS {
             match result {

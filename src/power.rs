@@ -403,6 +403,9 @@ mod pgood;
 
 mod expander;
 
+#[cfg(any(test, feature = "diagnostics"))]
+pub(crate) mod fixture;
+
 pub(crate) mod supervision;
 
 // The ISR clears only the owned GPIO34 status bit through the pinned PAC;

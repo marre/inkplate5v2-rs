@@ -51,6 +51,68 @@ fn main() -> ! {
     let delay = Delay::new();
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
 
+    #[cfg(feature = "diagnostics")]
+    let use_irq = {
+        let _ = writeln!(
+            serial,
+            "Select supervision before initialize: INIT POLLED | INIT IRQ (default IRQ after 2000 ms)"
+        );
+        let start = esp_hal::time::Instant::now();
+        let mut selected = None;
+        let mut boot_line = [0u8; 32];
+        let mut boot_len = 0usize;
+        let mut boot_overflow = false;
+        while selected.is_none() && start.elapsed().as_millis() < 2000 {
+            watchdog.feed();
+            if serial.read_ready() {
+                let mut byte = [0u8; 1];
+                if serial.read(&mut byte) != Ok(1) {
+                    boot_overflow = true;
+                    continue;
+                }
+                match byte[0] {
+                    b'\r' | b'\n' => {
+                        if !boot_overflow && boot_len != 0 {
+                            match &boot_line[..boot_len] {
+                                b"INIT POLLED" => selected = Some(false),
+                                b"INIT IRQ" => selected = Some(true),
+                                _ => {
+                                    let _ = writeln!(serial, "Invalid boot selection");
+                                }
+                            }
+                        }
+                        boot_len = 0;
+                        boot_overflow = false;
+                    }
+                    value if boot_len < boot_line.len() => {
+                        boot_line[boot_len] = value;
+                        boot_len += 1;
+                    }
+                    _ => boot_overflow = true,
+                }
+            } else {
+                delay.delay_millis(1);
+            }
+        }
+        let use_irq = selected.unwrap_or(true);
+        let _ = writeln!(
+            serial,
+            "Supervision selected: {}",
+            if use_irq { "IRQ" } else { "POLLED" }
+        );
+        use_irq
+    };
+    #[cfg(not(feature = "diagnostics"))]
+    let use_irq = true;
+
+    let pgood_interrupt = if use_irq {
+        Some(PgoodInterruptResources {
+            io_mux: p.IO_MUX,
+            pin: p.GPIO34,
+        })
+    } else {
+        None
+    };
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -69,10 +131,7 @@ fn main() -> ! {
         d5: p.GPIO25,
         d6: p.GPIO26,
         d7: p.GPIO27,
-        pgood_interrupt: Some(PgoodInterruptResources {
-            io_mux: p.IO_MUX,
-            pin: p.GPIO34,
-        }),
+        pgood_interrupt,
     };
     let mut board = Inkplate5V2::new(resources);
     let result = board.initialize();
@@ -129,7 +188,7 @@ fn main() -> ! {
     #[cfg(feature = "diagnostics")]
     let _ = writeln!(
         serial,
-        "Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT"
+        "Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE"
     );
     #[cfg(not(feature = "diagnostics"))]
     let _ = writeln!(
@@ -217,7 +276,9 @@ fn main() -> ! {
                                     let profile = report.profile;
                                     let cycle = report.cycle;
                                     let supervision = report.supervision;
+                                    let transactions = report.transactions;
                                     let _ = writeln!(serial, "Supervision: {supervision:?}");
+                                    let _ = writeln!(serial, "Transactions: {transactions:?}");
                                     let _ = writeln!(
                                         serial,
                                         "Profile (us): total={} power_up={} scan={} shutdown={} valid={}",
@@ -276,6 +337,23 @@ fn main() -> ! {
                                 board.state()
                             );
                             let _ = writeln!(serial, "Logic check is terminal; reset required");
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        #[cfg(feature = "diagnostics")]
+                        b"ARM PGOOD FIXTURE" if board.state() == BoardState::Idle => {
+                            watchdog.feed();
+                            pattern::draw(&mut fb, false);
+                            let start = esp_hal::time::Instant::now();
+                            let result = board.display().explicit_pgood_fixture(fb.as_frame());
+                            let elapsed_us = start.elapsed().as_micros();
+                            let _ = writeln!(
+                                serial,
+                                "Pgood fixture: {result:?}; {elapsed_us} us; state={:?}",
+                                board.state()
+                            );
+                            let _ = writeln!(serial, "Pgood fixture is terminal; reset required");
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

@@ -1,8 +1,67 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
+use crate::power::supervision::LineObservation;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+
+pub(super) struct FixtureShared {
+    pub(super) high: Cell<bool>,
+    pub(super) listening: Cell<bool>,
+    pub(super) sticky: Cell<u32>,
+    pub(super) first_cycles: Cell<u32>,
+}
+
+impl FixtureShared {
+    pub(super) fn new() -> Self {
+        Self {
+            high: Cell::new(true),
+            listening: Cell::new(false),
+            sticky: Cell::new(0),
+            first_cycles: Cell::new(0),
+        }
+    }
+
+    fn event(&self) {
+        self.high.set(false);
+        if self.listening.get() {
+            self.sticky.set(self.sticky.get().saturating_add(1));
+            if self.first_cycles.get() == 0 {
+                self.first_cycles.set(100);
+            }
+        }
+    }
+
+    fn ack(&self) {
+        self.high.set(true);
+    }
+}
+
+pub(super) struct FixtureLine<'a>(pub(super) &'a FixtureShared);
+
+impl IrqLine for FixtureLine<'_> {
+    fn arm(&mut self) {
+        self.0.listening.set(true);
+        self.0.sticky.set(0);
+        self.0.first_cycles.set(0);
+    }
+
+    fn observe(&mut self) -> LineObservation {
+        let sticky = self.0.sticky.get();
+        let first = self.0.first_cycles.get();
+        LineObservation {
+            high: self.0.high.get(),
+            pending: false,
+            sticky,
+            first_edge_cycles: (sticky != 0 && first != 0).then_some(first),
+            observed_cycles: (sticky != 0 && first != 0).then_some(first.wrapping_add(50)),
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.0.listening.set(false);
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Event {
@@ -39,8 +98,12 @@ impl ScanControl for TestScan<'_> {
 pub(super) struct Bus<'a> {
     event: &'a Cell<Option<Event>>,
     pub(super) out: u8,
-    pull_enable: u8,
-    pull_select: u8,
+    pub(super) pull_enable: u8,
+    pub(super) pull_select: u8,
+    pub(super) pull_enable1: u8,
+    pub(super) pull_select1: u8,
+    input1: u8,
+    fixture: Option<&'a FixtureShared>,
     pub(super) gate: u8,
     pub(super) mask0: u8,
     pub(super) mask1: u8,
@@ -64,6 +127,10 @@ impl<'a> Bus<'a> {
             out: 0xc0,
             pull_enable: 0x55,
             pull_select: 0x2a,
+            pull_enable1: 0x55,
+            pull_select1: 0x2a,
+            input1: 0x80,
+            fixture: None,
             gate: 0xfe,
             mask0: 0x80,
             mask1: 0xff,
@@ -83,6 +150,23 @@ impl<'a> Bus<'a> {
 
     fn pg(&self) -> bool {
         self.out & 0x10 != 0 && !self.lose_pg && !self.force_pg_low.is_some_and(|flag| flag.get())
+    }
+
+    pub(super) fn attach_fixture(&mut self, fixture: &'a FixtureShared) {
+        self.fixture = Some(fixture);
+    }
+
+    fn update_fixture_input(&mut self) {
+        let new = self.pull_enable1 & 0x80 != 0 && self.pull_select1 & 0x80 != 0;
+        let old = self.input1 & 0x80 != 0;
+        let high = self.input1 & 0x7f | if new { 0x80 } else { 0 };
+        self.input1 = high;
+        if new != old
+            && self.mask1 & 0x80 == 0
+            && let Some(fixture) = self.fixture
+        {
+            fixture.event();
+        }
     }
 
     pub(super) fn force_pg_low_on(&mut self, flag: &'a Cell<bool>) {
@@ -110,16 +194,28 @@ impl I2c for Bus<'_> {
                     *value = match (address, register) {
                         (0x20, 0) => (self.out & 0x7f) | if self.pg() { 0x80 } else { 0 },
                         (0x20, 2) => self.out,
-                        (0x20, 1 | 3) => self.gate,
+                        (0x20, 1) => (self.gate & 0x7f) | (self.input1 & 0x80),
+                        (0x20, 3) => self.gate,
                         (0x20, 6) => 0x80,
                         (0x20, 7) => 0xfe,
                         (0x20, 0x46) => self.pull_enable,
+                        (0x20, 0x47) => self.pull_enable1,
                         (0x20, 0x48) => self.pull_select,
+                        (0x20, 0x49) => self.pull_select1,
                         (0x20, 0x44) => self.latch0,
                         (0x20, 0x45) => 0,
                         (0x20, 0x4a) => self.mask0,
                         (0x20, 0x4b) => self.mask1,
-                        (0x20, 0x4c) | (0x20, 0x4d) => 0,
+                        (0x20, 0x4c) => 0,
+                        (0x20, 0x4d) => {
+                            if self.mask1 & 0x80 == 0
+                                && self.fixture.is_some_and(|fixture| !fixture.high.get())
+                            {
+                                0x80
+                            } else {
+                                0
+                            }
+                        }
                         (0x20, 4 | 5) => 0,
                         (0x48, 0x0f) => {
                             assert_ne!(self.out & 8, 0);
@@ -132,6 +228,12 @@ impl I2c for Bus<'_> {
                         }
                         _ => panic!("unexpected register read"),
                     };
+                }
+                if address == 0x20
+                    && pointer.first() == Some(&0x00)
+                    && let Some(fixture) = self.fixture
+                {
+                    fixture.ack();
                 }
             }
             [Operation::Write(data)] => {
@@ -146,6 +248,25 @@ impl I2c for Bus<'_> {
                         };
                         assert_eq!(*target & 0x7f, data[1] & 0x7f);
                         *target = data[1];
+                    }
+                    (0x20, 0x47) => {
+                        assert_eq!(self.pull_enable1 & 0x7f, data[1] & 0x7f);
+                        self.pull_enable1 = data[1];
+                        self.update_fixture_input();
+                    }
+                    (0x20, 0x49) => {
+                        assert_eq!(self.pull_select1 & 0x7f, data[1] & 0x7f);
+                        self.pull_select1 = data[1];
+                        self.update_fixture_input();
+                    }
+                    (0x20, 0x4b) => {
+                        assert_eq!(self.mask1 & 0x7f, data[1] & 0x7f);
+                        self.mask1 = data[1];
+                        if self.mask1 & 0x80 != 0
+                            && let Some(fixture) = self.fixture
+                        {
+                            fixture.ack();
+                        }
                     }
                     (0x20, 2) => {
                         if self.forbid_bias {

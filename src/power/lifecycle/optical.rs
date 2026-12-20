@@ -28,6 +28,7 @@ pub struct ExplicitRefreshReport {
     pub profile: super::refresh::RefreshProfile,
     pub cycle: CycleReport,
     pub supervision: super::super::supervision::SupervisionReport,
+    pub transactions: super::refresh::TransactionProfile,
 }
 
 #[cfg(any(test, feature = "diagnostics"))]
@@ -65,6 +66,19 @@ pub(crate) enum ExplicitLogicError<I, T> {
         cleanup: Cleanup<I, T>,
     },
     Shutdown(Cleanup<I, T>),
+}
+
+#[cfg(any(test, feature = "diagnostics"))]
+#[derive(Debug)]
+pub(crate) enum ExplicitPgoodFixtureError<I, T> {
+    Start(OperationError<I, T>),
+    Fixture(super::super::fixture::FixtureError<I>),
+    Logic(ExplicitLogicError<I, T>),
+    Transport { primary: T, cleanup: Cleanup<I, T> },
+    Shutdown(Cleanup<I, T>),
+    Unavailable,
+    Busy,
+    NoAbort(Cleanup<I, T>),
 }
 
 pub(crate) trait ExplicitOpticalScan: ScanControl {
@@ -160,45 +174,53 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         &mut self,
         delay: &mut D,
         now_ms: &mut impl FnMut() -> u64,
+        now_us: &mut impl FnMut() -> u64,
     ) -> Result<(), OperationError<I::Error, T::Error>> {
         if self.state != State::Idle {
             return Err(OperationError::InvalidState(self.state));
         }
         self.state = State::Faulted;
+        let power_up_tx_start = self.bus.transactions();
         logic::enable_for_refresh(&mut self.bus, delay, &mut *now_ms)
             .map_err(OperationError::Logic)?;
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Bias {
                 primary: bias::Error::Logic(primary),
                 cleanup,
             });
         }
         if let Err(primary) = self.scan.optical_configure() {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Transport { primary, cleanup });
         }
         if let Err(primary) = self.scan.optical_route_idle() {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Transport { primary, cleanup });
         }
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Bias {
                 primary: bias::Error::Logic(primary),
                 cleanup,
             });
         }
         if let Err(primary) = self.scan.optical_begin_session() {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Transport { primary, cleanup });
         }
         if let Err(primary) = bias::ramp(&mut self.bus, delay, &mut *now_ms) {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Bias { primary, cleanup });
         }
-        if let Some(Err(primary)) = self.arm_supervision() {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+        let arm_tx_start = self.bus.transactions();
+        let arm_start = now_us();
+        let arm_result = self.arm_supervision();
+        let arm_us = now_us().saturating_sub(arm_start);
+        self.transactions.arm = self.bus.transactions().saturating_sub(arm_tx_start);
+        self.transactions.arm_us = arm_us;
+        if let Some(Err(primary)) = arm_result {
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Supervision { primary, cleanup });
         }
         let output_result = {
@@ -211,9 +233,10 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             }
         };
         if let Err(primary) = output_result {
-            let cleanup = self.cleanup(delay, &mut *now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
             return Err(OperationError::Bias { primary, cleanup });
         }
+        self.transactions.power_up = self.bus.transactions().saturating_sub(power_up_tx_start);
         self.bus.mark_verified();
         self.spv_plan = super::super::expander::SpvPlan::from_verified(&self.bus);
         self.state = State::On;
@@ -239,7 +262,9 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         mut observe: impl FnMut(ProfileEvent),
     ) -> Result<CycleReport, RefreshError<I::Error, T::Error>> {
         observe(ProfileEvent::Begin);
-        self.explicit_start(delay, &mut now_ms)
+        self.transactions = super::refresh::TransactionProfile::default();
+        let refresh_tx_start = self.bus.transactions();
+        self.explicit_start(delay, &mut now_ms, &mut now_us)
             .map_err(RefreshError::Start)?;
         let started = now_ms();
         let session_us = now_us();
@@ -250,12 +275,18 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             image_range_us: [u64::MAX, 0],
             ..Default::default()
         };
+        let mut rail_before_tx = 0u32;
+        let mut setup_tx = 0u32;
+        let mut spv_tx = 0u32;
+        let mut rows_tx = 0u32;
+        let mut settle_tx = 0u32;
+        let mut rail_after_tx = 0u32;
         for index in 0..FULL_FRAMES {
             if let Err(reason) = check(started, now_ms()) {
                 return Err(RefreshError::Deadline {
                     completed: index,
                     reason,
-                    cleanup: self.cleanup(delay, &mut now_ms),
+                    cleanup: self.cleanup(delay, &mut now_ms, &mut now_us),
                 });
             }
             let step = full_step(index).expect("fixed refresh plan");
@@ -263,19 +294,23 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             observe(ProfileEvent::FrameBegin(!image));
             let frame_us_start = now_us();
             self.state = State::Faulted;
+            let frame_tx_start = self.bus.transactions();
             if index == 0 {
                 if let Err(primary) = self.verify_output_current() {
-                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                     return Err(RefreshError::Frame {
                         index,
                         step,
                         primary: OperationError::Bias { primary, cleanup },
                     });
                 }
+                rail_before_tx = rail_before_tx
+                    .saturating_add(self.bus.transactions().saturating_sub(frame_tx_start));
                 observe(ProfileEvent::RailBeforeDone);
             }
+            let setup_tx_start = self.bus.transactions();
             if let Err(primary) = self.scan.optical_begin_frame() {
-                let cleanup = self.cleanup(delay, &mut now_ms);
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                 return Err(RefreshError::Frame {
                     index,
                     step,
@@ -283,7 +318,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 });
             }
             if let Err(primary) = self.scan.optical_prepare_frame(frame, step) {
-                let cleanup = self.cleanup(delay, &mut now_ms);
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                 return Err(RefreshError::Frame {
                     index,
                     step,
@@ -293,10 +328,13 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             for &vertical in timing::FRAME_START {
                 if let Step::Spv(high) = vertical {
                     observe(ProfileEvent::SpvStart);
+                    let spv_tx_start = self.bus.transactions();
                     let result = self.set_scan_spv_current(high);
+                    spv_tx =
+                        spv_tx.saturating_add(self.bus.transactions().saturating_sub(spv_tx_start));
                     observe(ProfileEvent::SpvEnd);
                     if let Err(primary) = result {
-                        let cleanup = self.cleanup(delay, &mut now_ms);
+                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                         return Err(RefreshError::Frame {
                             index,
                             step,
@@ -304,7 +342,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                         });
                     }
                 } else if let Err(primary) = self.scan.optical_direct_step(vertical) {
-                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                     return Err(RefreshError::Frame {
                         index,
                         step,
@@ -313,7 +351,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 }
             }
             if let Err(primary) = self.scan.optical_end_vertical() {
-                let cleanup = self.cleanup(delay, &mut now_ms);
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                 return Err(RefreshError::Frame {
                     index,
                     step,
@@ -321,6 +359,9 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 });
             }
             observe(ProfileEvent::RowsStart);
+            setup_tx =
+                setup_tx.saturating_add(self.bus.transactions().saturating_sub(setup_tx_start));
+            let rows_tx_start = self.bus.transactions();
             let rows_result = {
                 let Self {
                     scan, supervision, ..
@@ -333,7 +374,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 scan.optical_run_rows(frame, step, index, &mut cycle, &mut checkpoint)
             };
             if let Err(primary) = rows_result {
-                let cleanup = self.cleanup(delay, &mut now_ms);
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                 return Err(RefreshError::Frame {
                     index,
                     step,
@@ -341,9 +382,11 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 });
             }
             observe(ProfileEvent::RowsEnd);
+            rows_tx = rows_tx.saturating_add(self.bus.transactions().saturating_sub(rows_tx_start));
+            let settle_tx_start = self.bus.transactions();
             for &settle in timing::FRAME_SETTLE {
                 if let Err(primary) = self.scan.optical_direct_step(settle) {
-                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                     return Err(RefreshError::Frame {
                         index,
                         step,
@@ -352,8 +395,11 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 }
             }
             observe(ProfileEvent::BodyDone);
+            settle_tx =
+                settle_tx.saturating_add(self.bus.transactions().saturating_sub(settle_tx_start));
+            let rail_after_tx_start = self.bus.transactions();
             if let Err(primary) = self.verify_output_current() {
-                let cleanup = self.cleanup(delay, &mut now_ms);
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                 return Err(RefreshError::Frame {
                     index,
                     step,
@@ -371,18 +417,27 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             range[1] = range[1].max(frame_us);
             cycle.frames += 1;
             observe(ProfileEvent::FrameDone);
+            rail_after_tx = rail_after_tx
+                .saturating_add(self.bus.transactions().saturating_sub(rail_after_tx_start));
         }
         if let Err(reason) = check(started, now_ms()) {
             return Err(RefreshError::Deadline {
                 completed: FULL_FRAMES,
                 reason,
-                cleanup: self.cleanup(delay, &mut now_ms),
+                cleanup: self.cleanup(delay, &mut now_ms, &mut now_us),
             });
         }
+        self.transactions.rail_before = rail_before_tx;
+        self.transactions.setup = setup_tx;
+        self.transactions.spv = spv_tx;
+        self.transactions.rows = rows_tx;
+        self.transactions.settle = settle_tx;
+        self.transactions.rail_after = rail_after_tx;
         cycle.elapsed_us = now_us().saturating_sub(session_us);
         observe(ProfileEvent::ScanEnd);
-        self.finish_explicit(delay, &mut now_ms)
+        self.finish_explicit(delay, &mut now_ms, &mut now_us)
             .map_err(RefreshError::Finish)?;
+        self.transactions.total = self.bus.transactions().saturating_sub(refresh_tx_start);
         observe(ProfileEvent::Finished);
         Ok(cycle)
     }
@@ -391,7 +446,8 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
     fn finish_explicit<D: DelayNs>(
         &mut self,
         delay: &mut D,
-        now_ms: impl FnMut() -> u64,
+        mut now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
     ) -> Result<(), OperationError<I::Error, T::Error>> {
         if self.state != State::On {
             return Err(OperationError::InvalidState(self.state));
@@ -404,13 +460,17 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             .inner_mut()
             .and_then(|supervisor| supervisor.line_check(MonitorPhase::FinalCheck));
         if let Some(evidence) = final_event {
-            let cleanup = self.cleanup(delay, now_ms);
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
             return Err(OperationError::Supervision {
                 primary: SupervisionError::Monitor(MonitorFault::UnexpectedEvent(evidence)),
                 cleanup,
             });
         }
-        let cleanup = self.cleanup(delay, now_ms);
+        let shutdown_tx_start = self.bus.transactions();
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+        self.transactions.shutdown = self.bus.transactions().saturating_sub(shutdown_tx_start);
+        self.transactions.disarm = cleanup.disarm_tx;
+        self.transactions.disarm_us = cleanup.disarm_us;
         if !cleanup.verified() {
             return Err(OperationError::Shutdown(cleanup));
         }
@@ -433,56 +493,67 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
     /// is prepared from `frame` using the same LUT4 paced path, and CKV is
     /// toggled only while its checked GPIO mode is active (SPV skipped).
     #[cfg(any(test, feature = "diagnostics"))]
-    pub(crate) fn explicit_logic_check<D: DelayNs>(
+    fn logic_only_start<D: DelayNs>(
         &mut self,
-        frame: Frame<'_>,
         delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-    ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
+        now_ms: &mut impl FnMut() -> u64,
+    ) -> Result<(), ExplicitLogicError<I::Error, T::Error>> {
         if self.state != State::Idle {
             return Err(ExplicitLogicError::Start(OperationError::InvalidState(
                 self.state,
             )));
         }
         self.state = State::Faulted;
-        logic::enable_for_refresh(&mut self.bus, delay, &mut now_ms)
+        logic::enable_for_refresh(&mut self.bus, delay, &mut *now_ms)
             .map_err(OperationError::Logic)
             .map_err(ExplicitLogicError::Start)?;
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
         if let Err(primary) = self.scan.optical_configure() {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Transport { primary, cleanup });
         }
         if let Err(primary) = self.scan.optical_route_idle() {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Transport { primary, cleanup });
         }
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
         if let Err(primary) = self.scan.optical_begin_session() {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Transport { primary, cleanup });
         }
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
+        Ok(())
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_logic_check<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
+        let mut now_us = || 0u64;
+        self.logic_only_start(delay, &mut now_ms)?;
         macro_rules! sample_checked {
             ($stage:expr, $expected:expr) => {{
                 let actual = match self.scan.optical_sample_pads() {
                     Ok(actual) => actual,
                     Err(primary) => {
-                        let cleanup = self.cleanup(delay, &mut now_ms);
+                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                         return Err(ExplicitLogicError::Transport { primary, cleanup });
                     }
                 };
                 if actual != $expected {
-                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                     return Err(ExplicitLogicError::Pads {
                         stage: $stage,
                         expected: $expected,
@@ -496,7 +567,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         macro_rules! scan_step {
             ($call:expr) => {{
                 if let Err(primary) = $call {
-                    let cleanup = self.cleanup(delay, &mut now_ms);
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
                     return Err(ExplicitLogicError::Transport { primary, cleanup });
                 }
             }};
@@ -529,16 +600,16 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         }
         let rows_pads = sample_checked!(4, 0x02);
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
         scan_step!(self.scan.optical_begin_frame());
         let second_begin_pads = sample_checked!(5, 0x02);
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut now_ms);
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
-        let cleanup = self.cleanup(delay, &mut now_ms);
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
         if !cleanup.verified() {
             return Err(ExplicitLogicError::Shutdown(cleanup));
         }
@@ -556,12 +627,115 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             max_handoff_us: cycle.max_handoff_us,
         })
     }
+
+    /// Diagnostics-only safe panel-off P1.7 fixture plus logic-only transport
+    /// abort path. No panel bias, VCOM, OE, GMODE or SPV is enabled. The
+    /// fixture phase drives the real GPIO34 line/ISR with electrically safe
+    /// expansion-input pull transitions and restores expander state; the
+    /// logic-only phase then exercises the production transport callback and
+    /// cleanup using the retained sticky event. Terminal Faulted.
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_pgood_fixture<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
+    ) -> Result<
+        super::super::fixture::PgoodFixtureReport,
+        ExplicitPgoodFixtureError<I::Error, T::Error>,
+    > {
+        if self.state != State::Idle {
+            return Err(ExplicitPgoodFixtureError::Start(
+                OperationError::InvalidState(self.state),
+            ));
+        }
+        if self.supervision.inner_mut().is_none() {
+            return Err(ExplicitPgoodFixtureError::Unavailable);
+        }
+        if self
+            .supervision
+            .inner_mut()
+            .is_some_and(|supervisor| supervisor.is_armed())
+        {
+            return Err(ExplicitPgoodFixtureError::Busy);
+        }
+        let fixture_result = {
+            let Self {
+                bus, supervision, ..
+            } = self;
+            let supervisor = supervision.inner_mut().expect("checked selected");
+            let line = supervisor.fixture_line();
+            super::super::fixture::run_fixture(bus, delay, line, &mut now_us)
+        };
+        let mut report = match fixture_result {
+            Ok(report) => report,
+            Err(error) => {
+                self.state = State::Faulted;
+                return Err(ExplicitPgoodFixtureError::Fixture(error));
+            }
+        };
+        if let Err(error) = self.logic_only_start(delay, &mut now_ms) {
+            return Err(ExplicitPgoodFixtureError::Logic(error));
+        }
+        macro_rules! step {
+            ($call:expr) => {
+                if let Err(primary) = $call {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitPgoodFixtureError::Transport { primary, cleanup });
+                }
+            };
+        }
+        step!(self.scan.optical_begin_frame());
+        step!(self.scan.optical_prepare_frame(frame, FrameStep::Image(0)));
+        for &step in timing::FRAME_START {
+            if !matches!(step, Step::Spv(_)) {
+                step!(self.scan.optical_direct_step(step));
+            }
+        }
+        step!(self.scan.optical_end_vertical());
+        {
+            let Self { supervision, .. } = self;
+            if let Some(supervisor) = supervision.inner_mut() {
+                supervisor.fixture_arm_event_tracking();
+            }
+        }
+        let mut cycle = CycleReport {
+            min_margin_us: u64::MAX,
+            ..Default::default()
+        };
+        let rows_result = {
+            let Self {
+                scan, supervision, ..
+            } = self;
+            let mut checkpoint = || {
+                supervision
+                    .inner_mut()
+                    .is_some_and(|s| s.line_check(MonitorPhase::Transport).is_some())
+            };
+            scan.optical_run_rows(frame, FrameStep::Image(0), 0, &mut cycle, &mut checkpoint)
+        };
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+        let cleanup_ok = cleanup.verified();
+        let event_phase = cleanup.monitor.first_event.map(|event| event.phase);
+        match rows_result {
+            Err(_) if cleanup_ok && event_phase == Some(MonitorPhase::Transport) => {
+                report.transport_aborted = true;
+                report.transport_event_observed = true;
+                report.cleanup_verified = cleanup_ok;
+                Ok(report)
+            }
+            Err(_) if !cleanup_ok => Err(ExplicitPgoodFixtureError::Shutdown(cleanup)),
+            Err(primary) => Err(ExplicitPgoodFixtureError::Transport { primary, cleanup }),
+            Ok(()) => Err(ExplicitPgoodFixtureError::NoAbort(cleanup)),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::power::lifecycle::tests::{Bus, Delay, Event};
+    use crate::power::lifecycle::tests::{Bus, Delay, Event, FixtureLine, FixtureShared};
     use crate::power::supervision::{IrqLine, LineObservation, SelectedSupervision};
     use core::cell::Cell;
     use embedded_hal::i2c::ErrorKind;
@@ -1196,6 +1370,64 @@ mod tests {
         assert_eq!(arm_calls.get(), 1);
         assert_eq!(disarm_calls.get(), 1);
         assert_eq!(c.scan.end_session_calls, 0);
+    }
+
+    #[test]
+    fn explicit_pgood_fixture_exercises_isr_ack_transport_abort_and_restoration() {
+        use crate::power::supervision::SelectedSupervision;
+
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let fixture = FixtureShared::new();
+        let mut bus = Bus::new(&event);
+        bus.attach_fixture(&fixture);
+        let line = FixtureLine(&fixture);
+        let scan = MockOptical::new(&event);
+        let mut c = Controller::new_supervised(bus, scan, SelectedSupervision::irq(line));
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        // Model the reset mask state on the real PCAL6416A for this fixture.
+        c.bus.mask0 = 0xff;
+        c.bus.mask1 = 0xff;
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+
+        let report = c
+            .explicit_pgood_fixture(frame, &mut delay, || time.get(), || 0)
+            .unwrap();
+        assert_eq!(report.low_status_before, [0, 0x80]);
+        assert_eq!(report.low_input[1] & 0x80, 0);
+        assert_eq!(report.low_status_after, [0, 0]);
+        assert!(report.low_sticky_retained >= 1);
+        assert_eq!(report.low_edge_to_observe_cycles, Some(50));
+        assert_eq!(report.high_status_before, [0, 0x80]);
+        assert_eq!(report.high_input[1] & 0x80, 0x80);
+        assert_eq!(report.high_status_after, [0, 0]);
+        assert!(report.high_sticky_retained >= 1);
+        assert_eq!(report.high_edge_to_observe_cycles, Some(50));
+        assert!(report.disarm_active_high);
+        assert!(report.disarm_active_sticky >= 1);
+        assert!(report.disarm_post_high);
+        assert_eq!(report.disarm_post_sticky, report.disarm_active_sticky);
+        assert!(report.transport_aborted);
+        assert!(report.transport_event_observed);
+        assert!(report.cleanup_verified);
+
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.scan.rows_calls, 0);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 0);
+        assert_eq!(c.bus.pull_enable1, 0x55);
+        assert_eq!(c.bus.pull_select1, 0x2a);
+        assert_eq!(c.bus.mask0, 0xff);
+        assert_eq!(c.bus.mask1, 0xff);
+        assert!(!fixture.listening.get());
+        assert!(fixture.high.get());
+        let metrics = c.supervision_report();
+        assert!(metrics.events > 0);
+        assert!(metrics.line_checks > 0);
     }
 
     #[test]

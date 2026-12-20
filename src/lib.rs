@@ -31,7 +31,10 @@ pub use resources::BoardResources;
 pub use resources::PgoodInterruptResources;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
-pub use board::{ExplicitLogicFailure, ExplicitRefreshFailure};
+pub use board::{ExplicitLogicFailure, ExplicitPgoodFixtureFailure, ExplicitRefreshFailure};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::fixture::PgoodFixtureReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 #[doc(hidden)]
@@ -44,7 +47,7 @@ pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
 pub use power::supervision::SupervisionReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
-pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
+pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile, TransactionProfile};
 
 #[allow(dead_code)]
 mod waveform;

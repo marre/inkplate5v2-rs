@@ -47,6 +47,8 @@ pub(crate) enum SuppressError<I> {
 pub(crate) struct Cleanup<I, T> {
     pub(crate) suppress: Result<(), SuppressError<I>>,
     pub(crate) monitor: DisarmReport<I>,
+    pub(crate) disarm_tx: u32,
+    pub(crate) disarm_us: u64,
     pub(crate) transport: Result<(), T>,
     pub(crate) power: Result<recovery::RecoveryReport<I>, containment::StartError<I>>,
 }
@@ -103,6 +105,7 @@ pub(crate) struct Controller<I, T, L: IrqLine = NoIrq> {
     scan: T,
     supervision: SelectedSupervision<L>,
     spv_plan: Option<SpvPlan>,
+    transactions: refresh::TransactionProfile,
     state: State,
 }
 
@@ -114,6 +117,7 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
             scan,
             supervision: SelectedSupervision::polled(),
             spv_plan: None,
+            transactions: refresh::TransactionProfile::default(),
             state: State::Uninitialized,
         }
     }
@@ -124,6 +128,7 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
             scan,
             supervision,
             spv_plan: None,
+            transactions: refresh::TransactionProfile::default(),
             state: State::Uninitialized,
         }
     }
@@ -134,6 +139,10 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
 
     pub(crate) fn supervision_report(&self) -> super::supervision::SupervisionReport {
         self.supervision.metrics()
+    }
+
+    pub(crate) fn transactions_report(&self) -> refresh::TransactionProfile {
+        self.transactions
     }
 
     /// Retained active power is contained but never treated as a successful
@@ -181,21 +190,24 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         if self.state != State::On && self.state != State::Faulted {
             return Err(OperationError::InvalidState(self.state));
         }
-        Ok(self.cleanup(delay, now_ms))
+        let mut no_us = || 0u64;
+        Ok(self.cleanup(delay, now_ms, &mut no_us))
     }
 
     fn cleanup<D: DelayNs>(
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
+        now_us: impl FnMut() -> u64,
     ) -> Cleanup<I::Error, T::Error> {
-        self.cleanup_with(delay, now_ms, ScanControl::quiesce)
+        self.cleanup_with(delay, now_ms, now_us, ScanControl::quiesce)
     }
 
     fn cleanup_with<D: DelayNs>(
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
         quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
     ) -> Cleanup<I::Error, T::Error> {
         self.state = State::Faulted;
@@ -241,7 +253,11 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         };
         // Disarm and restore normal expander configuration before shutdown
         // and before any ordinary snapshot-based recovery evidence.
+        let tx_before = bus.transactions();
+        let disarm_start = now_us();
         let mut monitor = supervision.disarm(bus);
+        let disarm_us = now_us().saturating_sub(disarm_start);
+        let disarm_tx = bus.transactions().saturating_sub(tx_before);
         monitor.cleanup_status_error = cleanup_status_error;
         // Skip diagnostic handover if suppression is uncertain.
         let transport = if suppress.is_ok() {
@@ -253,6 +269,8 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         Cleanup {
             suppress,
             monitor,
+            disarm_tx,
+            disarm_us,
             transport,
             power,
         }

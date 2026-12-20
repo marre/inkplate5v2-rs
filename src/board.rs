@@ -13,7 +13,10 @@ use crate::{
 };
 
 #[cfg(feature = "diagnostics")]
-use crate::power::lifecycle::{optical::ExplicitLogicError, refresh::ProfileCollector};
+use crate::power::lifecycle::{
+    optical::{ExplicitLogicError, ExplicitPgoodFixtureError},
+    refresh::ProfileCollector,
+};
 use esp_hal::{
     Blocking,
     delay::Delay,
@@ -67,6 +70,11 @@ pub struct ExplicitRefreshFailure(Option<RefreshError<Error, ScanError>>);
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct ExplicitLogicFailure(Option<ExplicitLogicError<Error, ScanError>>);
+
+#[cfg(feature = "diagnostics")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitPgoodFixtureFailure(Option<ExplicitPgoodFixtureError<Error, ScanError>>);
 
 #[derive(Debug)]
 pub struct RecoveryOutcome {
@@ -222,6 +230,7 @@ impl<'d> Display<'_, 'd> {
             profile: profile.finish(),
             cycle,
             supervision: controller.supervision_report(),
+            transactions: controller.transactions_report(),
         })
     }
 
@@ -239,6 +248,22 @@ impl<'d> Display<'_, 'd> {
         controller
             .explicit_logic_check(frame, &mut Delay::new(), now_ms)
             .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
+    /// Safe panel-off P1.7 fixture and logic-only transport-abort check
+    /// (requires `diagnostics`). Never enables panel bias, OE, GMODE or SPV;
+    /// always ends Faulted with checked cleanup and restoration evidence.
+    #[cfg(feature = "diagnostics")]
+    pub fn explicit_pgood_fixture(
+        &mut self,
+        frame: Frame<'_>,
+    ) -> Result<crate::PgoodFixtureReport, ExplicitPgoodFixtureFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitPgoodFixtureFailure(None));
+        };
+        controller
+            .explicit_pgood_fixture(frame, &mut Delay::new(), now_ms, now_us)
+            .map_err(|error| ExplicitPgoodFixtureFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.

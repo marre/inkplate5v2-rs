@@ -337,6 +337,23 @@ impl<L: IrqLine> PgoodSupervisor<L> {
         self.armed.is_some()
     }
 
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn fixture_line(&mut self) -> &mut L {
+        &mut self.line
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn fixture_arm_event_tracking(&mut self) {
+        if self.armed.is_none() {
+            self.first_event = None;
+            self.metrics = SupervisionReport {
+                mode_irq: true,
+                ..SupervisionReport::default()
+            };
+            self.armed = Some(ArmedState { baseline_sticky: 0 });
+        }
+    }
+
     pub(crate) fn first_event(&self) -> Option<EventEvidence> {
         self.first_event
     }
