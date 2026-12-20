@@ -18,11 +18,11 @@ I (39) boot: ## Label            Usage          Type ST Offset   Length
 I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
 I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
 I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
-I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=03334h ( 13108) map
-I (77) esp_image: segment 1: paddr=0001335c vaddr=3ffb0000 size=00810h (  2064) load
-I (81) esp_image: segment 2: paddr=00013b74 vaddr=40080000 size=02ba0h ( 11168) load
-I (92) esp_image: segment 3: paddr=0001671c vaddr=00000000 size=098fch ( 39164) 
-I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=24148h (147784) map
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=03330h ( 13104) map
+I (77) esp_image: segment 1: paddr=00013358 vaddr=3ffb0000 size=00810h (  2064) load
+I (81) esp_image: segment 2: paddr=00013b70 vaddr=40080000 size=02ba0h ( 11168) load
+I (92) esp_image: segment 3: paddr=00016718 vaddr=00000000 size=09900h ( 39168) 
+I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=23fb0h (147376) map
 I (163) boot: Loaded app from partition at offset 0x10000
 Inkplate 5 Gen 2 demo: no automatic panel refresh
 Select supervision before initialize: INIT POLLED | INIT IRQ (default IRQ after 2000 ms)
@@ -34,5 +34,5 @@ PSRAM probe passed: 460800 bytes, mask 85, APP=false
 PSRAM probe passed: 460800 bytes, mask 170, APP=false
 Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
 State: Idle
-Pgood fixture: Ok(PgoodFixtureReport { low_status_before: [0, 128], low_input: [0, 4], low_status_after: [0, 0], low_sticky_retained: 1, low_edge_to_observe_cycles: Some(45423), low_select_to_ack_us: 983, high_status_before: [0, 128], high_input: [0, 132], high_status_after: [0, 0], high_sticky_retained: 1, high_edge_to_observe_cycles: Some(33778), high_select_to_ack_us: 878, disarm_active_high: true, disarm_active_sticky: 1, disarm_post_high: true, disarm_post_sticky: 1, line_arm_us: 122, line_disarm_us: 25, transport_aborted: true, transport_event_observed: true, cleanup_verified: true }); 619832 us; state=Faulted
+Pgood fixture: Ok(PgoodFixtureReport { low_status_before: [0, 128], low_input: [0, 4], low_status_after: [0, 0], low_sticky_retained: 1, low_edge_to_observe_cycles: Some(40032), low_select_to_ack_us: 980, high_status_before: [0, 128], high_input: [0, 132], high_status_after: [0, 0], high_sticky_retained: 1, high_edge_to_observe_cycles: Some(34054), high_select_to_ack_us: 871, disarm_active_high: true, disarm_active_sticky: 1, disarm_post_high: true, disarm_post_sticky: 1, line_arm_us: 129, line_disarm_us: 22, transport_aborted: true, transport_event_observed: true, cleanup_verified: true }); 619421 us; state=Faulted
 Pgood fixture is terminal; reset required

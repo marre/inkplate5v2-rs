@@ -23,10 +23,10 @@
   zero events; controlled pulse/fault-fixture and latency validation remain
   open ([PGOOD supervision](pgood-supervision.md),
   [evidence](evidence/pgood-irq/README.md)).
-- Follow-up #87 safe fixture and A/B experiment (`5ba48f7`): P1.7/GPIO34
+- Follow-up #87 safe fixture and A/B experiment (`8f74f1a`): P1.7/GPIO34
   panel-off fixture passed on two fresh boots (real ISR/sticky/status-before-
   input ACK, arm/disarm masking capture, restoration, logic-only transport
-  abort), and same-ELF controlled POLLED vs IRQ A/B measured +139.3 ms
+  abort), and same-ELF controlled POLLED vs IRQ A/B measured +139.8 ms
   (+881 I2C transactions) with unchanged row margins; no check reduction
   promoted. Simplified hybrid policy proposed for separate review
   ([PGOOD supervision](pgood-supervision.md),

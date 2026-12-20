@@ -47,8 +47,8 @@ lifecycle and repeated sessions, and baseline versus cached SPV candidates
 (concurrent overwrite and boundary coverage comparison). It also covers the
 panel-off P1.7 fixture's transaction-boundary failure injection and
 restoration, plus the diagnostics controller fixture's ISR/ACK/transport
-abort/report path. Current host count: 147 library + 8 integration tests
-(155 per feature run).
+abort/report path. Current host count: 148 library + 8 integration tests
+(156 per feature run).
 
 ## Device procedure (exact ELF)
 
@@ -121,15 +121,15 @@ checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }` and
 verified shutdown, plus ordinary normal/invert; see
 [device evidence](evidence/pgood-irq/README.md).
 
-The focused follow-up experiment branch `5ba48f7` (exact diagnostics ELF
-`b8b29af6…`, app 213,392 B, lock `dfc1ea57…`, flash backup `17f94e23…`)
+The focused follow-up experiment branch `8f74f1a` (exact diagnostics ELF
+`7c621c09…`, app 212,992 B, lock `dfc1ea57…`, flash backup `3362e683…`)
 added and passed the P1.7/GPIO34 panel-off fixture on two fresh boots
 (status-before-input `[0,0x80]`/input/status-after `[0,0]`, sticky retention,
 masking-active capture, transport abort and verified restoration; ISR CCOUNT
-intervals 45,423/33,778 cycles, software select-to-ACK 983/879 us) and a
-controlled same-ELF POLLED vs IRQ A/B: POLLED repeat 2,519,710 us / scan
-1,736,238; IRQ repeat 2,659,047 / 1,866,062 (+139,337 us total; +881 I2C
-transactions; max refill/max late/max handoff unchanged 1,590/1/190 us, min
+intervals 40,032/34,054 cycles, software select-to-ACK 980/871 us) and a
+controlled same-ELF POLLED vs IRQ A/B: POLLED repeat 2,517,757 us / scan
+1,735,509; IRQ repeat 2,657,600 / 1,865,895 (+139,843 us total; +881 I2C
+transactions; max refill/max late/max handoff unchanged 1,588/1/191 us, min
 margin 255 vs 253 us). Exact results and logs:
 [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md). The proposed
 simplified hybrid policy and non-PGOOD detection-gap analysis are in

@@ -3,7 +3,7 @@
 Status: implementation verified on device for normal-path logic-only and
 powered refreshes (exact `b4c27ce`; see
 [device evidence](evidence/pgood-irq/README.md)). The follow-up experiment
-branch `5ba48f7` added a panel-off P1.7/GPIO34 safe fixture and a controlled
+source `8f74f1a` added a panel-off P1.7/GPIO34 safe fixture and a controlled
 same-ELF POLLED-vs-IRQ A/B; both passed on device (see
 [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). No asynchronous
 mid-DMA event stimulus, analog rail/pulse measurement or powered-panel fault
@@ -210,12 +210,13 @@ passes all SPV variants until the frame checkpoint. Removing audits or
 adopting a cached write path is not authorized by this work, and the
 unqualified #56 five-transaction proposal remains unmerged.
 
-## Safe fixture and controlled A/B evidence (`5ba48f7`)
+## Safe fixture and controlled A/B evidence (`8f74f1a`)
 
 The focused experiment branch `experiment/87-irq-safe-fixture-ab` (source
-`5ba48f7`, based on PR #95 head `8418b62`) added a diagnostics-only fixture
-and measurement surface without changing the production refresh policy or
-removing any check:
+`8f74f1a`, based on PR #95 head `8418b62`, superseding initial `5ba48f7`
+after the Codex fixture error-retention fix and regression test) added a
+diagnostics-only fixture and measurement surface without changing the
+production refresh policy or removing any check:
 
 - `ARM PGOOD FIXTURE` uses the unconnected expansion input P1.7 (GPB_7) and
   only its pull-select/pull-enable and interrupt-mask bits to generate short,
@@ -236,30 +237,30 @@ removing any check:
   transaction counts and measured arm/disarm timing.
 
 Device results on two fresh boots (exact diagnostics ELF
-`b8b29af6…`, lock `dfc1ea57…`, flash backup `17f94e23…`):
+`7c621c09…`, lock `dfc1ea57…`, flash backup `3362e683…`):
 
 - Both P1.7 low and high transitions read status `[0, 0x80]` before input,
   returned the expected input bit, read status `[0, 0]` after input ACK, and
   retained sticky count 1 while the line returned high. ISR CCOUNT
-  edge-to-observe intervals were 45,423 cycles (~189.3 us) for low and 33,778
-  cycles (~140.7 us) for high at 240 MHz; these start at handler entry and
+  edge-to-observe intervals were 40,032 cycles (~166.8 us) for low and 34,054
+  cycles (~141.9 us) for high at 240 MHz; these start at handler entry and
   are not physical edge-to-pin latency. Software select-write-to-ACK
-  intervals were 983/879 us (run 2: 983/878 us). Mask-while-listening,
+  intervals were 980/871 us (run 2: 980/870 us). Mask-while-listening,
   post-disarm sticky retention, transport abort/event observation and
-  cleanup/restoration all passed; command duration was 619,832 us.
+  cleanup/restoration all passed; command duration was 619,421/619,422 us.
 - Same-ELF POLLED vs IRQ A/B (fresh boot each, same board/clocks/PSRAM/chart/
   toolchain, normal/invert/repeat in one boot per mode; all Ok, verified
-  shutdown, Idle, events 0): POLLED 2,519,685/2,519,708/2,519,710 us
-  (scan 1,736,216/1,736,238/1,736,238; max refill 1,590 us, min margin
-  255 us, max late 1 us, max handoff 190 us); IRQ
-  2,659,028/2,659,045/2,659,047 us (scan 1,865,994/1,866,063/1,866,062;
-  max refill 1,590 us, min margin 253 us, max late 1 us, max handoff 190 us).
-  Repeat-run delta: +139,337 us total (+5.53%), +129,824 us scan (+7.48%).
+  shutdown, Idle, events 0): POLLED 2,517,601/2,517,769/2,517,757 us
+  (scan 1,735,416/1,735,516/1,735,509; max refill 1,588 us, min margin
+  255 us, max late 1 us, max handoff 190–191 us); IRQ
+  2,657,478/2,657,614/2,657,600 us (scan 1,865,781/1,865,905/1,865,895;
+  max refill 1,588 us, min margin 253 us, max late 1 us, max handoff 191 us).
+  Repeat-run delta: +139,843 us total (+5.55%), +130,386 us scan (+7.51%).
 - Transaction profile: POLLED 2,626 total; IRQ 3,507 total (+881). Deltas:
   +464 setup/SPV transactions (8/frame), +348 post-frame rail checks
-  (6/frame), +27 arm (4.30 ms), +15 disarm (2.15 ms), +6 frame-0 check and
+  (6/frame), +27 arm (4.29 ms), +15 disarm (2.13 ms), +6 frame-0 check and
   +21 other power-up/shutdown. The extra I2C reads account for ~96% of the
-  139.3 ms delta; the existing 48,355 GPIO line checks and ISR add ~40 us of
+  139.8 ms delta; the existing 48,355 GPIO line checks and ISR add ~35 us of
   row time across the scan and leave refill/handoff timing unchanged.
 - Limits: the fixture event was generated while armed in the panel-off stage
   and consumed by the real transport callback in the following logic-only
@@ -332,7 +333,7 @@ the single PMIC-read window is caught at the next audit rather than a paired
 snapshot. PGOOD drops remain covered asynchronously by the sticky IRQ at the
 next bounded line checkpoint, with the masked/stuck cases above. Estimated
 I2C budget using the measured ~0.12–0.16 ms/transaction cost: SPV saves ~14
-tx/frame (~101 ms IRQ / ~42 ms polled projected) and the single audit saves
+tx/frame (~101 ms IRQ / ~43 ms polled projected) and the single audit saves
 ~10 tx/frame IRQ (~85–92 ms) / ~4 tx/frame polled; these are projections,
 not measured results. Before promotion, compare six-transaction baseline,
 the rejected 3-/5-transaction candidates and this guarded plan at every
@@ -353,7 +354,7 @@ invert refreshes. Observed full-refresh overhead versus prior `a7e70e3` was
 the IRQ shadow and code changes). See
 [evidence/pgood-irq](evidence/pgood-irq/README.md).
 
-The follow-up safe fixture and controlled A/B on `5ba48f7` (above) confirmed
+The follow-up safe fixture and controlled A/B on `8f74f1a` (above) confirmed
 P1.7/GPIO34 delivery, status-before-input ACK, sticky retention, arm/disarm
 masking capture, restoration and the production transport-abort path, and
 quantified POLLED vs IRQ behavior on one unit. Remaining gates are:

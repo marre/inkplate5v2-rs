@@ -145,7 +145,7 @@ With `diagnostics`:
   block-0 refill (progress and early-EOF observation remain active), moving
   post-draw cache work out of the 1911 us producer budget. No shared
   clock configuration is modified.
-- The P1.7/GPIO34 fixture and same-ELF A/B on `5ba48f7` are digital evidence
+- The P1.7/GPIO34 fixture and same-ELF A/B on `8f74f1a` are digital evidence
   only; async mid-DMA stimulus/edge latency, analog rails, optical output and
   a hardware interlock remain unverified. The simplified hybrid policy in
   [PGOOD supervision](pgood-supervision.md) is a proposal, not an enabled
