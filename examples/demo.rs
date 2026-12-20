@@ -52,10 +52,10 @@ fn main() -> ! {
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
 
     #[cfg(feature = "diagnostics")]
-    let use_irq = {
+    let selection = {
         let _ = writeln!(
             serial,
-            "Select supervision before initialize: INIT POLLED | INIT IRQ (default IRQ after 2000 ms)"
+            "Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SIMPLE (default IRQ after 2000 ms)"
         );
         let start = esp_hal::time::Instant::now();
         let mut selected = None;
@@ -74,8 +74,9 @@ fn main() -> ! {
                     b'\r' | b'\n' => {
                         if !boot_overflow && boot_len != 0 {
                             match &boot_line[..boot_len] {
-                                b"INIT POLLED" => selected = Some(false),
-                                b"INIT IRQ" => selected = Some(true),
+                                b"INIT POLLED" => selected = Some(0u8),
+                                b"INIT IRQ" => selected = Some(1u8),
+                                b"INIT SIMPLE" => selected = Some(2u8),
                                 _ => {
                                     let _ = writeln!(serial, "Invalid boot selection");
                                 }
@@ -94,16 +95,21 @@ fn main() -> ! {
                 delay.delay_millis(1);
             }
         }
-        let use_irq = selected.unwrap_or(true);
+        let selection = selected.unwrap_or(1);
         let _ = writeln!(
             serial,
             "Supervision selected: {}",
-            if use_irq { "IRQ" } else { "POLLED" }
+            match selection {
+                0 => "POLLED",
+                1 => "IRQ",
+                _ => "SIMPLE",
+            }
         );
-        use_irq
+        selection
     };
     #[cfg(not(feature = "diagnostics"))]
-    let use_irq = true;
+    let selection = 1u8;
+    let use_irq = selection != 0;
 
     let pgood_interrupt = if use_irq {
         Some(PgoodInterruptResources {
@@ -134,7 +140,18 @@ fn main() -> ! {
         pgood_interrupt,
     };
     let mut board = Inkplate5V2::new(resources);
-    let result = board.initialize();
+    let result = if selection == 2 {
+        #[cfg(feature = "diagnostics")]
+        {
+            board.initialize_simple_irq()
+        }
+        #[cfg(not(feature = "diagnostics"))]
+        {
+            board.initialize()
+        }
+    } else {
+        board.initialize()
+    };
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
     if result.is_err() {
         let _ = writeln!(

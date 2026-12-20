@@ -105,6 +105,7 @@ pub(super) struct Bus<'a> {
     input1: u8,
     fixture: Option<&'a FixtureShared>,
     fail_read_on: Option<&'a Cell<bool>>,
+    fail_output_write_on: Option<&'a Cell<bool>>,
     pub(super) gate: u8,
     pub(super) mask0: u8,
     pub(super) mask1: u8,
@@ -133,6 +134,7 @@ impl<'a> Bus<'a> {
             input1: 0x80,
             fixture: None,
             fail_read_on: None,
+            fail_output_write_on: None,
             gate: 0xfe,
             mask0: 0x80,
             mask1: 0xff,
@@ -160,6 +162,10 @@ impl<'a> Bus<'a> {
 
     pub(super) fn fail_read_when(&mut self, flag: &'a Cell<bool>) {
         self.fail_read_on = Some(flag);
+    }
+
+    pub(super) fn fail_output_write_when(&mut self, flag: &'a Cell<bool>) {
+        self.fail_output_write_on = Some(flag);
     }
 
     fn update_fixture_input(&mut self) {
@@ -275,6 +281,12 @@ impl I2c for Bus<'_> {
                         }
                     }
                     (0x20, 2) => {
+                        if let Some(flag) = self.fail_output_write_on
+                            && flag.get()
+                        {
+                            flag.set(false);
+                            return Err(ErrorKind::Other);
+                        }
                         if self.forbid_bias {
                             assert_eq!(data[1] & 0x37, 0, "logic test asserted panel controls");
                         }

@@ -38,6 +38,7 @@ pub enum BoardState {
 #[allow(dead_code)]
 enum InitCause {
     InvalidState,
+    IrqRequired,
     Bus(ConfigError),
     Power(InitError<Error, ScanError>),
 }
@@ -126,8 +127,29 @@ impl<'d> Inkplate5V2<'d> {
     /// standby before configuring detached scan pads. Never requests HV.
     /// On failure the board retains its resources and cannot refresh.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
+        self.initialize_with_policy(false)
+    }
+
+    /// Diagnostics-only opt-in for the isolated simple IRQ scan experiment:
+    /// verified startup/OE/final audit with cached one-write SPV transitions
+    /// and IRQ-only scan checkpoints. Requires the optional IRQ tokens and is
+    /// selected before any power-up; never switches live.
+    #[cfg(feature = "diagnostics")]
+    pub fn initialize_simple_irq(&mut self) -> Result<(), BoardInitError> {
+        self.initialize_with_policy(true)
+    }
+
+    fn initialize_with_policy(&mut self, simple_scan: bool) -> Result<(), BoardInitError> {
         if !matches!(self.owned.as_ref(), Some(Owned::Pending(_))) {
             return Err(BoardInitError(InitCause::InvalidState));
+        }
+        if simple_scan
+            && matches!(
+                self.owned.as_ref(),
+                Some(Owned::Pending(resources)) if resources.pgood_interrupt.is_none()
+            )
+        {
+            return Err(BoardInitError(InitCause::IrqRequired));
         }
         let Some(Owned::Pending(resources)) = self.owned.take() else {
             unreachable!("checked pending resources");
@@ -148,10 +170,13 @@ impl<'d> Inkplate5V2<'d> {
                 return Err(BoardInitError(InitCause::Bus(error)));
             }
         };
-        // Select polled or IRQ supervision once, before any panel power-up.
-        let supervision = match bus.pgood_interrupt {
-            Some(resources) => SelectedSupervision::irq(TargetIrqLine::new(resources)),
-            None => SelectedSupervision::polled(),
+        // Select polled, IRQ shadow or simple IRQ once, before panel power-up.
+        let supervision = match (bus.pgood_interrupt, simple_scan) {
+            (Some(resources), true) => {
+                SelectedSupervision::simple_irq(TargetIrqLine::new(resources))
+            }
+            (Some(resources), false) => SelectedSupervision::irq(TargetIrqLine::new(resources)),
+            (None, _) => SelectedSupervision::polled(),
         };
         self.owned = Some(Owned::Controller(Controller::new_supervised(
             i2c,

@@ -301,6 +301,7 @@ impl ConfigView {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SupervisionReport {
     pub mode_irq: bool,
+    pub simple_scan: bool,
     pub arm_successes: u32,
     pub disarms: u32,
     pub checkpoints: u32,
@@ -894,21 +895,37 @@ impl<L: IrqLine> PgoodSupervisor<L> {
 /// operation; IRQ unavailability leaves the existing polled path selected.
 pub(crate) struct SelectedSupervision<L: IrqLine = NoIrq> {
     inner: Option<PgoodSupervisor<L>>,
+    simple_scan: bool,
 }
 
 impl<L: IrqLine> SelectedSupervision<L> {
     pub(crate) fn polled() -> Self {
-        Self { inner: None }
+        Self {
+            inner: None,
+            simple_scan: false,
+        }
     }
 
     pub(crate) fn irq(line: L) -> Self {
         Self {
             inner: Some(PgoodSupervisor::new(line)),
+            simple_scan: false,
+        }
+    }
+
+    pub(crate) fn simple_irq(line: L) -> Self {
+        Self {
+            inner: Some(PgoodSupervisor::new(line)),
+            simple_scan: true,
         }
     }
 
     pub(crate) fn selected(&self) -> bool {
         self.inner.is_some()
+    }
+
+    pub(crate) fn simple_scan(&self) -> bool {
+        self.simple_scan && self.inner.is_some()
     }
 
     pub(crate) fn inner_mut(&mut self) -> Option<&mut PgoodSupervisor<L>> {
@@ -927,9 +944,12 @@ impl<L: IrqLine> SelectedSupervision<L> {
     }
 
     pub(crate) fn metrics(&self) -> SupervisionReport {
-        self.inner
+        let mut report = self
+            .inner
             .as_ref()
-            .map_or_else(SupervisionReport::default, PgoodSupervisor::metrics)
+            .map_or_else(SupervisionReport::default, PgoodSupervisor::metrics);
+        report.simple_scan = self.simple_scan();
+        report
     }
 }
 
