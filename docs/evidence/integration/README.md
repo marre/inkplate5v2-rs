@@ -67,3 +67,32 @@ These are digital and CPU-observed results, not physical pulse/rail
 measurements or optical qualification. Operator visual confirmation of these
 final outputs remains pending. See [HISTORY.md](../../../HISTORY.md) and the
 [explicit optical result](../explicit-optical-poc/RESULT.md).
+
+
+## Review-fix source cea7751 (hardware revalidation pending)
+
+The hardware evidence above is on `df29cc5` (ELF `5ab826c5…` / `1a9650c7…`).
+A follow-up commit `cea7751f461e402d8c15a6489ca2c6ec1da577ff` addresses two
+Codex findings without changing the waveform, frame plan or timing guards:
+
+- `initialize()` now rejects non-Pending state before taking `self.owned`,
+  preserving the existing controller/I2C/scan owner on InvalidState.
+- Image-block progress monitoring remains active through the completion
+  wait for every block including the final block; unchanged descriptor
+  pointer with total EOF clear raises `CycleTiming` `Stall` into cleanup.
+
+Host checks pass: fmt, Clippy (default + diagnostics), 113 library + 8
+integration tests (121 per feature run). Release ESP32 builds passed:
+diagnostics ELF `/tmp/inkplate-cea7751/demo-diag` SHA-256
+`c675eb7ced0a3a7a8a1e73e7b07bd0e72c625de7356c801549a1a4c022d357b4`
+(`.text` 98,025 B, `.rwtext` 9,216 B, `.data` 1,732 B, `.bss` 89,940 B,
+`.stack` region 104,936 B); ordinary ELF `/tmp/inkplate-cea7751/demo`
+SHA-256
+`85593605a1436bf21facb230b1045bd91757cd08519d16826104a980d5d1863c`;
+lock SHA-256 unchanged `dfc1ea57…`.
+
+Two flashing attempts for exact-ELF device revalidation failed at
+`Connecting...`/`Failed to connect to the device` on `/dev/ttyUSB0` before
+any command was sent (board likely unpowered/unreachable). Therefore no
+device results are claimed for `cea7751`; exact-head hardware revalidation
+remains blocked on board availability.

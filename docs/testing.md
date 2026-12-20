@@ -36,7 +36,7 @@ packer/lane histogram on the native chart, framebuffer layout and drawing,
 bounds, power inspection/ramp/standby/discharge/recovery failure injection,
 explicit refresh/session/end-session failure paths, SPV transaction order and
 configuration-failure injection, and chart coverage/inversion. Current host
-count: 112 library + 8 integration tests (120 per feature run).
+count: 113 library + 8 integration tests (121 per feature run).
 
 ## Device procedure (exact ELF)
 
@@ -76,7 +76,12 @@ without reset returned Ok/verified shutdown/Idle in 2,507,167 / 2,507,144 /
 min margin 160/141 us, max late 1 us, max handoff 177 us). Ordinary demo
 normal/invert returned 2,508,190 / 2,508,147 us. Operator visual confirmation
 of these final outputs is pending. Logs and build identities:
-[integration evidence](evidence/integration/README.md).
+[integration evidence](evidence/integration/README.md). A post-validation
+review-fix commit `cea7751` (initialization owner preservation and
+completion-wait progress monitoring) passes formatted/Clippy host checks
+(121 tests per feature run) and both ESP32 release builds; its exact-ELF
+device revalidation was blocked by `/dev/ttyUSB0` connection failure and is
+recorded in the evidence README.
 
 Historical validation records for native, explicit experiments and the first
 powered optical PoC are preserved in [testing-history.md](testing-history.md),

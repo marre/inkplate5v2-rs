@@ -25,6 +25,10 @@ passing), then three powered refreshes (normal, inverted, normal) on one
 boot without reset, all `Ok` / verified digital shutdown / Idle in
 2.507 s, plus two ordinary-demo refreshes in 2.508 s. See
 [final integration evidence](docs/evidence/integration/README.md).
+Post-validation Codex findings were fixed in `cea7751` (initialization owner
+preservation; image completion-wait progress monitoring); host/target CI
+checks pass, but exact-ELF device revalidation was blocked by a board
+connection failure and remains pending.
 
 ## Timeline
 
@@ -114,10 +118,10 @@ full refresh is ~14.3% faster than the historical EPDPi full refresh and
 scan ~16.8% faster; unlike the vendor reference it includes digital
 per-frame power verification, cleanup and shutdown.
 
-Static/ELF size on final diagnostics build: `.text` 98,785 B, `.rwtext`
+Static/ELF size on hardware-validated `df29cc5` diagnostics build: `.text` 98,785 B, `.rwtext`
 9,216 B, `.rodata` 7,100 B, `.data` 1,732 B, `.bss` 89,940 B, `.stack`
 region 104,936 B, app/part 164,400 / 4,128,768 B; ordinary demo app/part
-151,584 B.
+151,584 B. Review-fix `cea7751` `.text` is 98,025 B.
 
 ## Provenance and safety boundaries
 

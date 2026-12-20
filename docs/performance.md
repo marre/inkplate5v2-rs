@@ -46,7 +46,8 @@ size to 164,400 B (ordinary 151,584 B) and `.text` to 98,785 B; final
 timings improved ~12.6 ms over `66e058b` without removing checks.
 
 [Final integration evidence](evidence/integration/README.md) has complete
-profiles and logs.
+profiles and logs. Review-fix `cea7751` passes host/target builds but its
+exact-ELF device timing was not revalidated (board connection failure).
 
 ## Historical progression
 
