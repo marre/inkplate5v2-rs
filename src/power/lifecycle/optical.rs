@@ -595,6 +595,7 @@ mod tests {
         end_session_calls: usize,
         lose_pg_after_frame: Option<(usize, &'a Cell<bool>)>,
         irq_event: Option<(usize, &'a Cell<bool>)>,
+        transport_abort_on_irq: bool,
     }
 
     impl<'a> MockOptical<'a> {
@@ -615,6 +616,7 @@ mod tests {
                 end_session_calls: 0,
                 lose_pg_after_frame: None,
                 irq_event: None,
+                transport_abort_on_irq: false,
             }
         }
     }
@@ -722,6 +724,9 @@ mod tests {
                 && index == frame_index
             {
                 flag.set(true);
+            }
+            if self.transport_abort_on_irq && supervision() {
+                return Err(ErrorKind::Other);
             }
             if self.fail == Some(Fail::Rows) {
                 return Err(ErrorKind::Other);
@@ -1136,6 +1141,61 @@ mod tests {
         assert!(metrics.events > 0);
         assert_eq!(metrics.arm_successes, 1);
         assert_eq!(metrics.disarms, 1);
+    }
+
+    #[test]
+    fn supervised_transport_event_aborts_rows_contains_and_blocks_reuse() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let line_event = Cell::new(false);
+        let armed = Cell::new(false);
+        let arm_calls = Cell::new(0);
+        let disarm_calls = Cell::new(0);
+        let mut scan = MockOptical::new(&event);
+        scan.irq_event = Some((1, &line_event));
+        scan.transport_abort_on_irq = true;
+        let line = MockLine {
+            event: &line_event,
+            armed: &armed,
+            arm_calls: &arm_calls,
+            disarm_calls: &disarm_calls,
+        };
+        let mut c =
+            Controller::new_supervised(Bus::new(&event), scan, SelectedSupervision::irq(line));
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {}) {
+            Err(RefreshError::Frame {
+                index,
+                primary: OperationError::Transport { primary, cleanup },
+                ..
+            }) => {
+                assert_eq!(index, 1);
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.verified());
+                assert!(!cleanup.monitor.events_clean());
+            }
+            other => panic!("expected supervised transport abort, got {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.scan.rows_calls, 2);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.scan.end_session_calls, 0);
+        assert_eq!(arm_calls.get(), 1);
+        assert_eq!(disarm_calls.get(), 1);
+        assert!(!armed.get());
+        assert_eq!(c.bus.mask0, 0x80);
+        assert_eq!(c.bus.latch0, 0);
+        assert_eq!(c.bus.out & 1, 0);
+        assert!(
+            c.refresh_explicit_observed(frame, &mut delay, || time.get(), || 0, |_| {})
+                .is_err()
+        );
+        assert_eq!(arm_calls.get(), 1);
+        assert_eq!(disarm_calls.get(), 1);
+        assert_eq!(c.scan.end_session_calls, 0);
     }
 
     #[test]
