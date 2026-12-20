@@ -134,7 +134,9 @@ dispatcher.
    check (display controls still outputs, no display latch/polarity inversion;
    PGOOD latch/input state is deliberately ignored so an armed or partially
    configured monitor cannot delay urgent suppression, while POR/unknown
-   configs still refuse writes), unlisten/clear MCU line,
+   configs still refuse writes; a failed cleanup status read is recorded as
+   an event plus a retained cleanup error so urgent suppression/shutdown can
+   continue while `verified` stays false), unlisten/clear MCU line,
    mask P0.7 then clear P0.7 latch with readback and verify unarmed
    configuration, quiesce transport, ordered recovery/shutdown. Events before
    or during disarming are retained; any event, failed disarm restore or

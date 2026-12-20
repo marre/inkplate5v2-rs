@@ -641,6 +641,25 @@ fn disarm_attempts_every_restore_after_uncertain_writes_and_reports_failure() {
 }
 
 #[test]
+fn cleanup_snapshot_preserves_status_read_failure_while_suppression_can_proceed() {
+    armed_fixture(|shared, supervisor, bus| {
+        let status_read_tx = shared.tx_count.get() + 8;
+        shared.fail_at.set(Some(status_read_tx));
+        let view = supervisor.cleanup_snapshot(bus).unwrap();
+        assert!(view.snapshot.cleanup_trusted());
+        assert_eq!(view.status_error, Some(RestoreError::Bus(ErrorKind::Other)));
+        assert!(supervisor.first_event().is_some());
+        let mut report = supervisor.disarm(bus);
+        report.cleanup_status_error = view.status_error;
+        assert!(!report.restored());
+        assert_eq!(
+            report.cleanup_status_error,
+            Some(RestoreError::Bus(ErrorKind::Other))
+        );
+    });
+}
+
+#[test]
 fn polled_supervision_never_touches_bus() {
     struct PanicBus;
     impl ErrorType for PanicBus {

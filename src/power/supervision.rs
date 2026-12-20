@@ -175,10 +175,18 @@ pub(crate) struct CheckpointReport {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct CleanupSnapshot<E> {
+    pub(crate) snapshot: Snapshot,
+    pub(crate) status_error: Option<RestoreError<E>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct DisarmReport<E> {
     pub(crate) mode_irq: bool,
     pub(crate) armed_on_entry: bool,
     pub(crate) restore: RestoreReport<E>,
+    /// Status/line evidence read failure from cleanup suppression, if any.
+    pub(crate) cleanup_status_error: Option<RestoreError<E>>,
     pub(crate) status_before: Result<[u8; 2], RestoreError<E>>,
     pub(crate) status_after: Result<[u8; 2], RestoreError<E>>,
     pub(crate) line_before: LineObservation,
@@ -197,6 +205,7 @@ impl<E> DisarmReport<E> {
                 latch: Ok(()),
                 verify: Ok(()),
             },
+            cleanup_status_error: None,
             status_before: Ok([0; 2]),
             status_after: Ok([0; 2]),
             line_before: LineObservation {
@@ -217,7 +226,10 @@ impl<E> DisarmReport<E> {
     /// separately by [`Self::events_clean`].
     pub(crate) fn restored(&self) -> bool {
         !self.mode_irq
-            || (self.restore.restored() && self.status_before.is_ok() && self.status_after.is_ok())
+            || (self.restore.restored()
+                && self.cleanup_status_error.is_none()
+                && self.status_before.is_ok()
+                && self.status_after.is_ok())
     }
 
     /// No event occurred before or during disarming in a normal session.
@@ -755,24 +767,27 @@ impl<L: IrqLine> PgoodSupervisor<L> {
     pub(crate) fn cleanup_snapshot<I: I2c>(
         &mut self,
         bus: &mut I,
-    ) -> Result<Snapshot, SupervisionError<I::Error>> {
+    ) -> Result<CleanupSnapshot<I::Error>, SupervisionError<I::Error>> {
         let view =
             Self::read_config(bus).map_err(|e| SupervisionError::Monitor(MonitorFault::Bus(e)))?;
+        let mut status_error = None;
         if let Some(armed) = self.armed.as_ref() {
             let baseline = armed.baseline_sticky;
             let line_before = self.line.observe();
             let mut evidence = Self::event_evidence(MonitorPhase::FinalCheck, line_before, None);
             evidence.config_latch = Some(view.snapshot.port0.latch);
             evidence.config_mask = Some(view.mask[0]);
-            let status = read_pair(bus, PGOOD_INTERRUPT_STATUS)
-                .map_err(|e| SupervisionError::Monitor(MonitorFault::Bus(e)));
+            let status = read_pair(bus, PGOOD_INTERRUPT_STATUS);
             evidence.status_before = status.as_ref().ok().copied();
+            let status_event = match status {
+                Ok(status) => status != [0, 0],
+                Err(error) => {
+                    status_error = Some(RestoreError::Bus(error));
+                    true
+                }
+            };
             let line_after = self.line.observe();
             evidence.line_after = Some(line_after);
-            let status_event = match &status {
-                Ok(status) => *status != [0, 0],
-                Err(_) => true,
-            };
             if line_before.event_against(baseline)
                 || line_after.event_against(baseline)
                 || status_event
@@ -780,7 +795,10 @@ impl<L: IrqLine> PgoodSupervisor<L> {
                 self.note_event(evidence);
             }
         }
-        Ok(view.into_snapshot([0, 0]))
+        Ok(CleanupSnapshot {
+            snapshot: view.into_snapshot([0, 0]),
+            status_error,
+        })
     }
 
     /// Disarm the monitor, restore the normal unlatched/masked configuration
@@ -831,6 +849,7 @@ impl<L: IrqLine> PgoodSupervisor<L> {
             mode_irq: true,
             armed_on_entry,
             restore,
+            cleanup_status_error: None,
             status_before,
             status_after,
             line_before,

@@ -7,7 +7,9 @@ use super::{
     Control, Expander, LatchError, Observation, bias, cold_start, containment, deassert_latch,
     expander::SpvPlan,
     inspect, logic, recovery, standby,
-    supervision::{DisarmReport, IrqLine, NoIrq, SelectedSupervision, SupervisionError},
+    supervision::{
+        DisarmReport, IrqLine, NoIrq, RestoreError, SelectedSupervision, SupervisionError,
+    },
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -208,16 +210,21 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         // Suppress OE/GMODE before changing direct pins. Retain all errors
         // and attempt later stages even if an earlier stage fails.
         let selected = supervision.inner_mut().is_some();
+        let mut cleanup_status_error: Option<RestoreError<I::Error>> = None;
         let suppress = if selected {
             match supervision
                 .inner_mut()
                 .expect("selected supervisor")
                 .cleanup_snapshot(bus)
             {
-                Ok(s) if s.cleanup_trusted() => {
-                    deassert_latch(bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
+                Ok(view) => {
+                    cleanup_status_error = view.status_error;
+                    if view.snapshot.cleanup_trusted() {
+                        deassert_latch(bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
+                    } else {
+                        Err(SuppressError::Untrusted)
+                    }
                 }
-                Ok(_) => Err(SuppressError::Untrusted),
                 Err(error) => Err(SuppressError::Supervision(error)),
             }
         } else {
@@ -234,7 +241,8 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         };
         // Disarm and restore normal expander configuration before shutdown
         // and before any ordinary snapshot-based recovery evidence.
-        let monitor = supervision.disarm(bus);
+        let mut monitor = supervision.disarm(bus);
+        monitor.cleanup_status_error = cleanup_status_error;
         // Skip diagnostic handover if suppression is uncertain.
         let transport = if suppress.is_ok() {
             quiesce(scan)
