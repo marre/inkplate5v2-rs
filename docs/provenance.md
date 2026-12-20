@@ -281,9 +281,10 @@ PGOOD discussion refers to the existing TI SLVSB04A documentation reference
 in [archive/power-performance-audit.md](archive/power-performance-audit.md)
 and [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md).
 No restricted code, waveform or register sequence was imported. Host/target
-checks and the projected transaction/time gain are not powered hardware
-evidence; device validation remains staged and unauthorized until review and
-operator authorization ([PGOOD supervision](pgood-supervision.md)).
+checks and exact `590b88d` staged panel-off/logic-only plus powered A/B
+evidence are recorded in [simple-IRQ evidence](evidence/simple-irq-scan/README.md);
+remaining physical/async/visual gates are not claimed
+([PGOOD supervision](pgood-supervision.md)).
 
 ## Explicit optical proof of concept
 

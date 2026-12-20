@@ -146,22 +146,26 @@ reduction is authorized. Failure evidence carries line CCOUNT timestamps
 clock. Record exact source/ELF/lock hashes and stop on any
 event/uncertainty.
 
-### Simple IRQ scan experiment gates
+### Simple IRQ scan experiment evidence
 
 The isolated diagnostics-only `590b88d` simple scan path
-(`INIT SIMPLE`/`initialize_simple_irq`) has host/target checks only: exact
-healthy phase shape (`setup/spv=116`, `rail_before=0`, `rows=0`, `settle=0`,
-final-audit `rail_after=24`), repeatability, SPV line-event abort and plan
-invalidation, SPV write-error retention, bounded transport abort and
-final-audit late-fault cleanup; 152 library + 8 integration tests (160 per
-feature run), fmt/Clippy and target debug/release builds pass. Projected
-result ~1.50 s scan / ~2.29 s full (~230 ms vs #98 polling) is not measured.
-Before powered testing: exact-head CI/Codex review, staged panel-off P1.7
-fixture/logic-only validation on the exact ELF, and fresh operator
-authorization; then same-ELF POLLED/simple-IRQ A/B normal/invert/repeat with
-visual confirmation and exact identities. Credible-fault analysis, including
-the expander-POR/IRQ-loss gap and 3-transaction frame-heartbeat proposal, is
-in [PGOOD supervision](pgood-supervision.md).
+(`INIT SIMPLE`/`initialize_simple_irq`) passed host/target checks (152
+library + 8 integration, 160 per feature run; exact healthy phase shape
+`setup/spv=116`, `rail_before=0`, `rows=0`, `settle=0`, final-audit
+`rail_after=24`, repeatability, SPV event/write-error plan invalidation,
+bounded abort/cleanup, final-audit late fault). Exact diagnostics ELF
+`8fb2a97c…`, app 212,880 B, lock `dfc1ea57…`, backup `113fd479…` passed
+staged panel-off P1.7 fixture (ISR CCOUNT 37,998/32,716 cycles,
+select-to-ACK 959/863 us), logic-only normal/invert (Ok/Faulted, masks
+`2/2/10/10/2/2`, 30 blocks, max refill 1,635/1,636 us, min margin 241 us),
+and same-ELF POLLED vs SIMPLE powered normal/invert/repeat: POLLED repeat
+2,514,340 us full / 1,728,457 scan, 2,642 I2C; SIMPLE repeat 2,296,480 /
+1,497,639, 1,087 I2C (-217,860 full, -230,818 scan; max refill 1,590, min
+margin 253, max late 1, max handoff 184). All Ok, verified shutdown/Idle,
+event/input-check 0; `checkpoints 9, line_checks 48120`. Visual confirmation,
+async mid-DMA/analog evidence and the expander-POR/IRQ-loss heartbeat
+decision remain open ([simple-IRQ evidence](evidence/simple-irq-scan/README.md),
+[PGOOD supervision](pgood-supervision.md)).
 
 ## Limitations and gates
 

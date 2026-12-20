@@ -1,5 +1,10 @@
 # Evidence index
 
+- [Issue #87 simple IRQ scan experiment](simple-irq-scan/README.md) —
+  exact `590b88d` diagnostics ELF, panel-off P1.7 fixture and logic-only
+  checks under `INIT SIMPLE`, same-ELF POLLED vs SIMPLE powered A/B
+  (1.728 → 1.498 s scan; 2,642 → 1,087 I2C transactions; zero events,
+  verified shutdown/Idle), identities/logs and remaining limits.
 - [Issue #87 safe fixture and controlled polling/IRQ A/B](pgood-fixture-ab/README.md) —
   exact `8f74f1a` diagnostics ELF, full flash backup, two fresh-boot P1.7/
   GPIO34 panel-off fixture runs, same-ELF POLLED vs IRQ powered A/B profiles

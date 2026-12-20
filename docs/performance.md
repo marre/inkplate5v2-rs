@@ -116,28 +116,42 @@ proposed simplified hybrid policy (not implemented or promoted) and
 detection-gap analysis are in [PGOOD supervision](pgood-supervision.md).
 Complete logs and profiles: [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md).
 
-## Simple IRQ scan experiment (opt-in, not device-measured; `590b88d`)
+## Simple IRQ scan experiment (opt-in, device-verified; `590b88d`)
 
 Maintainer decision after the `8f74f1a` A/B selected the simpler policy:
 verified startup/OE/final audit with one cached SPV write per transition,
-IRQ line/sticky checkpoints and no intermediate frame audits. The isolated
-diagnostics-only opt-in (`initialize_simple_irq` / `INIT SIMPLE`) is host
-and target-compile verified only; no powered result is claimed.
+IRQ line/sticky checkpoints and no intermediate frame audits. Exact source
+`590b88d`, diagnostics ELF
+`8fb2a97cfbf113c7f7bca456dcd9cdd5b6ef27087e71538f5a568397e0ecd39f`
+(212,880 B app), lock `dfc1ea57…`, pre-flash backup `113fd479…`; same ELF,
+board, clocks, PSRAM, chart and toolchain for POLLED and SIMPLE; fresh boot
+each; `INIT POLLED` (control) vs `INIT SIMPLE` selected before initialization.
 
-Host tests fix the healthy phase shape: `setup=116` (SPV writes, 2/frame ×
-58), `spv=116`, `rail_before=0`, `rows=0`, `settle=0`, and one final audit
-`rail_after=24`, with power-up/shutdown phases unchanged. Compared with the
-`8f74f1a` same-ELF A/B this projects ~`1,071` total I2C transactions versus
-`3,507` current IRQ and `2,626` polled — removing polled setup/SPV `696` and
-post-frame/rail `1,062` transactions for `116` SPV writes plus the final
-audit. Using the measured I2C cost this projects toward ~1.50 s scan /
-~2.29 s full versus #98 polling 1.736 s / 2.520 s (~230 ms potential gain,
-maintainer direction; a projection, not a measured promise or safety
-criterion). Actual device A/B, margins/event state and visual confirmation
-await exact-head CI/Codex review, staged panel-off/logic-only validation and
-fresh operator authorization. Credible-fault consequences, including the
-expander-POR/IRQ-loss gap and proposed 3-transaction frame heartbeat, are in
-[PGOOD supervision](pgood-supervision.md).
+| Path (repeat runs) | POLLED | SIMPLE | Delta |
+| --- | ---: | ---: | ---: |
+| Serial full refresh (us) | 2,514,341 / 2,514,340 | 2,296,485 / 2,296,480 | -217,860 (-8.66%) |
+| Profile total (us) | 2,514,220 / 2,514,219 | 2,296,361 / 2,296,356 | -217,863 |
+| Scan (us) | 1,728,457 | 1,497,639–1,497,642 | -230,818 (-13.35%) |
+| Power-up (us) | 85,821–85,822 | 92,742–92,744 | +6,921 (+8.06%) |
+| Shutdown (us) | 699,941 | 705,975 | +6,034 (+0.86%) |
+| I2C transactions | 2,642 | 1,087 | -1,555 |
+| Max refill / max late (us) | 1,625 / 1 | 1,590 / 1 | -35 / 0 |
+| Min producer margin (us) | 251 | 253 | +2 |
+| Max handoff (us) | 188 | 184 | -4 |
+
+SIMPLE healthy phase counts: power_up 536 (arm 27), setup/SPV 116/116 (one
+write per transition, 2/frame), rail_before 0, rows/settle 0, rail_after 24
+(one final audit), shutdown 411 (disarm 15); polled has setup/SPV 696/696,
+rail_before 18 and rail_after 1,044. Each SIMPLE refresh returned Ok,
+verified shutdown/Idle, `events: 0`, `SupervisionReport { mode_irq: true,
+simple_scan: true, checkpoints: 9, input_checks: 0, line_checks: 48120 }`;
+polled reported zero counts. The ~230 ms scan / ~218 ms full gain meets the
+maintainer direction target (~1.50 s scan / ~2.29 s full) on this unit; it is
+one-unit evidence, not a safety acceptance criterion or shipping default.
+The bare policy's credible-fault gaps (expander POR/IRQ-loss, non-PGOOD PMIC)
+and proposed 3-transaction frame heartbeat are in
+[PGOOD supervision](pgood-supervision.md). Panel-off/logic-only evidence and
+remaining limits: [simple-IRQ evidence](evidence/simple-irq-scan/README.md).
 
 ## Power supervision audit (carried forward)
 

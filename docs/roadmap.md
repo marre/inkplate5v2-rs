@@ -47,13 +47,14 @@
   (external safe fixture unavailable), PMIC fault/POR containment on a safe
   fixture, and analog/optical qualification.
 - Simple IRQ scan experiment (`590b88d`, diagnostics opt-in `INIT SIMPLE`):
-  host/target verified only (152 library + 8 integration, exact 116 SPV
-  writes/24 final-audit host phase shape; projected ~1.50 s scan / ~2.29 s
-  full, not measured). Pending exact-head CI/Codex review, staged panel-off/
-  logic-only validation, fresh operator authorization and same-ELF POLLED
-  vs simple-IRQ powered A/B; decide whether the documented expander-POR/
-  IRQ-loss gap requires the 3-transaction frame heartbeat before promotion
-  ([PGOOD supervision](pgood-supervision.md), [testing](testing.md)).
+  host/target checks plus staged panel-off P1.7 fixture/logic-only and
+  same-ELF POLLED vs SIMPLE powered A/B passed on one unit (2,514,340 →
+  2,296,480 us full; 1,728,457 → 1,497,639 scan; 2,642 → 1,087 I2C; zero
+  events, verified shutdown/Idle; margins healthy). Remaining: operator
+  visual confirmation, async mid-DMA/analog evidence, and decision on the
+  documented expander-POR/IRQ-loss gap/3-transaction frame heartbeat before
+  any promotion ([PGOOD supervision](pgood-supervision.md),
+  [evidence](evidence/simple-irq-scan/README.md), [testing](testing.md)).
 
 ## Explicit non-goals
 

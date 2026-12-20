@@ -6,12 +6,17 @@ powered refreshes (exact `b4c27ce`; see
 source `8f74f1a` added a panel-off P1.7/GPIO34 safe fixture and a controlled
 same-ELF POLLED-vs-IRQ A/B; both passed on device (see
 [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)). A stacked
-opt-in simple IRQ scan experiment (`590b88d`) is host/target verified only
-and awaits CI/review, staged panel-off/logic-only validation and separate
-powered authorization (below). No asynchronous mid-DMA event stimulus,
-analog rail/pulse measurement or powered-panel fault injection has been run,
-and no check reduction or cached SPV write has been promoted to production.
-No hardware interlock is assumed or implemented.
+opt-in simple IRQ scan experiment (`590b88d`, stacked on PR #98) passed
+device panel-off/logic-only checks and a separately authorized same-ELF
+POLLED-vs-SIMPLE powered A/B (1.728 → 1.498 s scan; 2,642 → 1,087 I2C
+transactions; zero events; verified shutdown/Idle; see
+[evidence](evidence/simple-irq-scan/README.md)). It remains diagnostics-only
+and unpromoted; visual confirmation, asynchronous mid-DMA timing, analog
+qualification and the documented expander-POR/IRQ-loss decision remain open.
+No asynchronous mid-DMA event stimulus, analog rail/pulse measurement or
+powered-panel fault injection has been run, and no check reduction or cached
+SPV write has been promoted to production. No hardware interlock is assumed
+or implemented.
 The original #66 proposal is preserved
 in [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md);
 the electrical and performance audit is in
@@ -285,8 +290,10 @@ experiment implements it on `experiment/87-simple-irq-scan` (source
 demo boot command `INIT SIMPLE` select it before any power-up, alongside the
 unchanged validated polled (`INIT POLLED`) and IRQ-shadow (`INIT IRQ`)
 controls. There is no live switch or fallback. It is diagnostics-only and is
-not promoted until exact-head CI, independent Codex review, staged
-panel-off/logic-only validation and separately authorized powered A/B.
+not promoted to production; exact source `590b88d` passed staged panel-off
+fixture/logic-only validation and separately authorized same-ELF POLLED vs
+SIMPLE powered normal/invert/repeat on one unit (see
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md)).
 
 Implementation reuses the existing owner, supervision, transport, fixture
 and lifecycle machinery:
@@ -361,22 +368,26 @@ small separate reviewed addition rather than silently reinstating frame
 polling. The bare experiment retains the documented gap so its benefit and
 coverage can be judged explicitly.
 
-### Expected healthy transaction budget (not device-measured)
+### Healthy transaction budget and measured A/B
 
-Compared with the same-ELF `8f74f1a` A/B, the simple scan removes polled
-setup/SPV `696` transactions and post-frame/rail checks `1,044` (plus the
-frame-0 `18`), replacing them with `116` one-write SPV transitions and one
-final `24`-transaction audit; startup arm/OE and shutdown/disarm remain.
-The host test fixes the phase shape: `setup=116`, `spv=116`,
-`rail_before=0`, `rows=0`, `settle=0`, `rail_after=24` (final audit), with
-`power_up`/`shutdown` unchanged from the IRQ session. Projected total I2C is
-~`1,071` transactions versus `3,507` current IRQ and `2,626` polled. Using
-the measured per-transaction cost, this projects toward ~1.50 s scan /
-~2.29 s full versus #98 polling 1.736 s / 2.520 s (~230 ms potential gain;
-maintainer target, not a safety acceptance criterion or measured promise).
-Actual powered A/B, margins, event/cleanup state and visual confirmation
-remain pending exact-head CI/review, staged panel-off/logic-only validation
-and fresh operator authorization.
+Device A/B on exact `590b88d` (ELFs `8fb2a97c…`, lock `dfc1ea57…`, backup
+`113fd479…`) measured POLLED repeat full 2,514,340 / scan 1,728,457 us
+vs SIMPLE 2,296,480 / 1,497,639 us (-217,860 full, -230,818 scan; -13.35%),
+invert/repeat repeatable within ~5 us; producer margins stayed healthy
+(max refill 1,590 us vs 1,625, min margin 253 vs 251, max late 1, max
+handoff 184 vs 188). SIMPLE I2C transaction counts were 1,087 vs POLLED
+2,642: power_up 536 (arm 27), setup/SPV 116/116, rail_before 0, rows/settle
+0, final-audit rail_after 24, shutdown 411 (disarm 15). Zero events and
+verified shutdown/Idle on all refreshes; `SupervisionReport { mode_irq: true,
+simple_scan: true, checkpoints: 9, input_checks: 0, line_checks: 48120 }`.
+The 116 routine scan writes plus one 24-transaction final audit replace
+polled setup/SPV 696 and rail checks 1,044+18, meeting the ~1.50 s scan /
+~2.29 s full target on this unit (~230 ms scan gain; not a shipping default
+or safety acceptance criterion). Staged panel-off fixture (ISR CCOUNT
+37,998/32,716 cycles; select-to-ACK 959/863 us) and logic-only normal/invert
+also passed; logs in [evidence](evidence/simple-irq-scan/README.md). Visual
+confirmation, asynchronous mid-DMA timing and powered-fault/analog evidence
+remain open; the bare policy still has the expander-POR/IRQ-loss gap below.
 
 ## Earlier proposed hybrid policy (not implemented; superseded)
 
@@ -471,13 +482,13 @@ quantified POLLED vs IRQ behavior on one unit. Remaining gates are:
    available and firmware I2C cannot safely inject a mid-row event.
 3. Analog rail behavior, physical pulse timing, optical/visual confirmation
    and the #85 XSTL hold-upper-bound question (separate scope).
-4. Simple IRQ scan experiment (`590b88d`): exact-head host/ESP32 CI and
-   independent Codex review, staged panel-off safe fixture/logic-only
-   validation, fresh operator authorization, then same-ELF POLLED vs
-   simple-IRQ A/B normal/invert/repeat with visual confirmation, exact
-   ELF/lock/source hashes, transaction counts, margins and event/cleanup
-   state. Decide whether the documented expander-POR/IRQ-loss gap requires
-   the 3-transaction frame heartbeat before any promotion. Until review and
-   evidence, production keeps the validated polled path and shadow; the
-   earlier every-frame hybrid remains unimplemented. No deliberate
-   powered-panel brownout, POR or fault injection is authorized.
+4. Simple IRQ scan experiment (`590b88d`): exact-head CI/review, staged
+   panel-off fixture/logic-only validation and separately authorized same-ELF
+   POLLED vs SIMPLE A/B passed on this unit (see evidence above). Remaining:
+   operator visual confirmation, asynchronous mid-DMA/physical-latency
+   evidence, analog/timing qualification (#85), and a decision on whether the
+   documented expander-POR/IRQ-loss gap requires the proposed 3-transaction
+   frame heartbeat before any promotion. Until then production keeps the
+   validated polled path and shadow; the every-frame hybrid remains
+   unimplemented. No deliberate powered-panel brownout, POR or fault injection
+   is authorized.
