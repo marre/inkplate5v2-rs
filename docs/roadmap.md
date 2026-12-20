@@ -15,11 +15,14 @@
   three same-boot powered refreshes passed with 248 us minimum producer
   margin ([evidence](evidence/integration/README.md)).
 - Issue #87 expander-owner and PGOOD IRQ-shadow implementation (host fault
-  injection and target compile): serialized owner with desired/confirmed/
-  observed state, optional GPIO34 IRQ shadow arm-before-OE/disarm-before-
-  shutdown, bounded IRAM sticky ISR, retained read-to-clear evidence and
-  baseline-versus-cached SPV comparison. Hardware validation is staged and
-  not yet claimed ([PGOOD supervision](pgood-supervision.md)).
+  injection, target compile and normal-path device verification on exact
+  `b4c27ce`): serialized owner with desired/confirmed/observed state,
+  optional GPIO34 IRQ shadow arm-before-OE/disarm-before-shutdown, bounded
+  IRAM sticky ISR, retained read-to-clear evidence and baseline-versus-cached
+  SPV comparison. Logic-only and powered normal-path device runs passed with
+  zero events; controlled pulse/fault-fixture and latency validation remain
+  open ([PGOOD supervision](pgood-supervision.md),
+  [evidence](evidence/pgood-irq/README.md)).
 
 ## Open validation (not new feature scope)
 
@@ -31,9 +34,10 @@
   informally accepted).
 - Temperature range, long-term endurance, repeated boots, watchdog/reset
   under bias, Wi-Fi/interrupt coexistence and deep-sleep behavior.
-- PGOOD IRQ shadow hardware gates from #65/#66/#87: detached logic-only/safe
-  fixture INT/pull/latency checks, then separately authorized bias/powered
-  comparison with exact ELFs; no check reduction before evidence and review
+- PGOOD IRQ shadow safe-fixture and latency gates from #65/#66/#87:
+  controlled INT/PGOOD pulse capture, ACK race, POR and fault containment
+  timing under DMA/cache interrupts, then any later polled-vs-IRQ A/B review;
+  no check reduction before evidence and review
   ([PGOOD supervision](pgood-supervision.md)).
 
 ## Explicit non-goals

@@ -1,5 +1,10 @@
 # Evidence index
 
+- [Issue #87 PGOOD IRQ-shadow device verification](pgood-irq/README.md) —
+  exact `b4c27ce` diagnostics/ordinary ELFs, fresh-boot logic-only checks,
+  three same-boot diagnostics refreshes with `SupervisionReport` metrics,
+  ordinary demo normal/invert, measured overhead versus `a7e70e3` and scope
+  limitations.
 - [Final consolidated integration](integration/README.md) — exact `df29cc5`
   logic-only and same-boot powered refreshes, ordinary demo, build hashes.
 - [Explicit optical PoC](explicit-optical-poc/README.md) and

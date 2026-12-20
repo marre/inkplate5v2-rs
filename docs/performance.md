@@ -57,15 +57,29 @@ review fixes remain included.
 
 ## PGOOD IRQ shadow (issue #87)
 
-The production refresh baseline above is unchanged in path and checks. The
-optional IRQ shadow adds register setup/restore and monitored status/line
-reads when `BoardResources.pgood_interrupt` is supplied; without those
-tokens the polled timing is unchanged. Diagnostic `SupervisionReport` counts
-and failure `EventEvidence` CCOUNT timestamps are provided to measure
-arm/checkpoint/line-check overhead and worst edge-to-detection latency on a
-later authorized device run. No IRQ-shadow timing or overhead measurement
-has been performed on hardware yet; do not subtract checks or claim a
-speedup from host tests.
+Device verification on exact `b4c27ce` (`feature/87-pcal6416a-owner-pgood-irq`)
+with the IRQ shadow selected (`mode_irq: true`) measured:
+
+| Path | `a7e70e3` baseline | `b4c27ce` | Delta |
+| --- | ---: | ---: | ---: |
+| Diagnostics full refresh | 2,513,064 us | 2,635,576 us | +122,512 us (+4.87%) |
+| Diagnostics scan | 1,727,816 us | 1,840,448 us | +112,632 us (+6.52%) |
+| Diagnostics power-up | 85,462 us | 92,541 us | +7,079 us (+8.28%) |
+| Diagnostics shutdown | 699,698 us | 702,478 us | +2,780 us (+0.40%) |
+| Ordinary full refresh | 2,509,276 us | 2,640,882 us | +131,606 us (+5.25%) |
+
+Three same-boot diagnostics refreshes returned Ok/verified shutdown/Idle
+(2,635,576 / 2,635,561 / 2,635,560 us; scan 1,840,448 / 1,840,485 /
+1,840,484 us; max refill 1,587 us, min margin 253 us, max late 1 us, max
+handoff 193/192/192 us), each with `SupervisionReport { mode_irq: true,
+arm_successes: 1, disarms: 1, checkpoints: 125, input_checks: 232,
+line_checks: 48354, events: 0 }`; ordinary normal/invert returned
+2,640,882 / 2,640,870 us. The deltas versus `a7e70e3` are separate
+builds/runs and include the IRQ shadow plus code changes; they are observed
+overhead, not a pure A/B study. All existing checks and the 500 ms dwell
+remain. See [device evidence](evidence/pgood-irq/README.md). No event
+pulse/latency measurement or check reduction has been performed; do not
+claim a speedup from host tests.
 
 ## Power supervision audit (carried forward)
 

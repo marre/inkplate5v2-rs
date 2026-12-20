@@ -97,16 +97,21 @@ powered optical PoC are preserved in [testing-history.md](testing-history.md),
 [explicit optical result](evidence/explicit-optical-poc/RESULT.md) and
 [detached cycle evidence](evidence/explicit-cycle/README.md).
 
-Issue #87's expander owner and IRQ shadow have host fault-injection and
-target-compile evidence only. Before any hardware claims: run a detached
-logic-only/safe fixture check (no panel bias/OE) with controlled expander
-INT transitions and measure arm/checkpoint overhead plus ISR-to-flag and
-flag-to-stop latency; then obtain separate authorization for bias/powered
-regression on the exact ELFs, comparing polled versus IRQ `SupervisionReport`
-fields and profiled timings. Failure evidence carries line CCOUNT timestamps
-(`first_edge_cycles`, `observed_cycles`); convert with the recorded CPU
-clock. Record exact source/ELF/lock hashes and stop on any event/uncertainty.
-No check-frequency reduction or powered fault injection is authorized.
+Issue #87's expander owner and IRQ shadow have host fault-injection, target
+compilation and normal-path device evidence on exact `b4c27ce`: fresh-boot
+logic-only checks (`Ok`/Faulted, masks `0x02/0x02/0x0a/0x0a/0x02/0x02`,
+30 blocks), three same-boot diagnostics powered refreshes with
+`SupervisionReport { mode_irq: true, arm_successes: 1, disarms: 1,
+checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }` and
+verified shutdown, plus ordinary normal/invert; see
+[device evidence](evidence/pgood-irq/README.md). Controlled GPIO34/PMIC INT
+pulse capture, ISR-to-flag/flag-to-stop latency, ACK-race/POR/fault
+containment on hardware and interrupt/DMA coexistence still require a
+detached logic-only/safe fixture and separate authorization/evidence; no
+powered-panel fault injection or check-frequency reduction is authorized.
+Failure evidence carries line CCOUNT timestamps (`first_edge_cycles`,
+`observed_cycles`); convert with the recorded CPU clock. Record exact
+source/ELF/lock hashes and stop on any event/uncertainty.
 
 ## Limitations and gates
 

@@ -1,9 +1,11 @@
 # Expander ownership and PGOOD interrupt-shadow supervision
 
-Status: implementation stage under issue #87 (2026-12-20). Design and host
-fault-injection evidence only. No detached-board, logic-only fixture or
-powered hardware validation has been run for this change. No hardware
-interlock is assumed or implemented. The original #66 proposal is preserved
+Status: implementation verified on device for normal-path logic-only and
+powered refreshes (exact `b4c27ce`; see
+[device evidence](evidence/pgood-irq/README.md)). No controlled INT/PGOOD
+pulse, safe-fixture fault injection, ACK-race or fault-latency hardware
+validation has been run. No hardware interlock is assumed or implemented.
+The original #66 proposal is preserved
 in [archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md);
 the electrical and performance audit is in
 [archive/power-performance-audit.md](archive/power-performance-audit.md) and
@@ -206,7 +208,16 @@ unqualified #56 five-transaction proposal remains unmerged.
 
 ## Measurement and validation gates
 
-Host-only implementation and target compilation are not hardware evidence.
+Normal-path device verification on exact `b4c27ce` passed: fresh-boot logic
+checks normal/invert, three same-boot diagnostics powered refreshes
+(`mode_irq: true`, zero events, 125 checkpoints, 232 monitored input checks,
+48,354 line checks per session, verified shutdown) and ordinary normal/
+invert refreshes. Observed full-refresh overhead versus prior `a7e70e3` was
++122.5 ms diagnostics / +131.6 ms ordinary (separate builds/runs; includes
+the IRQ shadow and code changes). See
+[evidence/pgood-irq](evidence/pgood-irq/README.md).
+
+Host-only and normal-path device checks are not complete hardware evidence.
 Diagnostics `ExplicitRefreshReport.supervision` reports mode, arm/disarm
 counts, checkpoint/input/line-check counts and event counts; `LineObservation`
 records first-edge and observation CCOUNTs, and failure evidence retains
