@@ -5,7 +5,7 @@
 //! The HAL keeps responsibility for peripheral and clock guards. Real panel
 //! pins are never handed to its eager parallel-output constructor.
 
-use crate::resources::BoardResources;
+use crate::resources::{BoardResources, PgoodInterruptResources};
 use esp_hal::{
     Blocking,
     gpio::{AnyPin, Flex, NoPin, OutputConfig, Pin},
@@ -18,6 +18,7 @@ pub(crate) struct BusResources<'d> {
     pub(crate) i2c: I2C0<'d>,
     pub(crate) sda: GPIO21<'d>,
     pub(crate) scl: GPIO22<'d>,
+    pub(crate) pgood_interrupt: Option<PgoodInterruptResources<'d>>,
 }
 
 /// Unconfigured scan resources. Merely moving the pin tokens into this
@@ -37,6 +38,7 @@ pub(crate) fn split<'d>(resources: BoardResources<'d>) -> (BusResources<'d>, Pen
         i2c: resources.i2c,
         sda: resources.sda,
         scl: resources.scl,
+        pgood_interrupt: resources.pgood_interrupt,
     };
     let scan = PendingScan {
         i2s: resources.i2s,

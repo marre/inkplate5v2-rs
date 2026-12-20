@@ -192,6 +192,7 @@ pub(crate) enum TransferError {
         reason: crate::explicit_frame::cadence::TimingFault,
         us: u64,
     },
+    SupervisionEvent,
     Poll(PollError),
     Stop(StopFailure),
 }

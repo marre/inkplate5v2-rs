@@ -46,7 +46,21 @@ board.display().recover();                   // containment; never rearms
 
 - `BoardResources<'d>` holds the fixed board tokens: `i2c`, `sda`, `scl`,
   `i2s`, `dma_channel`, `cl`, `le`, `ckv`, `sph`, `d0`..`d7`. Unused
-  peripherals/pins stay with the application. The BSP owns the static
+  peripherals/pins stay with the application. Token collection is inert: it
+  does not configure GPIO, I2C, I2S, DMA or panel power.
+- `pgood_interrupt: Option<PgoodInterruptResources<'d>>` is the explicit
+  optional transfer of `IO_MUX` + `GPIO34` for the JP6 expander-INT path.
+  `None` selects the validated polled supervision path and leaves GPIO34 and
+  the shared GPIO interrupt dispatcher with the application. `Some` registers
+  one BSP-owned shared GPIO handler and selects the supported simple
+  IRQ-supervised cached-SPV scan policy; it is selected once before any
+  power-up and is not switched mid-session. Do not supply these tokens if the
+  application uses GPIO interrupts concurrently: one shared dispatcher is
+  registered globally. The diagnostics demo's boot prompt (`INIT POLLED` /
+  `INIT IRQ` normal simple / `INIT SHADOW` archived comparison, selected before
+  initialization) is a measurement surface, not a production per-session API.
+  See [PGOOD supervision](pgood-supervision.md).
+- The BSP owns the static
   internal DMA arena/descriptors and board I2C/expander/PMIC; callers do not
   pass a DMA buffer. Memory/ownership: application supplies the 460,800-byte
   PSRAM framebuffer and any watchdog; the BSP uses static internal RAM for
@@ -61,11 +75,23 @@ board.display().recover();                   // containment; never rearms
   blocking 58-frame explicit 16-bit DMA full grayscale refresh under one
   verified power cycle: checked logic/bias ramp, geometry-specific CKV/SPV
   vertical start, 48 cleaning chains, 9 paced image phases, park frame,
-  ordered shutdown and verified digital state. On success the board is Idle
-  and the same instance accepts another refresh (persistent static DMA
-  storage is reused only after verified stop/detach/shutdown). On failure the
-  board is Faulted, primary and cleanup evidence is retained in `Debug`
-  (`RefreshFailure`), cleanup was attempted, and no automatic retry occurs.
+  ordered shutdown and verified digital state. When IRQ tokens were supplied,
+  the normal path arms after verified stable bias and before OE, writes one
+  verified cached SPV value per transition with bounded IRQ line/sticky
+  checkpoints (no intermediate frame audits or healthy-path input ACKs), runs
+  one final full monitored audit, and disarms with masked/unlatched
+  configuration restore before shutdown. Without IRQ tokens the validated
+  polled path keeps its frame-boundary checks and six-transaction SPV
+  transitions. Any unexplained event, uncertain read/write, plan invalidation,
+  failed disarm or failed final audit fails closed; all existing waveform,
+  timing guards and the 500 ms dwell remain. Accepted residual coverage
+  trade-offs (deferred non-PGOOD/expander-POR detection to final audit; no
+  in-scan heartbeat) are documented in [PGOOD supervision](pgood-supervision.md).
+  On success the board is Idle and the same instance accepts another refresh
+  (persistent static DMA storage is reused only after verified
+  stop/detach/shutdown). On failure the board is Faulted, primary and cleanup
+  evidence is retained in `Debug` (`RefreshFailure`), cleanup was attempted,
+  and no automatic retry occurs.
 - `Display::recover() -> Option<RecoveryOutcome>` requests containment and
   prints/retains primary and cleanup outcomes. `digital_shutdown_verified()`
   is digital evidence only; recovery never clears Faulted or rearms. Returns
@@ -80,13 +106,32 @@ With `diagnostics`:
 - `Display::refresh_profiled(Frame<'_>) -> Result<ExplicitRefreshReport, ExplicitRefreshFailure>`
   performs the same refresh and returns `RefreshProfile` (power-up, scan,
   shutdown, uniform/image frame groups; rail_before is nonzero only on frame
-  0, shared boundary checks count in rail_after) and `CycleReport` (frame/
-  block counts, ranges, refill/margin/late/handoff maxima). Returned only
-  after verified shutdown.
+  0, shared boundary checks count in rail_after), `CycleReport` (frame/
+  block counts, ranges, refill/margin/late/handoff maxima),
+  `SupervisionReport` (selected mode, `simple_scan`, arm/disarm/checkpoint/
+  input/line-check counts and event count for the latest session; polled
+  mode reports zero counts), and `TransactionProfile` (per-phase I2C
+  transaction counts and measured arm/disarm timing). Failure evidence
+  retains line cycle timestamps. Returned only after verified shutdown.
+- `Inkplate5V2::initialize_shadow_irq()` is a diagnostics-only comparison
+  selector for the archived IRQ-shadow control; it requires the optional IRQ
+  tokens (`IrqRequired` otherwise). Normal applications must use
+  `initialize`, which selects the supported simple IRQ policy when tokens are
+  supplied and polled when omitted. Never switch modes under bias.
 - `Display::explicit_logic_check(Frame<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
   performs a routed logic-only check (logic supply + clock gate only; bias,
   OE, GMODE and SPV inactive): samples pad masks, executes one 30-block LUT4
   image frame and always ends Faulted with checked cleanup. Reset required.
+- `Display::explicit_pgood_fixture(Frame<'_>) -> Result<PgoodFixtureReport, ExplicitPgoodFixtureFailure>`
+  is diagnostics-only and panel-off: it requires Idle, supplied IRQ resources
+  and an unarmed supervisor; uses the unconnected P1.7 weak-pull stimulus to
+  exercise the production GPIO34 ISR/sticky path, status-before-input ACK,
+  masking-active capture and restoration, then exercises the production
+  transport-abort callback in a logic-only stage. It never enables panel
+  bias/OE/GMODE/SPV; success ends Faulted with verified cleanup and errors
+  retain the primary/restoration outcome in Faulted (reset required).
+  Unavailable in polled mode. See
+  [fixture evidence](evidence/pgood-fixture-ab/README.md).
 
 ## Timing and safety contract
 
@@ -95,17 +140,33 @@ With `diagnostics`:
   2120 us launch slots), 230 us settle, 15 s scan budget, 50 ms chain
   deadline, bounded I2C/DMA polls, 20 us launch-late and 10 us spin bounds,
   500 ms shutdown discharge dwell.
-- The explicit SPV transition reads output/direction/input pairs before and
-  after a masked port-0 write (six transactions); full polarity/latch/pull
-  configuration checks remain at every frame boundary, so a configuration
-  change between boundaries can escape until the next boundary. This is a
-  documented review tradeoff, not an electrical qualification.
+- The normal IRQ path writes one verified cached SPV byte per transition with
+  line/sticky checkpoints (116 writes for 58 frames, no input ACK or
+  intermediate frame audit) and one final full audit; the polled path keeps
+  the six-transaction SPV transition (read output/direction/input, masked
+  write, read output/input) and full frame-boundary checks. Polarity/latch/
+  pull/config changes between checks can be deferred to the final audit in the
+  IRQ policy; the maintainer accepted that documented trade-off with no
+  in-scan heartbeat. This is not an electrical qualification.
+- IRQ supervision is input latch/mask/pull setup plus a bounded IRAM sticky
+  ISR and GPIO34 token ownership; it is not a hardware interlock. Host tests
+  and target compilation do not establish physical interrupt timing, fault
+  latency, electrical pull-up integrity or analog behavior. The exact tested
+  `590b88d` optical normal path was visually accepted by the operator; the
+  final consolidated `3e5b475` ELF was staged and powered-verified separately
+  without a new visual observation, and no powered-fault/analog qualification
+  is claimed.
 - Explicit-build `now_us` is in IRAM and still uses the pinned HAL LACT clock
-  source; the paced LUT fill wrapper and word kernel are IRAM-resident. The
-  first image phase pre-fills both 24-row slots during preparation and skips
+  source; the paced LUT fill wrapper and word kernel are IRAM-resident. First
+  image phase pre-fills both 24-row slots before vertical start and skips
   block-0 refill (progress and early-EOF observation remain active), moving
-  post-draw PSRAM cache work out of the 1911 us producer budget. No shared
+  post-draw cache work out of the 1911 us producer budget. No shared
   clock configuration is modified.
+- The P1.7/GPIO34 fixture and same-ELF A/B on `8f74f1a` are digital evidence
+  only; async mid-DMA stimulus/edge latency, analog rails, optical output and
+  a hardware interlock remain unverified. The simplified hybrid policy in
+  [PGOOD supervision](pgood-supervision.md) is a proposal, not an enabled
+  mode; the current production paths keep all existing checks.
 - All failures stop further scan, suppress outputs, quiesce/detach and attempt
   ordered recovery while retaining primary and cleanup errors.
 
@@ -113,7 +174,12 @@ With `diagnostics`:
 
 No physical pulse-width/setup/hold or analog rail measurements are available.
 The ED052TC4 XSTL 240-period hold upper bound conflicts with the accepted
-320-clock low window; see [panel timing](panel-timing.md). Temperature,
-endurance, watchdog/reset-under-bias, Wi-Fi/interrupt coexistence and
-deep-sleep behavior remain unverified. Final operator visual confirmation of
-the consolidated outputs is pending.
+320-clock low window; see [panel timing](panel-timing.md). Final consolidated
+longer-term physical/async/analog gates remain documented in [PGOOD
+supervision](pgood-supervision.md); no powered authorization follows from
+host or target-compile checks. The normal IRQ path deliberately defers
+expander POR/mask-loss/stuck-high and missed non-PGOOD PMIC detection to the
+final audit without a heartbeat; that maintainer-accepted coverage trade-off
+is not an analog or hardware-safety claim. Temperature, endurance,
+watchdog/reset-under-bias, Wi-Fi/interrupt coexistence and deep-sleep behavior
+remain unverified.

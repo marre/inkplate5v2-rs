@@ -27,8 +27,14 @@ pub use board::{
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use resources::BoardResources;
 
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use resources::PgoodInterruptResources;
+
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
-pub use board::{ExplicitLogicFailure, ExplicitRefreshFailure};
+pub use board::{ExplicitLogicFailure, ExplicitPgoodFixtureFailure, ExplicitRefreshFailure};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::fixture::PgoodFixtureReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 #[doc(hidden)]
@@ -38,7 +44,10 @@ pub use explicit_frame::cadence::CycleReport;
 pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
-pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile};
+pub use power::supervision::SupervisionReport;
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use power::lifecycle::refresh::{FrameProfile, RefreshProfile, TransactionProfile};
 
 #[allow(dead_code)]
 mod waveform;

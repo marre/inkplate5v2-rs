@@ -233,6 +233,64 @@ scan logic. The cycle-path nominal 1 µs guards use the same pinned
 `xtensa_lx::timer::delay` helper as the HAL I2S implementation and the
 existing SPH guard.
 
+## Exclusive expander owner and PGOOD IRQ shadow
+
+Original Apache-2.0 implementation (issue #87) in
+`src/power/expander.rs`, `src/power/supervision.rs`,
+`src/power/supervision_irq.rs`, the lifecycle/bias/monitor extensions and
+their host tests. Derived from the NXP PCAL6416A Rev. 7.1 register semantics
+(sections 7.4.6–7.4.10, 7.7–7.8 and 8.2), TI TPS65186 SLVSB04A PG/nINT
+behavior, the documented V1.1.0 board map (JP6/GPIO34, R48 10 kΩ INT pull-up)
+and the pinned esp-hal public GPIO/Io/PAC interfaces at
+`7d89defe15b838fd0171f168c84c5d684748b65a`. The expander owner tracks
+desired/confirmed/observed state, always performs fresh masked read-modify-
+write/readback, invalidates uncertain state and preserves unrelated bits.
+The supervision state machine adds input latch/mask/pull ownership,
+active-low line/sticky event capture with a bounded IRAM ISR that clears
+only GPIO34's W1TC bit and performs no I2C, read-to-clear evidence retention,
+arm-before-OE/disarm-before-shutdown sequencing and host-injected fault
+matrices. The SPV cached candidates are original code compared only in host
+tests against the existing six-transaction path; they are not enabled in
+production. No EPDPi or vendor C/C++/MicroPython source, register sequence or
+waveform table was imported. Hardware validation is staged and not claimed.
+
+## P1.7 safe fixture and same-ELF A/B experiment
+
+Original Apache-2.0 diagnostics-only work in `src/power/fixture.rs`,
+`src/power/fixture/tests.rs`, the diagnostics controller fixture method,
+the boot-before-init selection in `examples/demo.rs`, and the per-phase
+transaction/arm/disarm instrumentation. The electrically safe P1.7/GPB_7
+weak-pull stimulus follows the #65 operator-recorded method in
+[archive/pr65-pgood-shadow-evidence.md](archive/pr65-pgood-shadow-evidence.md);
+register behavior follows the NXP PCAL6416A Rev. 7.1 datasheet sections
+7.4.7–7.4.10, and the P1_7/GPB_7 and INT/JP6/R48 schematic connection follows
+the board-resources V1.1.0 hardware reference. No restricted source, vendor
+driver or waveform data was imported. Device evidence is digital only on one
+unit and limited to the documented safe fixture/A-B scope; no asynchronous
+mid-DMA pulse, analog/optical qualification, hardware interlock or check
+reduction is claimed ([fixture/A-B evidence](evidence/pgood-fixture-ab/README.md)).
+
+## Supported simple IRQ scan policy (consolidated normal IRQ path)
+
+Original Apache-2.0 implementation in the supervision selection, board
+initialization, optical lifecycle/tests and demo boot selection; it reuses
+the existing expander owner, SPV plan, supervision state machine, transport
+checkpoints, containment and disarm/shutdown machinery without copying vendor
+code. The normal API selects it when optional IRQ resources are supplied and
+retains validated polling otherwise; the recorded shadow/fixture/A-B paths
+remain diagnostics/archived comparisons. The TPS65186 autonomous-protection
+versus host-dependent PGOOD discussion refers to the existing TI SLVSB04A
+documentation reference in
+[archive/power-performance-audit.md](archive/power-performance-audit.md) and
+[archive/pgood-supervision-pr66.md](archive/pgood-supervision-pr66.md). No
+restricted code, waveform or register sequence was imported. Operator visual
+acceptance is limited to exact tested source `590b88d`; final consolidated
+`3e5b475` staged/powered verification is documented in
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md), and remaining
+physical/async/analog gates are not claimed. The maintainer accepted the
+deferred-fault coverage trade-off with no in-scan heartbeat/further routine
+reads ([PGOOD supervision](pgood-supervision.md)).
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived

@@ -2,17 +2,26 @@
 
 Native `no_std` Rust board support package (BSP) for the Soldered Inkplate 5 Gen 2, built on the pinned esp-hal and embedded-graphics-core. The supported target is the classic ESP32 WROVER-E with the ED052TC4 1280 x 720, eight-shade panel.
 
-**Status: pre-1.0, single-board bring-up.** The explicit 16-bit I2S1 DMA full-grayscale refresh path is implemented and has been exercised on one physical board (ESP32 revision v3.1, Normal single-core 40 MHz PSRAM, LUT4). Operator visual checks have been informal; physical timing, analog rails, XSTL datasheet compliance, temperature/endurance and application coexistence remain unverified. This is not a release-qualified or electrically qualified driver.
-A post-validation review-fix and producer-hardening source `a7e70e3` was
-revalidated on its exact ELFs; history and results are recorded in
-[HISTORY.md](HISTORY.md) and [integration evidence](docs/evidence/integration/README.md);
-operator visual confirmation of the final outputs remains pending.
+**Status: pre-1.0, single-board bring-up.** The explicit 16-bit I2S1 DMA
+full-grayscale refresh path is implemented and has been exercised on one
+physical board (ESP32 revision v3.1, Normal single-core 40 MHz PSRAM, LUT4).
+The operator visually accepted the exact tested simple-IRQ normal-path source
+`590b88d`; that is normal-path optical acceptance only, not analog or
+powered-fault qualification. Final consolidated source/ELF `3e5b475` was
+staged and powered-verified separately without a new visual observation.
+Physical timing, analog rails, XSTL datasheet compliance, temperature/
+endurance and application coexistence remain unverified. This is not a
+release-qualified or electrically qualified driver.
+History and results are recorded in [HISTORY.md](HISTORY.md),
+[simple-IRQ evidence](docs/evidence/simple-irq-scan/README.md) and
+[integration evidence](docs/evidence/integration/README.md).
 
 ## Features
 
 - Caller-owned 1280 x 720 Gray4 `Framebuffer`/`Frame` and embedded-graphics draw target, with no allocator.
 - Blocking full grayscale refresh (48 cleaning frames, 9 image phases, 1 park frame) using one explicit 16-bit I2S1 DMA stream and the validated MIT-derived waveform.
-- Automatic checked logic/bias ramp, per-frame digital rail/expander verification, checked vertical CKV/SPV sequence, ordered shutdown and explicit recovery.
+- Automatic checked logic/bias ramp, verified vertical CKV/SPV sequence, ordered shutdown and explicit recovery. Supplying optional IRQ resources selects the supported normal path: cached one-write SPV transitions with bounded IRQ checkpoints, one final full audit and verified shutdown. Omitting them retains the validated polled path with full frame-boundary checks and six-transaction SPV; the recorded IRQ shadow is diagnostics-only. Deferred expander-POR/non-PGOOD detection bounds are documented in [PGOOD supervision](docs/pgood-supervision.md); no in-scan heartbeat and no hardware-interlock claim.
+- `PgoodInterruptResources` explicitly transfers `IO_MUX` + `GPIO34` (JP6/INT) and one shared GPIO interrupt handler with a bounded IRAM sticky ISR, armed before OE and disarmed before shutdown; omitting the tokens leaves GPIO34 and the dispatcher with the application. The 500 ms dwell remains.
 - Repeatable refreshes on the same board instance: each verified refresh returns Idle and reuses persistent internal DMA storage; any fault is latched Faulted and never retried.
 - A safe ordinary example (`demo`) and optional `diagnostics` mode for routed logic-only checks and timing profiles.
 
@@ -30,6 +39,7 @@ let resources = BoardResources {
     cl: p.GPIO0, le: p.GPIO2, ckv: p.GPIO32, sph: p.GPIO33,
     d0: p.GPIO4, d1: p.GPIO5, d2: p.GPIO18, d3: p.GPIO19,
     d4: p.GPIO23, d5: p.GPIO25, d6: p.GPIO26, d7: p.GPIO27,
+    pgood_interrupt: Some(PgoodInterruptResources { io_mux: p.IO_MUX, pin: p.GPIO34 }),
 };
 let mut board = Inkplate5V2::new(resources);
 board.initialize()?;                    // inert preflight and checked standby
@@ -69,6 +79,7 @@ The example boots inert (no panel refresh), performs checked standby and a PSRAM
 - [Testing, hardware gates and evidence](docs/testing.md)
 - [Performance measurements](docs/performance.md)
 - [Board resources and electrical constraints](docs/board-resources.md)
+- [PGOOD supervision, ownership and fault matrix](docs/pgood-supervision.md)
 - [Panel timing contract and XSTL limitation](docs/panel-timing.md)
 - [Provenance and licensing](docs/provenance.md)
 - [Final integration evidence](docs/evidence/integration/README.md)

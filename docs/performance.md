@@ -55,6 +55,133 @@ profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
 exact-ELF logic check exposed the producer-late layout regression; both
 review fixes remain included.
 
+## PGOOD IRQ-shadow qualification (issue #87, historical)
+
+Device verification on exact `b4c27ce` (`feature/87-pcal6416a-owner-pgood-irq`)
+with the IRQ shadow selected (`mode_irq: true`) measured (historical
+qualification stage; superseded for the normal path by the simple IRQ policy
+above):
+
+| Path | `a7e70e3` baseline | `b4c27ce` | Delta |
+| --- | ---: | ---: | ---: |
+| Diagnostics full refresh | 2,513,064 us | 2,635,576 us | +122,512 us (+4.87%) |
+| Diagnostics scan | 1,727,816 us | 1,840,448 us | +112,632 us (+6.52%) |
+| Diagnostics power-up | 85,462 us | 92,541 us | +7,079 us (+8.28%) |
+| Diagnostics shutdown | 699,698 us | 702,478 us | +2,780 us (+0.40%) |
+| Ordinary full refresh | 2,509,276 us | 2,640,882 us | +131,606 us (+5.25%) |
+
+Three same-boot diagnostics refreshes returned Ok/verified shutdown/Idle
+(2,635,576 / 2,635,561 / 2,635,560 us; scan 1,840,448 / 1,840,485 /
+1,840,484 us; max refill 1,587 us, min margin 253 us, max late 1 us, max
+handoff 193/192/192 us), each with `SupervisionReport { mode_irq: true,
+arm_successes: 1, disarms: 1, checkpoints: 125, input_checks: 232,
+line_checks: 48354, events: 0 }`; ordinary normal/invert returned
+2,640,882 / 2,640,870 us. The deltas versus `a7e70e3` are separate
+builds/runs and include the IRQ shadow plus code changes; they are observed
+overhead, not a pure A/B study. All existing checks and the 500 ms dwell
+remain. See [device evidence](evidence/pgood-irq/README.md). No event
+pulse/latency measurement or check reduction has been performed; do not
+claim a speedup from host tests.
+
+## Controlled same-ELF POLLED vs IRQ A/B (`8f74f1a`)
+
+The focused follow-up experiment branch added a panel-off P1.7/GPIO34 safe
+fixture, boot-time mode selection before initialization, and phase I2C
+transaction counters. Exact diagnostics ELF
+`7c621c098e61bdaca143673763612f4df930a49bfd2fc4901fda465d444be8bf`
+(212,992 B app), lock `dfc1ea57…`, flash backup `3362e683…`; identical ELF,
+board, clocks, PSRAM, chart and toolchain for both modes, fresh boot each,
+no live mode switching.
+
+| Path | POLLED | IRQ | Delta |
+| --- | ---: | ---: | ---: |
+| Full refresh repeat runs (us) | 2,517,769 / 2,517,757 | 2,657,614 / 2,657,600 | +139,843 (+5.55%) |
+| Scan (us) | 1,735,509 | 1,865,895 | +130,386 (+7.51%) |
+| Power-up (us) | 87,823 | 94,777 | +6,954 (+7.92%) |
+| Shutdown (us) | 694,425 | 696,928 | +2,503 (+0.36%) |
+| I2C transactions | 2,626 | 3,507 | +881 |
+| Max refill / max late / max handoff (us) | 1,588 / 1 / 190–191 | 1,588 / 1 / 191 | unchanged |
+| Min producer margin (us) | 255 | 253 | -2 |
+
+IRQ transaction deltas: +464 SPV/setup (8/frame), +348 post-frame rail
+checks (6/frame), +27 arm (4.29 ms), +15 disarm (2.13 ms), +6 frame-0 check
+and +21 other power-up/shutdown. These extra I2C reads account for ~96% of
+the 139.8 ms delta; the 48,355 line checks and ISR add only ~35 us of row
+time. The same-ELF rows use the current full frame audits, monitored SPV
+reads and six-transaction polled baseline; no check was reduced.
+
+Historical reference columns remain separate builds/runs (this ELF includes
+fixture/A-B instrumentation and code layout): `a7e70e3` #84
+2,513,064 us full / 1,727,816 scan; `b4c27ce` #95 2,635,576 / 1,840,448;
+this ELF POLLED 2,517,757 / 1,735,509 and IRQ 2,657,600 / 1,865,895. The
+proposed simplified hybrid policy (not implemented or promoted) and
+detection-gap analysis are in [PGOOD supervision](pgood-supervision.md).
+Complete logs and profiles: [fixture/A-B evidence](evidence/pgood-fixture-ab/README.md).
+
+## Supported simple IRQ scan path (normal IRQ tokens, device-verified)
+
+Maintainer decision after the `8f74f1a` A/B selected the simpler policy and
+consolidated it as the normal `Inkplate5V2::initialize()` path when the
+application supplies optional IRQ tokens: verified startup/OE/final audit
+with one cached SPV write per transition, IRQ line/sticky checkpoints and no
+intermediate frame audits. Omitting IRQ tokens retains validated polling; the
+recorded shadow is diagnostics-only. Optical-accepted tested source
+`590b88d`, diagnostics ELF
+`8fb2a97cfbf113c7f7bca456dcd9cdd5b6ef27087e71538f5a568397e0ecd39f`
+(212,880 B app), lock `dfc1ea57…`, pre-flash backup `113fd479…`; same ELF,
+board, clocks, PSRAM, chart and toolchain for POLLED and SIMPLE; fresh boot
+each; `INIT POLLED` (control) vs `INIT SIMPLE` selected before initialization.
+
+| Path (repeat runs) | POLLED | SIMPLE | Delta |
+| --- | ---: | ---: | ---: |
+| Serial full refresh (us) | 2,514,341 / 2,514,340 | 2,296,485 / 2,296,480 | -217,860 (-8.66%) |
+| Profile total (us) | 2,514,220 / 2,514,219 | 2,296,361 / 2,296,356 | -217,863 |
+| Scan (us) | 1,728,457 | 1,497,639–1,497,642 | -230,818 (-13.35%) |
+| Power-up (us) | 85,821–85,822 | 92,742–92,744 | +6,921 (+8.06%) |
+| Shutdown (us) | 699,941 | 705,975 | +6,034 (+0.86%) |
+| I2C transactions | 2,642 | 1,087 | -1,555 |
+| Max refill / max late (us) | 1,625 / 1 | 1,590 / 1 | -35 / 0 |
+| Min producer margin (us) | 251 | 253 | +2 |
+| Max handoff (us) | 188 | 184 | -4 |
+
+SIMPLE healthy phase counts: power_up 536 (arm 27), setup/SPV 116/116 (one
+write per transition, 2/frame), rail_before 0, rows/settle 0, rail_after 24
+(one final audit), shutdown 411 (disarm 15); polled has setup/SPV 696/696,
+rail_before 18 and rail_after 1,044. Each SIMPLE refresh returned Ok,
+verified shutdown/Idle, `events: 0`, `SupervisionReport { mode_irq: true,
+simple_scan: true, checkpoints: 9, input_checks: 0, line_checks: 48120 }`;
+polled reported zero counts. The ~230 ms scan / ~218 ms full gain met the
+maintainer direction target (~1.50 s scan / ~2.29 s full) on this unit; it is
+one-unit evidence, not a safety acceptance criterion. The operator visually
+accepted this exact tested source `590b88d` (normal-path optical acceptance
+only, not analog/powered-fault qualification). The final consolidated source
+`3e5b475` changed normal API selection and produced a different ELF
+`0904f22e…` (213,072 B app, backup `a42561de…`), staged and powered-verified
+separately: normal-API IRQ repeat 2,297,286 us serial / 1,498,281 scan with
+1,087 I2C vs POLLED 2,514,479 / 1,728,421 and 2,642 I2C (delta -217,193 full
+/-230,140 scan; max refill 1,591 vs 1,622 us, min margin 255 vs 254 us, max
+late 1 us, max handoff 188 us); no new visual observation recorded for that
+ELF. The accepted coverage trade-off (deferred expander POR/IRQ-loss and
+non-PGOOD PMIC faults to final audit; no heartbeat or further routine scan
+reads) is documented in [PGOOD supervision](pgood-supervision.md). Staged
+panel-off/logic-only evidence, logs and remaining limits:
+[simple-IRQ evidence](evidence/simple-irq-scan/README.md).
+
+## Power supervision audit (carried forward)
+
+The #65/#66 records are archived on `main` under
+[docs/archive](archive/README.md): the
+[power lifecycle and performance audit](archive/power-performance-audit.md)
+recovers the 1566 ms vendor white-update return, its unrecorded shutdown
+boundary, the #65 theoretical scan floor and the ED052TC4 Ted constraint.
+The vendor number must not be interpreted as verified-off latency. The
+500 ms dwell and all supported checks remain, with the simple IRQ policy's
+accepted deferred-fault bounds and no-heartbeat decision documented in
+[PGOOD supervision](pgood-supervision.md). The original
+[interrupt-supervision proposal](archive/pgood-supervision-pr66.md) is
+retained as design input; the current #87 contract is in
+[PGOOD supervision](pgood-supervision.md).
+
 ## Historical progression
 
 | Implementation/test | Full (ms) | Scan (ms) | Notes |

@@ -3,15 +3,20 @@
 //! Target board API; owns all display resources even after a failed operation.
 
 use crate::{
-    BoardResources, Frame,
-    power::lifecycle::{
-        Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError,
+    BoardResources, Frame, PgoodInterruptResources,
+    power::{
+        lifecycle::{Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError},
+        supervision::SelectedSupervision,
+        supervision_irq::TargetIrqLine,
     },
     transport::{self, PendingScan, ScanError, ScanSlot},
 };
 
 #[cfg(feature = "diagnostics")]
-use crate::power::lifecycle::{optical::ExplicitLogicError, refresh::ProfileCollector};
+use crate::power::lifecycle::{
+    optical::{ExplicitLogicError, ExplicitPgoodFixtureError},
+    refresh::ProfileCollector,
+};
 use esp_hal::{
     Blocking,
     delay::Delay,
@@ -20,7 +25,7 @@ use esp_hal::{
     time::{Duration, Instant, Rate},
 };
 
-type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>>;
+type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>, TargetIrqLine<'d>>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoardState {
@@ -33,6 +38,7 @@ pub enum BoardState {
 #[allow(dead_code)]
 enum InitCause {
     InvalidState,
+    IrqRequired,
     Bus(ConfigError),
     Power(InitError<Error, ScanError>),
 }
@@ -66,6 +72,11 @@ pub struct ExplicitRefreshFailure(Option<RefreshError<Error, ScanError>>);
 #[allow(dead_code)]
 pub struct ExplicitLogicFailure(Option<ExplicitLogicError<Error, ScanError>>);
 
+#[cfg(feature = "diagnostics")]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct ExplicitPgoodFixtureFailure(Option<ExplicitPgoodFixtureError<Error, ScanError>>);
+
 #[derive(Debug)]
 pub struct RecoveryOutcome {
     result: Result<Cleanup<Error, ScanError>, OperationError<Error, ScanError>>,
@@ -87,6 +98,7 @@ enum Owned<'d> {
         _scan: PendingScan<'d>,
         _sda: GPIO21<'d>,
         _scl: GPIO22<'d>,
+        _pgood: Option<PgoodInterruptResources<'d>>,
     },
 }
 
@@ -114,9 +126,34 @@ impl<'d> Inkplate5V2<'d> {
     /// Initialize I2C first, then inspect/contain retained power and verify
     /// standby before configuring detached scan pads. Never requests HV.
     /// On failure the board retains its resources and cannot refresh.
+    ///
+    /// Supplying the optional PGOOD IRQ resources selects the verified
+    /// startup -> cached-SPV/IRQ-supervised scan -> verified-shutdown normal
+    /// path; omitting them selects the validated polled path. Selection is
+    /// fixed before any power-up and never switches under bias.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
+        self.initialize_with_policy(false)
+    }
+
+    /// Diagnostics-only comparison selection for the archived IRQ-shadow
+    /// control. Normal applications must use [`Self::initialize`], which
+    /// selects the supported simple IRQ policy when tokens are supplied.
+    #[cfg(feature = "diagnostics")]
+    pub fn initialize_shadow_irq(&mut self) -> Result<(), BoardInitError> {
+        self.initialize_with_policy(true)
+    }
+
+    fn initialize_with_policy(&mut self, shadow_irq: bool) -> Result<(), BoardInitError> {
         if !matches!(self.owned.as_ref(), Some(Owned::Pending(_))) {
             return Err(BoardInitError(InitCause::InvalidState));
+        }
+        if shadow_irq
+            && matches!(
+                self.owned.as_ref(),
+                Some(Owned::Pending(resources)) if resources.pgood_interrupt.is_none()
+            )
+        {
+            return Err(BoardInitError(InitCause::IrqRequired));
         }
         let Some(Owned::Pending(resources)) = self.owned.take() else {
             unreachable!("checked pending resources");
@@ -132,11 +169,27 @@ impl<'d> Inkplate5V2<'d> {
                     _scan: scan,
                     _sda: bus.sda,
                     _scl: bus.scl,
+                    _pgood: bus.pgood_interrupt,
                 });
                 return Err(BoardInitError(InitCause::Bus(error)));
             }
         };
-        self.owned = Some(Owned::Controller(Controller::new(i2c, ScanSlot::new(scan))));
+        // Select polled or the supported simple IRQ path once, before panel
+        // power-up. The archived shadow path is diagnostics-only.
+        let line = bus.pgood_interrupt.map(TargetIrqLine::new);
+        let supervision = if shadow_irq {
+            match line {
+                Some(line) => SelectedSupervision::irq(line),
+                None => unreachable!("IRQ tokens checked before initialization"),
+            }
+        } else {
+            SelectedSupervision::from_optional_irq(line)
+        };
+        self.owned = Some(Owned::Controller(Controller::new_supervised(
+            i2c,
+            ScanSlot::new(scan),
+            supervision,
+        )));
         let Some(Owned::Controller(controller)) = self.owned.as_mut() else {
             unreachable!("stored controller");
         };
@@ -208,6 +261,8 @@ impl<'d> Display<'_, 'd> {
         Ok(crate::ExplicitRefreshReport {
             profile: profile.finish(),
             cycle,
+            supervision: controller.supervision_report(),
+            transactions: controller.transactions_report(),
         })
     }
 
@@ -225,6 +280,22 @@ impl<'d> Display<'_, 'd> {
         controller
             .explicit_logic_check(frame, &mut Delay::new(), now_ms)
             .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
+    /// Safe panel-off P1.7 fixture and logic-only transport-abort check
+    /// (requires `diagnostics`). Never enables panel bias, OE, GMODE or SPV;
+    /// always ends Faulted with checked cleanup and restoration evidence.
+    #[cfg(feature = "diagnostics")]
+    pub fn explicit_pgood_fixture(
+        &mut self,
+        frame: Frame<'_>,
+    ) -> Result<crate::PgoodFixtureReport, ExplicitPgoodFixtureFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitPgoodFixtureFailure(None));
+        };
+        controller
+            .explicit_pgood_fixture(frame, &mut Delay::new(), now_ms, now_us)
+            .map_err(|error| ExplicitPgoodFixtureFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.

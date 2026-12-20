@@ -8,8 +8,19 @@
 
 use esp_hal::peripherals::{
     DMA_I2S1, GPIO0, GPIO2, GPIO4, GPIO5, GPIO18, GPIO19, GPIO21, GPIO22, GPIO23, GPIO25, GPIO26,
-    GPIO27, GPIO32, GPIO33, I2C0, I2S1,
+    GPIO27, GPIO32, GPIO33, GPIO34, I2C0, I2S1, IO_MUX,
 };
+
+/// Explicitly optional expander-INT interrupt tokens (JP6/GPIO34).
+///
+/// Omitting these leaves GPIO34 and the shared GPIO interrupt dispatcher with
+/// the application; the board then selects the existing polled supervision
+/// path before any power-up. Providing them transfers exclusive interrupt
+/// ownership to the BSP for the PGOOD IRQ shadow.
+pub struct PgoodInterruptResources<'d> {
+    pub io_mux: IO_MUX<'d>,
+    pub pin: GPIO34<'d>,
+}
 
 /// Exclusive tokens for the display and shared board I2C bus.
 ///
@@ -33,6 +44,9 @@ pub struct BoardResources<'d> {
     pub d5: GPIO25<'d>,
     pub d6: GPIO26<'d>,
     pub d7: GPIO27<'d>,
+    /// Optional JP6/GPIO34 expander-INT tokens for the IRQ shadow. `None`
+    /// selects the polled supervision path and leaves GPIO34 untouched.
+    pub pgood_interrupt: Option<PgoodInterruptResources<'d>>,
 }
 
 // Compiled with the target library, never called by it. This checks the
@@ -63,6 +77,10 @@ fn ownership_compile_probe(
         d5: p.GPIO25,
         d6: p.GPIO26,
         d7: p.GPIO27,
+        pgood_interrupt: Some(PgoodInterruptResources {
+            io_mux: p.IO_MUX,
+            pin: p.GPIO34,
+        }),
     };
     (resources, p.TIMG0)
 }

@@ -1,5 +1,20 @@
 # Evidence index
 
+- [Issue #87 simple IRQ scan path](simple-irq-scan/README.md) —
+  operator-accepted `590b88d` and final consolidated `3e5b475` ELFs;
+  panel-off P1.7 fixture/logic-only checks, same-ELF POLLED vs normal-IRQ
+  powered A/B (2.514 → 2.297 s full; 1.728 → 1.498 s scan; 2,642 → 1,087 I2C;
+  zero events, verified shutdown/Idle), no-heartbeat decision, identities,
+  logs and remaining limits.
+- [Issue #87 safe fixture and controlled polling/IRQ A/B](pgood-fixture-ab/README.md) —
+  exact `8f74f1a` diagnostics ELF, full flash backup, two fresh-boot P1.7/
+  GPIO34 panel-off fixture runs, same-ELF POLLED vs IRQ powered A/B profiles
+  and transaction breakdown, and the documented remaining fixture limits.
+- [Issue #87 PGOOD IRQ-shadow device verification](pgood-irq/README.md) —
+  exact `b4c27ce` diagnostics/ordinary ELFs, fresh-boot logic-only checks,
+  three same-boot diagnostics refreshes with `SupervisionReport` metrics,
+  ordinary demo normal/invert, measured overhead versus `a7e70e3` and scope
+  limitations.
 - [Final consolidated integration](integration/README.md) — exact `df29cc5`
   logic-only and same-boot powered refreshes, ordinary demo, build hashes.
 - [Explicit optical PoC](explicit-optical-poc/README.md) and

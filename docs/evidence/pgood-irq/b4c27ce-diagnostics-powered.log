@@ -1,0 +1,61 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=020a4h (  8356) map
+I (76) esp_image: segment 1: paddr=000120cc vaddr=3ffb0000 size=00738h (  1848) load
+I (81) esp_image: segment 2: paddr=0001280c vaddr=40080000 size=02ba0h ( 11168) load
+I (92) esp_image: segment 3: paddr=000153b4 vaddr=00000000 size=0ac64h ( 44132) 
+I (110) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=1e1c0h (123328) map
+I (156) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); HAL request F80mS40m
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT
+State: Idle
+Refresh: Ok(()); 2635576 us; state=Idle
+Digital shutdown verified
+Supervision: SupervisionReport { mode_irq: true, arm_successes: 1, disarms: 1, checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }
+Profile (us): total=2635467 power_up=92541 scan=1840448 shutdown=702478 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 3332, setup_us: 151913, spv_us: 136264, rows_us: 850244, settle_us: 11465, rail_after_us: 161588 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 52110, spv_us: 26927, rows_us: 572520, settle_us: 2558, rail_after_us: 33598 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1840444 max_refill_us=1587 max_late_us=1 min_margin_us=253 max_handoff_us=193 uniform_range_us=[23958, 27899] image_range_us=[73163, 75271]
+Refresh complete; board Idle and ready for another refresh
+State: Idle
+Refresh: Ok(()); 2635561 us; state=Idle
+Digital shutdown verified
+Supervision: SupervisionReport { mode_irq: true, arm_successes: 1, disarms: 1, checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }
+Profile (us): total=2635452 power_up=92486 scan=1840485 shutdown=702481 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 3341, setup_us: 152010, spv_us: 136281, rows_us: 850229, settle_us: 11438, rail_after_us: 161558 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 52102, spv_us: 26921, rows_us: 572513, settle_us: 2561, rail_after_us: 33598 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1840481 max_refill_us=1587 max_late_us=1 min_margin_us=253 max_handoff_us=192 uniform_range_us=[23960, 27904] image_range_us=[73162, 75265]
+Refresh complete; board Idle and ready for another refresh
+State: Idle
+Refresh: Ok(()); 2635560 us; state=Idle
+Digital shutdown verified
+Supervision: SupervisionReport { mode_irq: true, arm_successes: 1, disarms: 1, checkpoints: 125, input_checks: 232, line_checks: 48354, events: 0 }
+Profile (us): total=2635452 power_up=92487 scan=1840484 shutdown=702481 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 3342, setup_us: 152008, spv_us: 136280, rows_us: 850229, settle_us: 11438, rail_after_us: 161558 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 52102, spv_us: 26921, rows_us: 572513, settle_us: 2561, rail_after_us: 33598 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1840480 max_refill_us=1587 max_late_us=1 min_margin_us=253 max_handoff_us=192 uniform_range_us=[23960, 27903] image_range_us=[73162, 75265]
+Refresh complete; board Idle and ready for another refresh
+State: Idle

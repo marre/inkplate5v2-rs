@@ -42,12 +42,29 @@ pub(crate) enum Observation {
 
 impl Snapshot {
     pub(crate) fn observation(&self) -> Observation {
+        self.observation_mode(false)
+    }
+
+    /// Monitored-session observation. Only the owned PGOOD input latch may be
+    /// set, and only when the caller has verified an armed supervision
+    /// session; every other display latch/polarity inversion stays rejected.
+    pub(crate) fn observation_armed(&self) -> Observation {
+        self.observation_mode(true)
+    }
+
+    fn observation_mode(&self, armed: bool) -> Observation {
         let p0 = self.port0;
         let p1 = self.port1;
+        let latch_unreliable = if armed {
+            p0.latch & DISPLAY0 != 0 || p0.latch & PGOOD != PGOOD
+        } else {
+            p0.latch & (DISPLAY0 | PGOOD) != 0
+        };
 
         // Only board display signals are relevant; unrelated expander pins
         // must not prevent a valid observation.
-        if (p0.polarity | p0.latch) & (DISPLAY0 | PGOOD) != 0
+        if p0.polarity & (DISPLAY0 | PGOOD) != 0
+            || latch_unreliable
             || (p1.polarity | p1.latch) & CLOCK_GATE != 0
             || p0.direction & PGOOD == 0
         {
@@ -63,6 +80,19 @@ impl Snapshot {
         }
 
         Observation::InactiveCandidate
+    }
+
+    /// Minimal trust check for urgent output suppression during cleanup.
+    /// It ignores PGOOD latch/input state (which may be armed or uncertain)
+    /// but requires display controls still configured as outputs and no
+    /// display polarity/latch inversion or clock-gate inversion.
+    pub(crate) fn cleanup_trusted(&self) -> bool {
+        let p0 = self.port0;
+        let p1 = self.port1;
+        p0.polarity & (DISPLAY0 | PGOOD) == 0
+            && p0.latch & DISPLAY0 == 0
+            && (p1.polarity | p1.latch) & CLOCK_GATE == 0
+            && p0.direction & (DISPLAY0 | PGOOD) == PGOOD
     }
 }
 
@@ -85,7 +115,12 @@ fn read_pair<I: I2c>(bus: &mut I, port0_register: u8) -> Result<[u8; 2], I::Erro
 fn test_read_registers(address: u8, pointer: &[u8], len: usize) -> impl Iterator<Item = u8> {
     assert_eq!(pointer.len(), 1);
     let first = pointer[0];
-    assert!(len == 1 || (address == 0x20 && len == 2 && matches!(first, 0 | 2 | 4 | 6 | 0x44)));
+    assert!(
+        len == 1
+            || (address == 0x20
+                && len == 2
+                && matches!(first, 0 | 2 | 4 | 6 | 0x44 | 0x46 | 0x48 | 0x4a | 0x4c))
+    );
     (0..len).map(move |offset| first + offset as u8)
 }
 
@@ -359,6 +394,24 @@ mod logic;
 
 mod bias;
 
+// Error values retain complete primary and cleanup evidence; the crate is
+// allocation-free, so boxing the large no_std error enums is not available.
+#[allow(clippy::result_large_err)]
 pub(crate) mod lifecycle;
 
 mod pgood;
+
+mod expander;
+
+#[cfg(any(test, feature = "diagnostics"))]
+pub(crate) mod fixture;
+
+pub(crate) mod supervision;
+
+// The ISR clears only the owned GPIO34 status bit through the pinned PAC;
+// that narrow W1TC write is the sole unsafe operation in this module.
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+#[allow(unsafe_code)]
+pub(crate) mod supervision_irq;
+
+pub(crate) use expander::Expander;

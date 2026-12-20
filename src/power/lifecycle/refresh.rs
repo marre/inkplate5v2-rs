@@ -15,6 +15,23 @@ pub(crate) enum DeadlineReason {
     ClockRegressed,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TransactionProfile {
+    pub total: u32,
+    pub power_up: u32,
+    pub arm: u32,
+    pub arm_us: u64,
+    pub rail_before: u32,
+    pub setup: u32,
+    pub spv: u32,
+    pub rows: u32,
+    pub settle: u32,
+    pub rail_after: u32,
+    pub disarm: u32,
+    pub disarm_us: u64,
+    pub shutdown: u32,
+}
+
 #[derive(Debug)]
 pub(crate) enum RefreshError<I, T> {
     Start(OperationError<I, T>),

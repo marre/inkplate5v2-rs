@@ -14,7 +14,12 @@ logs.
 - [Final integration evidence](evidence/integration/README.md)
 - [Historical testing record](testing-history.md)
 - [Historical demo experiments](demo-history.md)
+- [PR #65/#66 power and timing archive](archive/README.md), including the
+  [power performance audit](archive/power-performance-audit.md), the original
+  [interrupt supervision proposal](archive/pgood-supervision-pr66.md),
+  [DMA-clocked panel timing](archive/dma-panel-timing.md) and the
+  [GPIO34/PGOOD shadow evidence](archive/pr65-pgood-shadow-evidence.md)
 
 The canonical current contracts are the [API](api.md),
-[architecture](architecture.md), [panel timing](panel-timing.md),
+[architecture](architecture.md), [PGOOD supervision](pgood-supervision.md), [panel timing](panel-timing.md),
 [demo](demo.md), [testing](testing.md) and [performance](performance.md).

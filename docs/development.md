@@ -1,7 +1,8 @@
 # Development guide
 
 Read [AGENTS.md](../AGENTS.md), [architecture](architecture.md),
-[API](api.md), [board resources](board-resources.md), and
+[API](api.md), [board resources](board-resources.md),
+[PGOOD supervision](pgood-supervision.md) and
 [provenance](provenance.md) before changes. Target-specific work also needs
 [ESP32 guidelines](esp32-guidelines.md). Current status/history are in
 [README](../README.md) and [HISTORY](../HISTORY.md).

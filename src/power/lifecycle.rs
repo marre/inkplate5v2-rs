@@ -4,8 +4,12 @@
 //! No raw power or transport entry point is exposed here.
 
 use super::{
-    Control, LatchError, Observation, bias, cold_start, containment, deassert_latch, inspect,
-    logic, recovery, standby,
+    Control, Expander, LatchError, Observation, bias, cold_start, containment, deassert_latch,
+    expander::SpvPlan,
+    inspect, logic, recovery, standby,
+    supervision::{
+        DisarmReport, IrqLine, NoIrq, RestoreError, SelectedSupervision, SupervisionError,
+    },
 };
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
@@ -34,6 +38,7 @@ pub(crate) trait ScanControl {
 #[derive(Debug)]
 pub(crate) enum SuppressError<I> {
     Inspect(I),
+    Supervision(SupervisionError<I>),
     Untrusted,
     Latch(LatchError<I>),
 }
@@ -41,6 +46,9 @@ pub(crate) enum SuppressError<I> {
 #[derive(Debug)]
 pub(crate) struct Cleanup<I, T> {
     pub(crate) suppress: Result<(), SuppressError<I>>,
+    pub(crate) monitor: DisarmReport<I>,
+    pub(crate) disarm_tx: u32,
+    pub(crate) disarm_us: u64,
     pub(crate) transport: Result<(), T>,
     pub(crate) power: Result<recovery::RecoveryReport<I>, containment::StartError<I>>,
 }
@@ -48,6 +56,7 @@ pub(crate) struct Cleanup<I, T> {
 impl<I, T> Cleanup<I, T> {
     pub(crate) fn verified(&self) -> bool {
         self.suppress.is_ok()
+            && self.monitor.restored()
             && self.transport.is_ok()
             && self
                 .power
@@ -82,29 +91,58 @@ pub(crate) enum OperationError<I, T> {
         primary: bias::Error<I>,
         cleanup: Cleanup<I, T>,
     },
+    Supervision {
+        primary: SupervisionError<I>,
+        cleanup: Cleanup<I, T>,
+    },
     Shutdown(Cleanup<I, T>),
 }
 
 /// Keeps both resources even when initialization, activation or cleanup
 /// fails. No resource-release method and no fallible hardware work in Drop.
-pub(crate) struct Controller<I, T> {
-    bus: I,
+pub(crate) struct Controller<I, T, L: IrqLine = NoIrq> {
+    bus: Expander<I>,
     scan: T,
+    supervision: SelectedSupervision<L>,
+    spv_plan: Option<SpvPlan>,
+    transactions: refresh::TransactionProfile,
     state: State,
 }
 
-impl<I: I2c, T: ScanControl> Controller<I, T> {
+impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
     /// Caller supplies a stopped, detached transport. Does not touch hardware.
     pub(crate) fn new(bus: I, scan: T) -> Self {
         Self {
-            bus,
+            bus: Expander::new(bus),
             scan,
+            supervision: SelectedSupervision::polled(),
+            spv_plan: None,
+            transactions: refresh::TransactionProfile::default(),
+            state: State::Uninitialized,
+        }
+    }
+
+    pub(crate) fn new_supervised(bus: I, scan: T, supervision: SelectedSupervision<L>) -> Self {
+        Self {
+            bus: Expander::new(bus),
+            scan,
+            supervision,
+            spv_plan: None,
+            transactions: refresh::TransactionProfile::default(),
             state: State::Uninitialized,
         }
     }
 
     pub(crate) fn state(&self) -> State {
         self.state
+    }
+
+    pub(crate) fn supervision_report(&self) -> super::supervision::SupervisionReport {
+        self.supervision.metrics()
+    }
+
+    pub(crate) fn transactions_report(&self) -> refresh::TransactionProfile {
+        self.transactions
     }
 
     /// Retained active power is contained but never treated as a successful
@@ -152,45 +190,87 @@ impl<I: I2c, T: ScanControl> Controller<I, T> {
         if self.state != State::On && self.state != State::Faulted {
             return Err(OperationError::InvalidState(self.state));
         }
-        Ok(self.cleanup(delay, now_ms))
+        let mut no_us = || 0u64;
+        Ok(self.cleanup(delay, now_ms, &mut no_us))
     }
 
     fn cleanup<D: DelayNs>(
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
+        now_us: impl FnMut() -> u64,
     ) -> Cleanup<I::Error, T::Error> {
-        self.cleanup_with(delay, now_ms, ScanControl::quiesce)
+        self.cleanup_with(delay, now_ms, now_us, ScanControl::quiesce)
     }
 
     fn cleanup_with<D: DelayNs>(
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
         quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
     ) -> Cleanup<I::Error, T::Error> {
         self.state = State::Faulted;
+        self.spv_plan = None;
+        self.bus.invalidate();
+        let Self {
+            bus,
+            scan,
+            supervision,
+            ..
+        } = self;
         // Suppress OE/GMODE before changing direct pins. Retain all errors
         // and attempt later stages even if an earlier stage fails.
-        let suppress = match inspect(&mut self.bus) {
-            Ok(s)
-                if s.observation() != Observation::Unreliable
-                    && s.port0.direction & (super::DISPLAY0 | super::PGOOD) == super::PGOOD =>
+        let selected = supervision.inner_mut().is_some();
+        let mut cleanup_status_error: Option<RestoreError<I::Error>> = None;
+        let suppress = if selected {
+            match supervision
+                .inner_mut()
+                .expect("selected supervisor")
+                .cleanup_snapshot(bus)
             {
-                deassert_latch(&mut self.bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
+                Ok(view) => {
+                    cleanup_status_error = view.status_error;
+                    if view.snapshot.cleanup_trusted() {
+                        deassert_latch(bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
+                    } else {
+                        Err(SuppressError::Untrusted)
+                    }
+                }
+                Err(error) => Err(SuppressError::Supervision(error)),
             }
-            Ok(_) => Err(SuppressError::Untrusted),
-            Err(error) => Err(SuppressError::Inspect(error)),
+        } else {
+            match inspect(bus) {
+                Ok(s)
+                    if s.observation() != Observation::Unreliable
+                        && s.port0.direction & (super::DISPLAY0 | super::PGOOD) == super::PGOOD =>
+                {
+                    deassert_latch(bus, Control::QuiesceSignals).map_err(SuppressError::Latch)
+                }
+                Ok(_) => Err(SuppressError::Untrusted),
+                Err(error) => Err(SuppressError::Inspect(error)),
+            }
         };
+        // Disarm and restore normal expander configuration before shutdown
+        // and before any ordinary snapshot-based recovery evidence.
+        let tx_before = bus.transactions();
+        let disarm_start = now_us();
+        let mut monitor = supervision.disarm(bus);
+        let disarm_us = now_us().saturating_sub(disarm_start);
+        let disarm_tx = bus.transactions().saturating_sub(tx_before);
+        monitor.cleanup_status_error = cleanup_status_error;
         // Skip diagnostic handover if suppression is uncertain.
         let transport = if suppress.is_ok() {
-            quiesce(&mut self.scan)
+            quiesce(scan)
         } else {
-            self.scan.quiesce()
+            scan.quiesce()
         };
-        let power = recovery::recover(&mut self.bus, delay, now_ms);
+        let power = recovery::recover(bus, delay, now_ms);
         Cleanup {
             suppress,
+            monitor,
+            disarm_tx,
+            disarm_us,
             transport,
             power,
         }
