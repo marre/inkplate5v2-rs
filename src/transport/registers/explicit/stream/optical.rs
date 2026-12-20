@@ -274,6 +274,15 @@ impl DetachedScan<'_> {
                     slot.initialize().map_err(explicit)?;
                 }
                 fill(&mut slots[0], &source[..BLOCK_ROWS], &phase, tables).map_err(explicit)?;
+                if phase_index == 0 {
+                    fill(
+                        &mut slots[1],
+                        &source[BLOCK_ROWS..2 * BLOCK_ROWS],
+                        &phase,
+                        tables,
+                    )
+                    .map_err(explicit)?;
+                }
                 let (timing_ptr, timing_bytes) = optical_timing();
                 slots[0]
                     .prepare_paced(BLOCK_ROWS, descriptors, timing_ptr, timing_bytes)
@@ -496,13 +505,15 @@ impl DetachedScan<'_> {
                     let mut progress = ProgressWatch::new(launched.current);
                     if block + 1 < blocks {
                         let begin = now_us();
-                        fill(
-                            inactive,
-                            &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
-                            &phase,
-                            tables,
-                        )
-                        .map_err(explicit)?;
+                        if block != 0 || phase_index != 0 {
+                            fill(
+                                inactive,
+                                &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
+                                &phase,
+                                tables,
+                            )
+                            .map_err(explicit)?;
+                        }
                         let refill_us = elapsed(begin).map_err(explicit)?;
                         cycle.max_refill_us = cycle.max_refill_us.max(refill_us);
                         let raw = regs.int_raw().read();

@@ -117,6 +117,7 @@ impl Slot {
     }
 }
 
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
 pub(super) fn fill(
     slot: &mut Slot,
     source: &[[u8; ROW_BYTES]],
