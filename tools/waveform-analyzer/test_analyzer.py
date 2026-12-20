@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from analyzer import Phase, cycle_witness, exposure, profiles, report, soldered
+from analyzer import (Phase, cycle_witness, exposure, profiles, report, soldered,
+                      hold_report, row_holds, row_write_offset)
 
 
 class AnalyzerTests(unittest.TestCase):
@@ -57,6 +58,35 @@ class AnalyzerTests(unittest.TestCase):
         r = report(2, 5, 1, (0, 1, -1, 0))
         self.assertEqual(r["soldered-gray8"]["shades"][0]["net_nv_s"], 18)
         self.assertEqual(r["fastepd-gray16-fast"]["shades"][15]["net_nv_s"], -45)
+
+    def test_row_hold_boundary(self):
+        # Uniform stream 7200 us, image stream 14400 us.
+        # Last row write equals stream end. At U->I last row:
+        # current post + next setup + next stream, not current frame time.
+        u, i = (100, 7200, 200), (300, 14400, 400)
+        self.assertEqual(row_holds(["uniform", "image", "uniform"], 719, u, i),
+                         [14900, 7700, 200])
+        self.assertEqual(row_holds(["uniform", "uniform"], 0, u, i, 50),
+                         [7500, 7440])
+        self.assertEqual(row_holds(["image", "image"], 23, u, i)[0], 15100)
+        with self.assertRaises(ValueError):
+            row_holds(["image"], 720, u, i)
+
+    def test_block_seam_and_end(self):
+        self.assertEqual(row_write_offset(719, 63391, True), 63391)
+        self.assertEqual(row_write_offset(24, 63391, True)
+                         - row_write_offset(23, 63391, True), 289)
+        self.assertEqual(row_write_offset(719, 17280, False), 17280)
+
+    def test_row_hold_report(self):
+        result = hold_report(mv=(0, 1, -1, 0))
+        s = result["soldered-gray8"]
+        self.assertEqual(s["frames"], 58)
+        self.assertEqual(s["hold_ranges_us"]["uniform->uniform"], [22099, 22099])
+        self.assertEqual(s["hold_ranges_us"]["image->image"], [71298, 71298])
+        self.assertEqual(s["hold_ranges_us"]["uniform->image"], [24794, 70950])
+        self.assertIsNotNone(s["cycle_witness"])
+        self.assertEqual(result["hypothetical-soldered-gray8-fast-clean"]["frames"], 27)
 
     def test_all_profiles_keep_park(self):
         for name, clean, image, park in profiles():

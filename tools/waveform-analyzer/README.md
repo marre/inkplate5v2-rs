@@ -98,3 +98,42 @@ account for neutral and park semantics, EPDiy transition-table provenance,
 RC sensitivity and history-aware graph/optimization. Use independent
 optical data before claiming shade separability or recommending generated
 waveforms. Coordinate #85, #93, #94 and #92; keep production unchanged.
+
+## Row-resolved hold-time scenario (M1)
+
+```sh
+python3 tools/waveform-analyzer/analyzer.py --bsp-hold
+python3 tools/waveform-analyzer/analyzer.py --bsp-hold --mv 0 14500 -15500 0
+```
+
+A frame total is not the hold of every row at a frame-type transition.
+For row r in frame k, model its write timestamp as frame start + setup
++ end-of-row offset. Its previous drive code persists until the next
+modeled write. Hold = next write minus current write. The row-stream
+geometry uses a uniform linear scan and the nominal image 24-row blocks
+(79.625 us rows, 2120 us slots, 209 us seam) scaled to measured mean
+stream durations. This is a timestamp proxy; no physical gate sampling,
+voltage retention or exact block timing is established.
+
+| Mean component (us) | Uniform | Image |
+| --- | ---: | ---: |
+| Setup | 1999 | 4638 |
+| Row stream | 17393 | 63605 |
+| Settle + post-frame verification | 2707 | 3055 |
+| Total | 22099 | 71298 |
+
+Source: a7e70e3 profile groups in [performance.md](../../docs/performance.md).
+The first 2407 us pre-check is counted once in scan duration but precedes
+all first writes; rounded means approximate 1.7278 s baseline scan.
+Evaluate all 720 rows and every target shade; report min/max exposure and
+witness row/shade, hold range by frame transition, and a nonzero self-loop
+if present. Same-type holds are constant in this mean model, mixed-type
+holds vary by row. The terminal park interval ends at modeled scan end
+plus optional `--tail-us` (default zero); actual power-off decay and
+pre-first-write voltage remain unmodeled. The default assumes zero
+voltage for both neutral/skip codes; changing them is sensitivity analysis
+only. FastEPD options use BSP timing as hypothetical ports, not measured
+FastEPD timing. A hybrid Soldered image + FastEPD fast clean + neutral
+pre-image + Soldered park is explicitly hypothetical; initial state,
+optical equivalence and electrical compatibility are not established.
+No physical qualification or powered experiment is authorized.
