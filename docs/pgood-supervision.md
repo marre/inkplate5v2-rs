@@ -174,7 +174,7 @@ Host-injected at transaction boundaries in
 | POR / reset during armed session | Monitored checkpoint rejects latch/mask/pull/direction/output; no healthy return | `checkpoint_validates_armed_configuration...`, SPV matrix |
 | Stale pending status, low line, sticky flag at arm | Pre-arm/arm check aborts before any expander write; restores unarmed state | `arm_rejects_stale_state...` |
 | PGOOD drop before/at/after input ACK | Line/sticky/status before and after input; first evidence retained; no input read before aborted pre-check | `event_before_input_ack...`, `event_during_input_ack...` |
-| Event during arm after unmask | Recheck before MCU listen and post-arm checkpoint; disarms and restores unarmed config | `event_during_arm_after_unmask...`, arm failure at every transaction |
+| Event during arm after unmask | Recheck before MCU listen and post-arm checkpoint; disarms and restores unarmed config; host injection covers every transaction through the full arm sequence | `event_during_arm_after_unmask...`, arm failure at every transaction |
 | I2C failure on every arm/checkpoint/disarm transaction | Fail closed; uncertain writes invalidate owner state; disarm attempts every restore and retains errors; verified shutdown requires restored config and status reads | `arm_bus_failure...`, `checkpoint_rejects...`, `disarm_attempts...` |
 | Output/direction/input mismatch, unqualified pull, other latch/polarity bits | Armed config validation and controls match; `observation_armed` permits only owned PGOOD latch | `checkpoint_validates...`, `arm_rejects...` |
 | Shared-source / unexpected IRQ | Any line edge/status aborts; no attribution without proven dispatcher | event tests plus line event check tests |
