@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: Apache-2.0
+import unittest
+
+from check_probe import compare, parse
+
+
+SINGLE = """Initialize: Ok(()); state=Idle
+Mode=Single operation=Memory IRQ=true mapping=Normal
+PSRAM mode=Normal capacity=4194304 requested=40MHz
+GPIO dispatcher map=1/1 GPIO34 int_ena=0
+Audit: APP=false; Normal control
+APP observed HAL map episodes=0
+PRO internal gap 1s: max_cycles=240 over_20us=0 over_250us=0
+Memory peer progress=0
+PRO passes=8 elapsed_us=1000000 stats=Stats { chunks: 3968, max_cycles: 24000, histogram: [3968, 0, 0, 0, 0, 0] }
+Completed: operation_ok=true; reset required; no retry
+"""
+
+DUAL = SINGLE.replace("Single operation=Memory IRQ=true mapping=Normal", "Stress operation=Memory IRQ=true mapping=Evenodd").replace(
+    "PSRAM mode=Normal", "PSRAM mode=Evenodd"
+).replace(
+    "Audit: APP=false; Normal control",
+    "Audit: APP=true WDT=true stage0=1 level=true irq_enabled=true map=24/24 intenable=0x1000000/0x1000000 split=true/true lowhigh=false/false wdtconfig0=0x1234\nTIMG1 stage0: prescale=1 hold=1600000"
+).replace("episodes=0", "episodes=8").replace("Memory peer progress=0", "Memory peer progress=5").replace(
+    "Completed:", "APP work=6 shared_checks=6 renders=0 render_max_cycles=0 irq_count=0 irq_max_cycles=0\n"
+    "APP passes=6 chunks=3072 max_cycles=24000 histogram=[3072, 0, 0, 0, 0, 0]\nCompleted:"
+)
+
+LOGIC = """Operation peer progress=3
+Logic: Ok(ExplicitLogicReport { idle_pads: 2, begin_pads: 2, vertical_pads: 10, handover_pads: 10, rows_pads: 2, second_begin_pads: 2, blocks: 30, max_refill_us: 1560, min_margin_us: 220, max_late_us: 1, max_handoff_us: 193 })
+Operation elapsed_us=800000 state=Faulted
+"""
+
+
+class ProbeLogTests(unittest.TestCase):
+    def test_control_and_dual(self):
+        self.assertEqual(parse(SINGLE)["pro"]["chunks"], 3968)
+        row = parse(DUAL)
+        self.assertEqual(row["app_passes"], 6)
+        self.assertEqual(row["handler_map_episodes"], 8)
+        self.assertTrue(parse(DUAL.replace("episodes=8", "episodes=0"))["warnings"])
+
+    def test_reject_incomplete_or_corrupt(self):
+        for log in (
+            SINGLE.replace("operation_ok=true", "operation_ok=false"),
+            SINGLE.replace("capacity=4194304", "capacity=2097152"),
+            SINGLE.replace("chunks: 3968", "chunks: 3967"),
+            SINGLE.replace("max_cycles: 24000", "max_cycles: 24001"),
+            SINGLE + SINGLE,
+            DUAL.replace("map=24/24", "map=24/16"),
+            DUAL.replace("Memory peer progress=5", "Memory peer progress=0"),
+            DUAL.replace("shared_checks=6", "shared_checks=5"),
+        ):
+            with self.subTest(log=log):
+                with self.assertRaises(ValueError):
+                    parse(log)
+
+    def test_logic_and_baseline(self):
+        dual = DUAL.replace("operation=Memory", "operation=Normal").replace("Completed:", LOGIC + "Completed:")
+        single = SINGLE.replace("operation=Memory", "operation=Normal").replace(
+            "Completed:", LOGIC.replace("progress=3", "progress=0").replace("margin_us: 220", "margin_us: 249") + "Completed:"
+        )
+        results = [parse(single), parse(dual)]
+        compare(results)
+        self.assertEqual(results[1]["margin_delta_vs_worst_single_us"], -29)
+        for bad in ("min_margin_us: 0", "min_margin_us: 18446744073709551615"):
+            with self.assertRaises(ValueError):
+                parse(dual.replace("min_margin_us: 220", bad))
+
+    def test_soak_requires_all_windows(self):
+        lines = []
+        for i in range(1, 61):
+            chunks = i * 496
+            lines.append(f"SOAK window={i} elapsed_us=5000000 pro_passes={i} app_delta=0 stats=Stats {{ chunks: {chunks}, max_cycles: 24000, histogram: [{chunks}, 0, 0, 0, 0, 0] }}")
+        log = SINGLE.replace("operation=Memory", "operation=Soak").replace(
+            "PRO passes=8", "\n".join(lines) + "\nPRO passes=60"
+        ).replace("3968, max_cycles", "29760, max_cycles").replace("[3968,", "[29760,")
+        self.assertEqual(parse(log)["soak_windows"], 60)
+        with self.assertRaises(ValueError):
+            parse(log.replace(lines[-1], ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

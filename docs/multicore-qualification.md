@@ -155,7 +155,12 @@ sha256sum Cargo.lock target/xtensa-esp32-none-elf/release/examples/multicore_pro
 cargo +esp tree -e features --features diagnostics --target xtensa-esp32-none-elf
 ```
 
-Record ELF map/symbol addresses for `__naked_level_4_interrupt`, handler
+CI archives the exact diagnostic ELF, lock, source SHA, feature tree,
+toolchain, SHA-256 identities, sections and symbols as a workflow artifact.
+The static placement script gates the level-4 handler, internal diagnostic
+loops, HAL handler data, APP stack and synchronization atomics. It is not
+a whole call-graph audit. Inspect the existing DMA allocations and reachable
+calls in the archived ELF before flashing. Record ELF map/symbol addresses for `__naked_level_4_interrupt`, handler
 STATE/SAVED, APP_STACK, atomic handoff, gap_probe, await_region, existing
 DMA arena/descriptors. Check section placement and actual reachable code
 in the wait/gap loops, not just symbol names. Retain the exact source SHA,
@@ -194,6 +199,28 @@ not merely before/after boot. Compare normal/invert reports against existing
 phase/count contracts. Do not infer genuine asynchronous mid-DMA stimulus
 from the retained fixture event. No scope/logic analyzer available;
 physical timing, rails and optical safety remain unverified.
+
+## Offline evidence analysis
+
+Save one complete fresh boot per log, including the final result and all
+SOAK windows. Use the standard-library-only checker:
+
+```sh
+python3 docs/evidence/multicore/check_probe.py path/to/single-normal.log path/to/stress-normal.log
+python3 -m unittest discover -s docs/evidence/multicore -p 'test_*.py'
+```
+
+It rejects missing/multiple boots, missing completion, failed/incomplete
+tests, wrong mapping/capacity/handler configuration, histogram or workload
+count inconsistencies, missing active peer progress, incomplete soak windows,
+bad logic pads/block counts, timing guard violations and missing verified
+fault cleanup. It summarizes per-core chunk histograms/maxima, sampled
+progress gaps and IRQ/render timing, compares matching same-build logic-only
+producer margins and warns about inconclusive handler observations or
+missing controls. Synthetic tests only exercise the checker; no synthetic
+record counts as hardware evidence. The checker cannot establish that a log
+was captured on the named ELF: preserve source/lock/ELF identities, raw
+serial files and operator notes separately.
 
 ## Remaining work / decision
 
