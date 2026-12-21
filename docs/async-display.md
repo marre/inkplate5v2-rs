@@ -33,6 +33,11 @@ timer/clock adapter.
   taken, so worker safety progress never waits for a consumer or event queue.
 - Operation identity is a wrapping monotonic `OperationId` allocated on
   submission; stale/mismatched IDs never satisfy another operation's waiter.
+  Completion and event futures use bounded four-slot tokenized waiter
+  registries (`MAX_CONCURRENT_WAITERS`): overlapping waiters keep independent
+  wakers, dropped futures unregister their slot, all registered waiters are
+  woken on state change, and a fifth overlapping waiter returns
+  `WaitError::TooManyWaiters` instead of hanging.
 - Event-ring overflow and late service are explicit: terminal events can be
   dropped from the ring under overflow while the completion/frame remains
   available through `wait_completion`, `try_take_completion`, and status.
@@ -181,7 +186,8 @@ progress; queued cancel/frame reuse; active abort rejection at waits; waiter
 drop before start and at each shutdown wait; late discharge wake failing
 closed without `Ready`; fault cleanup without a consumer, unverified
 containment with fault injection, sticky fault/recovery; and late completion
-service. All 171 library + 8 integration host tests pass in both feature
+service; overlapping waiter/drop/saturation behavior; and late completion
+service. All 172 library + 8 integration host tests pass in both feature
 configurations.
 
 Limits: single-core only; no multicore/APP-core/Wi-Fi qualification; no

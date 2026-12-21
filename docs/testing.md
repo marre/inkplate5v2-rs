@@ -57,7 +57,7 @@ bounded transport abort and final-audit late-fault cleanup, plus regression
 coverage that the default board selection uses simple IRQ with tokens and
 retains polling without them. The issue #88 step-1 tree had 153 library + 8 integration tests (161 per
 feature run); the step-2 resumable lifecycle adds 11, and step-3 async
-worker/client tests add 7, for 171 library + 8 integration (179 per feature
+worker/client tests add 8, for 172 library + 8 integration (180 per feature
 run). See [resumable lifecycle](resumable-lifecycle.md) and
 [async display](async-display.md).
 
@@ -317,17 +317,18 @@ the short logic-enable delays remain synchronous `DelayNs` waits, while
 ramp and shutdown waits yield to the supplied async timer (654 ms requested
 on the recorded path, including 550 ms explicit discharge settle + sleep
 guard). The blocking API and all prior tests remain unchanged. Exact ELFs from
-source `c06d43e` (review fixes included): blocking diagnostics ELF `f2df9a53…`
-panel-off logic NORMAL/INVERT/P1.7 fixture passed at #100 margins (1,589 us
-max refill / 252 us min margin / 189-190 us handoff; fixture 618,234 us) and
-async ELF `64cfd3d2…` inert boot + powered NORMAL/INVERT/NORMAL repeat all
-returned Ready/verified shutdown/Idle at 2,297,189/2,297,119/2,297,125 us
-(scan 1,494,811-1,494,814 us, max refill 1,588 us, min margin 231 us, max
+source `53484bc` (both review passes fixed): blocking diagnostics ELF
+`71f87e53…` panel-off logic NORMAL/INVERT/P1.7 fixture passed at #100 margins
+(1,589 us max refill / 252 us min margin / 189 us handoff; fixture 618,235
+us) and async ELF `c2072ef6…` inert boot + powered NORMAL/INVERT/NORMAL repeat
+all returned Ready/verified shutdown/Idle at 2,296,793/2,296,718/2,296,733 us
+(scan 1,493,264-1,493,274 us, max refill 1,592 us, min margin 250 us, max
 late 0 us, handoff 171 us, 1,071 I2C transactions, shutdown 395, 654 ms CPU
 wait available, heartbeat +7 ticks while scan blocked ~1.52 s). Terminal
 failures/recovery retain bounded 2,048-byte FailureReports; latest recovery
 replaces containment evidence while fault stays latched; rejected worker
-construction returns the original board. The async ELF grew ~64 KiB flash
-from retained error formatting and shifted scan/layout (+~4.9 ms scan, margin
-231 us positive, max refill 1,588 us, no guard change); see
-[async display evidence](evidence/async-display/README.md).
+construction returns the original board; bounded four-slot waiter registries
+prevent overlapping waiters losing wakes and return TooManyWaiters on
+saturation. The async ELF grew ~64 KiB flash from retained error formatting
+and shifted scan/layout (+~5.7 ms scan, positive 250 us margin, no guard
+change); see [async display evidence](evidence/async-display/README.md).
