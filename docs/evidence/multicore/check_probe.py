@@ -44,6 +44,7 @@ def parse(text):
     require("FAIL:" not in text, "firmware reported FAIL")
     require(text.count("Initialize:") == 1, "expected exactly one boot")
     one(r"Initialize: Ok\(\(\)\); state=Idle", text)
+    one(r"Chip revision: 3\.1\b", text)
     one(r"Completed: operation_ok=true; reset required; no retry", text)
     mode, operation, irq, mapping = one(
         r"Mode=(Single|Idle|Stress|Render|Cpu|Irq) operation=(Memory|Soak|Normal|Invert|Fixture|Deadline) IRQ=(true|false) mapping=(Normal|Evenodd|LowHigh)", text

@@ -5,6 +5,7 @@ from check_probe import compare, parse
 
 
 SINGLE = """Initialize: Ok(()); state=Idle
+Chip revision: 3.1
 Mode=Single operation=Memory IRQ=true mapping=Normal
 PSRAM mode=Normal capacity=4194304 requested=40MHz
 GPIO dispatcher map=1/1 GPIO34 int_ena=0
@@ -44,6 +45,7 @@ class ProbeLogTests(unittest.TestCase):
         for log in (
             SINGLE.replace("operation_ok=true", "operation_ok=false"),
             SINGLE.replace("capacity=4194304", "capacity=2097152"),
+            SINGLE.replace("Chip revision: 3.1", "Chip revision: 1.1"),
             SINGLE.replace("chunks: 3968", "chunks: 3967"),
             SINGLE.replace("max_cycles: 24000", "max_cycles: 24001"),
             SINGLE + SINGLE,

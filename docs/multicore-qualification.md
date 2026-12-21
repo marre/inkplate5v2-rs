@@ -61,7 +61,8 @@ The probe initializes the board with existing containment checks and waits
 for a single explicit command. No bias, OE, GMODE or SPV request is added.
 SINGLE uses Normal with APP stopped. All other workloads default to
 Evenodd, with optional LOWHIGH as a command suffix (no dual-core Normal).
-All configurations require 4 MiB auto-detected capacity, aligned base
+All configurations require ESP32 v3.1 (read eFuse after board containment),
+4 MiB auto-detected capacity, aligned base
 and complete address-sensitive initialization/readback. PRO publishes the
 upper 2 MiB pointer via release/acquire; APP returns exclusive ownership
 via DONE after its last pass. PRO verifies APP's final contents after
@@ -124,7 +125,12 @@ WDT interrupt enable, both mappings to CPU int 24 and both INTENABLE
 masks. Read back the prescaler and stage-0 hold (1 and 1,600,000 ticks
 at the 80 MHz APB clock, i.e. 20 ms). GPIO mapping and the disarmed
 pin enable are logged separately. Before the workload, APP polls its
-TIMG1 mapping for one second from internal RAM. A completed 16 -> 24
+TIMG1 mapping for one second from internal RAM. In view of
+[CPU-3.16](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32/03-errata-description/esp32/cpu-limited-access-to-address-spaces.html),
+reads are spaced by at least 2 us with MEMW before the volatile access;
+PRO waits for READY and does not continuously access DPORT in this phase.
+Sampling can still perturb timing and is not part of the production scan.
+A completed 16 -> 24
 transition is positive evidence of the HAL's temporary unmapping and
 restoration in its handler rendezvous, because no diagnostic code writes
 that mapping. A zero count is inconclusive, not proof of no interrupt.

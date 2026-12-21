@@ -124,7 +124,16 @@ fn observe_handler() -> u32 {
     let start = cycles();
     let mut unmapped = false;
     let mut episodes = 0u32;
+    let mut previous = start;
     while cycles().wrapping_sub(start) < 240_000_000 {
+        // CPU-3.16: avoid continuous simultaneous DPORT accesses. Space
+        // samples by at least 2 us, with a MEMW before the volatile read.
+        while cycles().wrapping_sub(previous) < 480 {
+            core::hint::spin_loop();
+        }
+        previous = cycles();
+        // SAFETY: barrier only; does not change interrupt masks or registers.
+        unsafe { core::arch::asm!("memw", options(nostack)) };
         match DPORT::regs().core_1_intr_map(source).read().map().bits() {
             16 => unmapped = true,
             24 if unmapped => {
@@ -472,6 +481,16 @@ fn main() -> ! {
         }
     }
     rtc.rwdt.feed();
+    let revision = esp_hal::efuse::chip_revision();
+    let _ = writeln!(
+        serial,
+        "Chip revision: {}.{}",
+        revision.major, revision.minor
+    );
+    if revision.major != 3 || revision.minor != 1 {
+        let _ = writeln!(serial, "FAIL: qualification restricted to ESP32 v3.1");
+        panic!();
+    }
 
     let _ = writeln!(
         serial,
