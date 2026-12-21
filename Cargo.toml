@@ -54,6 +54,10 @@ required-features = ["embassy"]
 name = "embassy_async_demo"
 required-features = ["embassy"]
 
+[[example]]
+name = "multicore_probe"
+required-features = ["diagnostics"]
+
 # Match the hardware-validated release build during timing equivalence testing.
 # Downstream applications choose their own profiles and must validate timing.
 [profile.release]

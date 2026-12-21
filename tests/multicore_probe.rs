@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#[path = "../examples/multicore/probe.rs"]
+mod probe;
+
+use probe::{CHUNK_WORDS, HALF_WORDS, Mode, Operation, PASSES, Stats, command, sweep, word};
+
+#[test]
+fn commands_are_explicit_and_never_accept_powered_operations() {
+    assert_eq!(command(b"ARM STRESS NORMAL"), Some((Mode::Stress, Operation::Normal)));
+    assert_eq!(command(b"ARM IDLE INVERT"), Some((Mode::Idle, Operation::Invert)));
+    assert_eq!(command(b"ARM SINGLE MEMORY"), Some((Mode::Single, Operation::Memory)));
+    assert_eq!(command(b"ARM SINGLE FIXTURE"), Some((Mode::Single, Operation::Fixture)));
+    for invalid in [b"ARM STRESS REFRESH".as_slice(), b"STRESS NORMAL", b"ARM IDLE NORMAL EXTRA", b"ARM SINGLE", b"ARM STRESS PROFILED"] {
+        assert_eq!(command(invalid), None);
+    }
+}
+
+#[test]
+fn pattern_detects_address_aliases_and_epoch_changes() {
+    let mut values = std::collections::HashSet::new();
+    for index in 0..2 * HALF_WORDS {
+        assert!(values.insert(word(index, 0)));
+        assert_ne!(word(index, 0), word(index, 1));
+    }
+    assert_eq!(PASSES, 8);
+}
+
+#[test]
+fn sweeps_detect_corruption_and_count_partial_chunks() {
+    let offset = HALF_WORDS;
+    let mut data: Vec<_> = (0..CHUNK_WORDS + 1).map(|i| word(offset + i, 0)).collect();
+    let mut stats = Stats::default();
+    let mut now = u32::MAX - 10;
+    let mut clock = || {
+        now = now.wrapping_add(60_000);
+        now
+    };
+    sweep(&mut data, offset, 0, &mut stats, &mut clock).unwrap();
+    assert_eq!(stats.chunks, 2);
+    assert_eq!(stats.max_cycles, 60_000);
+    assert_eq!(stats.histogram, [0, 2, 0, 0, 0, 0]);
+    assert_eq!(data[CHUNK_WORDS], word(offset + CHUNK_WORDS, 1));
+    data[CHUNK_WORDS] ^= 1;
+    assert_eq!(sweep(&mut data, offset, 1, &mut stats, &mut clock), Err(offset + CHUNK_WORDS));
+}
+
+#[test]
+fn histogram_inclusive_boundaries() {
+    let mut stats = Stats::default();
+    for cycles in [24_000, 24_001, 60_000, 60_001, 120_000, 120_001, 240_000, 240_001, 480_000, 480_001] {
+        stats.record(cycles);
+    }
+    assert_eq!(stats.histogram, [1, 2, 2, 2, 2, 1]);
+    assert_eq!(stats.max_cycles, 480_001);
+}
