@@ -32,6 +32,8 @@ cargo test --lib --tests --features diagnostics
 cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 Host coverage includes exhaustive waveform/encoder mapping, independent

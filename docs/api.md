@@ -13,6 +13,7 @@ waveform controls are not exposed.
 | `esp32` | Target board API, explicit 16-bit DMA refresh and power lifecycle |
 | `demo` | Adds `esp-bootloader-esp-idf` for the ordinary serial example |
 | `diagnostics` | Enables profiled refresh and routed logic-only diagnostics (`demo` implied) |
+| `embassy` | Adds pinned esp-rtos/Embassy runtime crates for the opt-in async compatibility example (`demo` implied); the core BSP remains runtime-independent |
 
 The retired experiment features (`encoded-demo`, `explicit-frame-demo`,
 `explicit-input-controls`, `explicit-normal-control`, `explicit-optical-demo`,
