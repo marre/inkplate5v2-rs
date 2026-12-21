@@ -5,9 +5,11 @@ This record covers the dependency migration, watchdog/interrupt ownership,
 host/target/ELF verification, the staged panel-off/logic-only checks, and the
 separately authorized single-core powered A/B plus ordinary normal/invert
 checks. **Operator visual acceptance is recorded below; multicore activation
-is not.** The change is currently uncommitted; the final source commit must be
-recorded on the PR head. The ELF/lock hashes below are the exact artifacts
-flashed and inspected for this stage.
+is not.** Implementation source commit:
+`f2b32e7be68f533001af8e16777f3955a8b42406`; the ELF below was built from that
+tree. This evidence update is a docs-only follow-up, so exact-head CI and
+review must be repeated on the final PR head. The ELF/lock hashes below are
+the exact artifacts flashed and inspected for this stage.
 
 ## Dependency resolution
 
@@ -266,8 +268,9 @@ a measured optical, analog-rail or pulse-width qualification.
 
 ## Remaining gates
 
-1. Exact final source commit, green exact-head CI and a completed independent
-   Codex review before merge. The change is currently uncommitted/unpushed.
+1. Green exact-head CI and a completed independent Codex review on the final
+   PR head after this evidence-only update. The implementation/ELF source
+   commit is `f2b32e7`; that exact head passed both before this docs change.
 2. Issue #89 stage 2: detached dual-core/shared-PSRAM activation and stress,
    periodic ISR/livelock latency measurement and support decision. No
    powered-panel fault injection, analog rail or pulse-width qualification is
