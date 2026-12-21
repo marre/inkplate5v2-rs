@@ -337,12 +337,7 @@ impl<'d> Display<'_, 'd> {
             false
         };
         controller
-            .explicit_logic_check_with_checkpoint(
-                frame,
-                &mut Delay::new(),
-                now_ms,
-                &mut inject,
-            )
+            .explicit_logic_check_with_checkpoint(frame, &mut Delay::new(), now_ms, &mut inject)
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 

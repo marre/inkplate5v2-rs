@@ -12,19 +12,19 @@ use probe::{
 fn commands_are_explicit_and_never_accept_powered_operations() {
     assert_eq!(
         command(b"ARM STRESS NORMAL"),
-        Some((Mode::Stress, Operation::Normal))
+        Some((Mode::Stress, Operation::Normal, Mapping::Evenodd))
     );
     assert_eq!(
         command(b"ARM IDLE INVERT"),
-        Some((Mode::Idle, Operation::Invert))
+        Some((Mode::Idle, Operation::Invert, Mapping::Evenodd))
     );
     assert_eq!(
         command(b"ARM SINGLE MEMORY"),
-        Some((Mode::Single, Operation::Memory))
+        Some((Mode::Single, Operation::Memory, Mapping::Normal))
     );
     assert_eq!(
         command(b"ARM SINGLE FIXTURE"),
-        Some((Mode::Single, Operation::Fixture))
+        Some((Mode::Single, Operation::Fixture, Mapping::Normal))
     );
     for invalid in [
         b"ARM STRESS REFRESH".as_slice(),
@@ -109,7 +109,7 @@ fn workload_and_soak_commands_and_progress_contract() {
 fn deadline_fixture_is_separate_from_powered_refresh() {
     assert_eq!(
         command(b"ARM STRESS DEADLINE"),
-        Some((Mode::Stress, Operation::Deadline))
+        Some((Mode::Stress, Operation::Deadline, Mapping::Evenodd))
     );
     assert_eq!(command(b"ARM DEADLINE"), None);
     assert_eq!(command(b"ARM STRESS DEADLINE POWERED"), None);
