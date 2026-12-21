@@ -51,6 +51,17 @@ New Apache-2.0 implementation from the documented image contract in docs/api.md,
 
 New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses esp-hal 1.3.0 (crates.io, exact pin; release commit `7d67ff7`) as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
 
+## Resumable shutdown and bias-ramp state machines (issue #88 step 2)
+
+Original Apache-2.0 refactoring of this repository's existing containment,
+discharge, recovery and bias-ramp implementations into allocation-free
+resumable state machines sharing `power/resume.rs` wait types
+(`Step`, `WaitRequest`, `WaitPhase`). The state machines preserve this
+repository's own ordering, delay durations, absolute deadlines, error
+values and verification calls; the blocking drivers loop over the same
+machines with `DelayNs`. No EPDPi, vendor or third-party code, table or
+implementation was imported and no new dependency was added.
+
 ## Embassy runtime dependencies (issue #88 step 1)
 
 Original Apache-2.0 dependency and example integration, not imported source.

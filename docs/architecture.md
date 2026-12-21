@@ -29,8 +29,12 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
   or generic transport abstraction. The opt-in `embassy` feature/example
   demonstrates a single-core Embassy runtime around the unchanged synchronous
   driver; the default BSP, blocking demo and core refresh path remain
-  runtime-independent. `diagnostics` is an opt-in build surface, not a second
-  driver.
+  runtime-independent. Shutdown/containment and bias-ramp waits are factored
+  into shared allocation-free resumable machines (`resume.rs`); the current
+  public drivers use their blocking loops, while a host event driver and the
+  future async adapter can honor the same wait points without duplicating the
+  lifecycle. Scan/SPV/CKV/DMA/IRQ timing stays synchronous. `diagnostics` is an
+  opt-in build surface, not a second driver.
 
 ## Timer, watchdog and interrupt ownership
 
@@ -70,6 +74,10 @@ src/
     supervision_irq.rs  target GPIO34 line + bounded IRAM sticky ISR
     lifecycle.rs     controller state, preparation, cleanup/recovery
     lifecycle/optical.rs  explicit refresh orchestration + diagnostics
+    resume.rs        shared wait phase/request/Step types
+    containment.rs / bias.rs / discharge.rs / recovery.rs
+                     resumable shutdown, settle/discharge and ramp machines
+                     with blocking drivers preserving the existing API
   transport.rs       DetachedScan/ScanSlot, persistent session DMA state
     transport/pins.rs       board GPIO routing, CKV GPIO/I2S handover
     transport/registers.rs  I2S1 profile, stop/verify, IRAM clock helper

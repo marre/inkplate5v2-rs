@@ -1,0 +1,67 @@
+[   7.387] --- reset issued (host timestamps) ---
+[   7.390] ets Jul 29 2019 12:21:46
+[   7.391] 
+[   7.396] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   7.399] configsip: 0, SPIWP:0xee
+[   7.404] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   7.407] mode:DIO, clock div:2
+[   7.410] load:0x3fff0040,len:6072
+[   7.413] load:0x40078000,len:15776
+[   7.413] load:0x40080400,len:3920
+[   7.417] entry 0x40080638
+[   7.423] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   7.426] I (28) boot: chip revision: v3.1
+[   7.428] I (28) boot.esp32: SPI Speed      : 40MHz
+[   7.434] I (29) boot.esp32: SPI Mode       : DIO
+[   7.437] I (33) boot.esp32: SPI Flash Size : 4MB
+[   7.440] I (37) boot: Partition Table:
+[   7.445] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   7.453] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   7.459] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   7.465] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   7.473] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01e64h (  7780) map
+[   7.481] I (75) esp_image: segment 1: paddr=00011e8c vaddr=3ffb0000 size=00cbch (  3260) load
+[   7.487] I (81) esp_image: segment 2: paddr=00012b50 vaddr=40080000 size=03b00h ( 15104) load
+[   7.495] I (94) esp_image: segment 3: paddr=00016658 vaddr=00000000 size=099c0h ( 39360) 
+[   7.506] I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=1c3bch (115644) map
+[   7.547] I (152) boot: Loaded app from partition at offset 0x10000
+[   7.563] Inkplate 5 Gen 2 Embassy compatibility demo: no automatic panel refresh
+[   7.571] Runtime: esp-rtos 0.5.0 single-core ProCpu thread-mode executor; TIMG1 timer0 alarm; TIMG0 LACT untouched
+[   7.580] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround
+[   7.640] Initialize: Ok(()); state=Idle
+[   7.664] PSRAM capacity: 4194304 bytes
+[   7.671] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   7.787] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   7.905] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   7.914] Heartbeat task: independent Embassy task, 100 ms period, max scheduling latency measured
+[   7.921] Commands: STATUS | STATS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT
+[   8.489] >>> STATUS
+[   8.508] State: Idle; heartbeat_count=5 last_interval_us=100026 max_late_us=32
+[   8.918] HEARTBEAT count=10 last_interval_us=100026 max_late_us=32
+[   9.190] >>> ARM REFRESH NORMAL
+[  12.731] Refresh: Ok(()); 2282471 us; state=Idle
+[  12.739] Heartbeat after refresh: delta=1 last_interval_us=2302360 max_late_us=2202360 (previous_max_late=1063635)
+[  12.742] Digital shutdown verified
+[  12.747] Refresh complete; board Idle and ready for another refresh
+[  12.752] HEARTBEAT count=15 last_interval_us=2302360 max_late_us=2202360
+[  13.297] >>> STATUS
+[  13.309] State: Idle; heartbeat_count=21 last_interval_us=100025 max_late_us=2202360
+[  13.749] HEARTBEAT count=25 last_interval_us=100026 max_late_us=2202360
+[  13.998] >>> ARM REFRESH INVERT
+[  17.531] Refresh: Ok(()); 2282538 us; state=Idle
+[  17.539] Heartbeat after refresh: delta=1 last_interval_us=2302428 max_late_us=2202428 (previous_max_late=2202360)
+[  17.542] Digital shutdown verified
+[  17.548] Refresh complete; board Idle and ready for another refresh
+[  17.553] HEARTBEAT count=31 last_interval_us=2302428 max_late_us=2202428
+[  18.105] >>> STATUS
+[  18.120] State: Idle; heartbeat_count=37 last_interval_us=100026 max_late_us=2202428
+[  18.550] HEARTBEAT count=41 last_interval_us=100025 max_late_us=2202428
+[  18.806] >>> ARM REFRESH NORMAL
+[  22.342] Refresh: Ok(()); 2282534 us; state=Idle
+[  22.350] Heartbeat after refresh: delta=1 last_interval_us=2302423 max_late_us=2202428 (previous_max_late=2202428)
+[  22.353] Digital shutdown verified
+[  22.358] Refresh complete; board Idle and ready for another refresh
+[  22.363] HEARTBEAT count=47 last_interval_us=2302423 max_late_us=2202428
+[  22.913] >>> STATUS
+[  22.930] State: Idle; heartbeat_count=53 last_interval_us=100026 max_late_us=2202428
+[  23.361] HEARTBEAT count=57 last_interval_us=100026 max_late_us=2202428

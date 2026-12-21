@@ -57,7 +57,9 @@ hardware evidence. Do not claim hardware validation from host checks.
   pointer lifetimes, alignment and ordering.
 - Keep pure logic host-tested and failure injection meaningful; avoid
   algorithm-repeating assertions. Follow existing rustfmt/Clippy rules and
-  avoid new dependencies.
+  avoid new dependencies. Power-lifecycle waits use the shared resumable
+  wait-point machinery in `src/power/resume.rs`; see
+  [resumable lifecycle](resumable-lifecycle.md) before adding yield points.
 - Update [HISTORY.md](../HISTORY.md) for major engineering decisions,
   rejected approaches and measured changes; distinguish measured results,
   derived values, projections and informal visual observations.

@@ -55,7 +55,9 @@ SPV line-event abort and plan invalidation, SPV write-error retention,
 bounded transport abort and final-audit late-fault cleanup, plus regression
 coverage that the default board selection uses simple IRQ with tokens and
 retains polling without them. Current host count: 153 library + 8 integration
-tests (161 per feature run).
+tests (161 per feature run) on the issue #88 step-1 tree; the step-2
+resumable lifecycle adds 11 host tests, for 164 library + 8 integration (172
+per feature run). See [resumable lifecycle](resumable-lifecycle.md).
 
 ## esp-hal 1.3.0 migration gate (issue #89 stage 1)
 
@@ -122,6 +124,31 @@ demonstrating the ~2.28 s synchronous refresh blocking interval and that
 an `async fn` alone adds no scan concurrency; no CPU time is made available
 during scan in this step. No new visual/optical/analog claim and no
 multicore qualification are made.
+
+## Resumable power lifecycle (issue #88 step 2)
+
+The shutdown/containment and bias-ramp paths are now shared allocation-free
+state machines returning qualified wait requests (`resume.rs`); the existing
+blocking functions drive the same machines with `DelayNs`. Wait phases and
+late-service semantics are documented in [resumable lifecycle](resumable-lifecycle.md).
+Host tests cover blocking-vs-event equivalence across shutdown and ramp
+outcomes, exact wait sequences (shutdown 1+1+5+500+50 ms; ramp settle/verify
+1 ms), late deadline rejection, post-wait reverification, stalled-clock
+bounds, clock regression/rollover and cleanup retention (164 library + 8
+integration, 172 per feature run). Scan engine, public blocking API,
+waveform/timing guards, 500 ms dwell and supervision policy are unchanged.
+Device verification on exact ELFs `cdfb4c9b…` (diagnostics, app 220,512 B)
+and `c5b4f55a…` (ordinary, app 181,248 B) passed panel-off boot/logic
+NORMAL/INVERT/P1.7 fixture (logic 680,145–680,149 us, max refill 1,632 us,
+min margin 207 us, late 1 us; fixture 618,079 us, select-to-ACK 895/821 us,
+cleanup verified) and powered diagnostics NORMAL/INVERT/NORMAL repeat
+(2,282,036/2,282,058/2,289,236 us; scan 1,489,097–1,489,120, max refill
+1,588 us, min margin 254 us, late 1 us, handoff 181 us, I2C
+1,071/1,071/1,087, shutdown 395/395/411, zero events) plus ordinary
+2,282,471/2,282,538/2,282,534 us, all Ok/verified shutdown/Idle with
+unchanged 500 ms dwell/sleep guard and transaction shapes; see
+[resumable lifecycle evidence](evidence/resumable-lifecycle/README.md).
+The cancellation-safe async API/Embassy adapter remains the next step.
 
 ## Device procedure (exact ELF)
 

@@ -1,0 +1,44 @@
+[   7.039] --- reset issued (host timestamps) ---
+[   7.040] ets Jul 29 2019 12:21:46
+[   7.040] 
+[   7.044] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   7.047] configsip: 0, SPIWP:0xee
+[   7.053] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   7.055] mode:DIO, clock div:2
+[   7.058] load:0x3fff0040,len:6072
+[   7.061] load:0x40078000,len:15776
+[   7.061] load:0x40080400,len:3920
+[   7.066] entry 0x40080638
+[   7.071] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   7.074] I (28) boot: chip revision: v3.1
+[   7.077] I (28) boot.esp32: SPI Speed      : 40MHz
+[   7.082] I (29) boot.esp32: SPI Mode       : DIO
+[   7.085] I (33) boot.esp32: SPI Flash Size : 4MB
+[   7.088] I (37) boot: Partition Table:
+[   7.094] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   7.102] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   7.108] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   7.113] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   7.121] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=03524h ( 13604) map
+[   7.129] I (78) esp_image: segment 1: paddr=0001354c vaddr=3ffb0000 size=00ddch (  3548) load
+[   7.135] I (81) esp_image: segment 2: paddr=00014330 vaddr=40080000 size=03b00h ( 15104) load
+[   7.143] I (94) esp_image: segment 3: paddr=00017e38 vaddr=00000000 size=081e0h ( 33248) 
+[   7.154] I (106) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=25d10h (154896) map
+[   7.207] I (164) boot: Loaded app from partition at offset 0x10000
+[   7.223] Inkplate 5 Gen 2 Embassy compatibility demo: no automatic panel refresh
+[   7.231] Runtime: esp-rtos 0.5.0 single-core ProCpu thread-mode executor; TIMG1 timer0 alarm; TIMG0 LACT untouched
+[   7.240] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround
+[   7.300] Initialize: Ok(()); state=Idle
+[   7.325] PSRAM capacity: 4194304 bytes
+[   7.332] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   7.445] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   7.562] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   7.570] Heartbeat task: independent Embassy task, 100 ms period, max scheduling latency measured
+[   7.586] Commands: STATUS | STATS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
+[   8.582] HEARTBEAT count=10 last_interval_us=100025 max_late_us=29
+[   9.140] >>> STATS
+[   9.154] HEARTBEAT count=15 last_interval_us=100025 max_late_us=29
+[   9.585] HEARTBEAT count=20 last_interval_us=100025 max_late_us=29
+[  10.588] HEARTBEAT count=30 last_interval_us=100025 max_late_us=29
+[  10.741] >>> STATS
+[  10.758] HEARTBEAT count=31 last_interval_us=100025 max_late_us=29
