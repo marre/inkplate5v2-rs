@@ -31,6 +31,7 @@ pub enum Operation {
     Normal,
     Invert,
     Fixture,
+    Deadline,
 }
 
 pub fn command(line: &[u8]) -> Option<(Mode, Operation)> {
@@ -54,6 +55,7 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation)> {
         "NORMAL" => Operation::Normal,
         "INVERT" => Operation::Invert,
         "FIXTURE" => Operation::Fixture,
+        "DEADLINE" => Operation::Deadline,
         _ => return None,
     };
     if parts.next().is_some() {

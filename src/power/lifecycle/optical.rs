@@ -307,7 +307,20 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         &mut self,
         frame: Frame<'_>,
         delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
+        self.explicit_logic_check_with_checkpoint(frame, delay, now_ms, &mut || false)
+    }
+
+    /// The hook is diagnostics-only, confined to the logic-only image scan.
+    /// It is never passed to a bias-enabled operation.
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_logic_check_with_checkpoint<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
+        checkpoint: &mut dyn FnMut() -> bool,
     ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
         let mut now_us = || 0u64;
         self.logic_only_start(delay, &mut now_ms)?;
@@ -361,7 +374,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             FrameStep::Image(0),
             0,
             &mut cycle,
-            &mut || false
+            checkpoint
         ));
         for &step in timing::FRAME_SETTLE {
             scan_step!(self.scan.optical_direct_step(step));
@@ -916,6 +929,42 @@ pub(crate) mod tests {
         assert_eq!(c.scan.rows_calls, 1);
         assert_eq!(c.scan.quiesce_calls, 1);
         assert_eq!(c.scan.end_session_calls, 0);
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        assert!(
+            c.explicit_logic_check(frame, &mut delay, || time.get())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn logic_only_checkpoint_abort_retains_primary_and_verified_cleanup() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        let mut calls = 0;
+        let error = c
+            .explicit_logic_check_with_checkpoint(frame, &mut delay, || time.get(), &mut || {
+                calls += 1;
+                true
+            })
+            .unwrap_err();
+        match error {
+            ExplicitLogicError::Transport { primary, cleanup } => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.verified());
+            }
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(calls, 1);
+        assert_eq!(c.scan.quiesce_calls, 1);
         assert_eq!(c.state(), State::Faulted);
         assert_eq!(c.bus.out, 0xc0);
         assert_eq!(c.bus.gate, 0xfe);

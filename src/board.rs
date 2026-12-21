@@ -77,6 +77,19 @@ pub struct ExplicitRefreshFailure(Option<RefreshError<Error, ScanError>>);
 pub struct ExplicitLogicFailure(Option<ExplicitLogicError<Error, ScanError>>);
 
 #[cfg(feature = "diagnostics")]
+impl ExplicitLogicFailure {
+    /// Only the injected first-block producer deadline plus verified cleanup
+    /// satisfies the logic-only deadline fixture. Preserve the full error.
+    pub fn deadline_fixture_verified(&self) -> bool {
+        matches!(
+            self.0.as_ref(),
+            Some(ExplicitLogicError::Transport { primary, cleanup })
+                if primary.is_expected_deadline_fixture() && cleanup.verified()
+        )
+    }
+}
+
+#[cfg(feature = "diagnostics")]
 #[derive(Debug)]
 #[allow(dead_code)]
 pub struct ExplicitPgoodFixtureFailure(Option<ExplicitPgoodFixtureError<Error, ScanError>>);
@@ -298,6 +311,38 @@ impl<'d> Display<'_, 'd> {
         };
         controller
             .explicit_logic_check(frame, &mut Delay::new(), now_ms)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
+    /// Inject a 2.5 ms delay at the first image block's post-launch
+    /// checkpoint, with bias/OE/GMODE/SPV off. The production 1911 us producer
+    /// guard must reject it and the existing lifecycle must verify cleanup.
+    /// Terminal Faulted; no automatic retry. An Ok result is a test failure.
+    #[cfg(feature = "diagnostics")]
+    pub fn explicit_deadline_fixture(
+        &mut self,
+        frame: Frame<'_>,
+    ) -> Result<crate::ExplicitLogicReport, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        let mut checkpoints = 0u8;
+        let mut inject = || {
+            checkpoints = checkpoints.saturating_add(1);
+            // The first checkpoint precedes the first link launch; the
+            // second is immediately after launch, before producer checking.
+            if checkpoints == 2 {
+                Delay::new().delay_micros(2_500);
+            }
+            false
+        };
+        controller
+            .explicit_logic_check_with_checkpoint(
+                frame,
+                &mut Delay::new(),
+                now_ms,
+                &mut inject,
+            )
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 

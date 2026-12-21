@@ -99,3 +99,13 @@ fn workload_and_soak_commands_and_progress_contract() {
     assert_eq!(command(b"ARM IRQ REFRESH"), None);
     assert_eq!(command(b"ARM RENDER POWERED"), None);
 }
+
+#[test]
+fn deadline_fixture_is_separate_from_powered_refresh() {
+    assert_eq!(
+        command(b"ARM STRESS DEADLINE"),
+        Some((Mode::Stress, Operation::Deadline))
+    );
+    assert_eq!(command(b"ARM DEADLINE"), None);
+    assert_eq!(command(b"ARM STRESS DEADLINE POWERED"), None);
+}

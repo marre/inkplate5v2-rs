@@ -16,8 +16,8 @@ use core::{
 use esp_hal::{
     clock::CpuClock,
     delay::Delay,
-    main,
     interrupt::software::SoftwareInterrupt,
+    main,
     peripherals::{DPORT, GPIO, Interrupt, SYSTEM, TIMG1},
     psram::{Psram, PsramConfig, PsramVaddrMode},
     rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
@@ -146,10 +146,10 @@ fn load_irq() {
     // FROM_CPU_INTR2 is owned solely by this diagnostic. The handler
     // acknowledges only its own source, just as SoftwareInterrupt::reset
     // would; no TIMG, GPIO, IPC or level-4 handler is installed or changed.
-    SYSTEM::regs()
-        .cpu_intr_from_cpu(2)
-        .write(|w| w.cpu_intr().clear_bit());
-    IRQ_COUNT.fetch_add(1, Ordering::Relaxed);
+    let reg = SYSTEM::regs().cpu_intr_from_cpu(2);
+    reg.write(|w| w.cpu_intr().clear_bit());
+    let _ = reg.read();
+    IRQ_COUNT.fetch_add(1, Ordering::Release);
 }
 
 // Deliberately separate CPU-only work from PSRAM bandwidth work.
@@ -172,6 +172,9 @@ fn interrupt_batch(irq: &SoftwareInterrupt<'_, 2>) -> bool {
         }
         core::hint::spin_loop();
     }
+    if IRQ_COUNT.load(Ordering::Acquire) != before.wrapping_add(1) {
+        return false;
+    }
     IRQ_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
     // One request per approximately 1 ms; a delayed acknowledgement is
     // reported rather than silently increasing the request rate.
@@ -187,9 +190,8 @@ fn render(data: &mut [u32], epoch: u32) -> bool {
         // SAFETY: the aligned initialized words are exclusively borrowed.
         // Reborrow just the framebuffer bytes, then end the byte borrow
         // before restoring the address/epoch test words.
-        let bytes = unsafe {
-            core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES)
-        };
+        let bytes =
+            unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES) };
         let mut fb = Framebuffer::new(bytes).unwrap();
         let inverted = epoch & 1 != 0;
         pattern::draw(&mut fb, inverted);
@@ -442,7 +444,7 @@ fn main() -> ! {
 
     let _ = writeln!(
         serial,
-        "ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE>"
+        "ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE|DEADLINE>"
     );
     let mut line = [0u8; 64];
     let mut len = 0usize;
@@ -562,6 +564,7 @@ fn main() -> ! {
     let mut stats = Stats::default();
     let start = Instant::now();
     let mut pro_epoch = 0u32;
+    let memory_before = APP_PROGRESS.load(Ordering::Acquire);
     {
         // SAFETY: APP accesses only the other half. This region remains PRO-owned.
         let data = unsafe { core::slice::from_raw_parts_mut(ptr, HALF_WORDS) };
@@ -610,6 +613,16 @@ fn main() -> ! {
             }
         }
     }
+    let memory_after = APP_PROGRESS.load(Ordering::Acquire);
+    if !progress_ok(mode, memory_before, memory_after) {
+        let _ = writeln!(serial, "FAIL: no peer progress during memory test");
+        panic!();
+    }
+    let _ = writeln!(
+        serial,
+        "Memory peer progress={}",
+        memory_after.wrapping_sub(memory_before)
+    );
     let _ = writeln!(
         serial,
         "PRO passes={pro_epoch} elapsed_us={} stats={stats:?}",
@@ -641,10 +654,29 @@ fn main() -> ! {
             let result = board.display().explicit_pgood_fixture(fb.as_frame());
             let after = APP_PROGRESS.load(Ordering::Acquire);
             operation_ok = result.as_ref().is_ok_and(|report| {
-                report.transport_aborted && report.transport_event_observed && report.cleanup_verified
+                report.transport_aborted
+                    && report.transport_event_observed
+                    && report.cleanup_verified
             }) && progress_ok(mode, before, after);
-            let _ = writeln!(serial, "Operation peer progress={}", after.wrapping_sub(before));
+            let _ = writeln!(
+                serial,
+                "Operation peer progress={}",
+                after.wrapping_sub(before)
+            );
             let _ = writeln!(serial, "Fixture: {result:?}");
+        } else if operation == Operation::Deadline {
+            let result = board.display().explicit_deadline_fixture(fb.as_frame());
+            let after = APP_PROGRESS.load(Ordering::Acquire);
+            let verified = result
+                .as_ref()
+                .is_err_and(|failure| failure.deadline_fixture_verified());
+            operation_ok = verified && progress_ok(mode, before, after);
+            let _ = writeln!(
+                serial,
+                "Operation peer progress={}",
+                after.wrapping_sub(before)
+            );
+            let _ = writeln!(serial, "Deadline: {result:?}; verified={verified}");
         } else {
             let result = board.display().explicit_logic_check(fb.as_frame());
             let after = APP_PROGRESS.load(Ordering::Acquire);
@@ -653,8 +685,13 @@ fn main() -> ! {
                     && report.min_margin_us > 0
                     && report.min_margin_us != u64::MAX
                     && report.max_late_us <= 20
+                    && report.max_handoff_us <= 250
             }) && progress_ok(mode, before, after);
-            let _ = writeln!(serial, "Operation peer progress={}", after.wrapping_sub(before));
+            let _ = writeln!(
+                serial,
+                "Operation peer progress={}",
+                after.wrapping_sub(before)
+            );
             let _ = writeln!(serial, "Logic: {result:?}");
         }
         let _ = writeln!(
