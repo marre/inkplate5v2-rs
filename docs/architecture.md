@@ -149,7 +149,15 @@ All hardware state is fail-closed: unknown controls/configuration are not
 written; bounded I2C/DMA waits and finite poll caps apply; unverified
 shutdown is not off; reset is not proof of power-down. PGOOD and PMIC checks
 are digital, not rail-voltage measurements; the IRQ path is not a hardware
-interlock. The maintainer/operator visually accepted the exact tested
+interlock. ## Async display ownership and wait points
+
+The opt-in async display API is a runtime-independent worker/client layer over the same `Controller` and resumable power machines; it adds no executor, allocator or runtime dependency to the BSP. `DisplayWorker` owns the exclusive controller and is moved into a long-lived task or future that calls `run(&mut wait, &clock)`. `DisplayShared` holds a bounded single-operation command/completion slot and a four-entry event ring behind a short spin lock; `DisplayClient` submits, cancels queued work, polls status/events and awaits completions/frames. No lock is held across hardware I/O, timers or `.await`.
+
+A refresh command transfers exclusive ownership of a static framebuffer into the worker; the worker treats it as immutable active image storage and returns it only in the terminal completion. Waiting is distinct from owning/executing: dropping a waiter future, client or consumer never cancels the operation, clears cleanup or releases the frame early. Event-ring overflow drops the oldest event and increments a counter; terminal completions and frames stay in the bounded completion slot, so worker safety progress never waits for a consumer. Submitting while a command, active operation or unclaimed completion occupies the slot returns Busy with the frame returned; there is no overlapping refresh or automatic retry. A Fault latches sticky fault status; `submit_recover` explicitly requests containment again (never rearms), and only verified shutdown plus clean final checks/session end yields `Ready`.
+
+Wait points are the resumable ramp and shutdown waits only: ramp poll/settle/bias verify, containment gaps, discharge polling/settle and sleep guard. The worker awaits the supplied `DisplayWait` timer only between completed bus operations and never inside the scan engine: frame scanning and final audit are synchronous in one worker poll, preserving scan-time producer/IRQ timing and blocking other executor tasks for roughly the scan interval (~1.5 s). Initialization and logic-enable short waits remain synchronous `DelayNs` waits. Late wake is checked against absolute ramp/discharge deadlines; fixed dwells still run fresh post-wait checks. `ScanComplete` is an event/phase only, never a safe-release signal.
+
+The maintainer/operator visually accepted the exact tested
 `590b88d` optical normal path; final `3e5b475` API consolidation/ELF was
 staged and powered-verified separately, and no powered-fault/analog
 qualification is claimed. The accepted simple policy deliberately defers

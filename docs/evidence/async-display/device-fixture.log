@@ -1,0 +1,40 @@
+[   7.148] --- reset issued (host timestamps) ---
+[   7.148] ets Jul 29 2019 12:21:46
+[   7.148] 
+[   7.152] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   7.155] configsip: 0, SPIWP:0xee
+[   7.161] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   7.164] mode:DIO, clock div:2
+[   7.166] load:0x3fff0040,len:6072
+[   7.169] load:0x40078000,len:15776
+[   7.169] load:0x40080400,len:3920
+[   7.174] entry 0x40080638
+[   7.179] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   7.182] I (28) boot: chip revision: v3.1
+[   7.185] I (28) boot.esp32: SPI Speed      : 40MHz
+[   7.190] I (29) boot.esp32: SPI Mode       : DIO
+[   7.193] I (33) boot.esp32: SPI Flash Size : 4MB
+[   7.196] I (37) boot: Partition Table:
+[   7.201] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   7.210] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   7.216] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   7.221] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   7.229] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=03378h ( 13176) map
+[   7.238] I (77) esp_image: segment 1: paddr=000133a0 vaddr=3ffb0000 size=00858h (  2136) load
+[   7.243] I (81) esp_image: segment 2: paddr=00013c00 vaddr=40080000 size=02f30h ( 12080) load
+[   7.252] I (92) esp_image: segment 3: paddr=00016b38 vaddr=00000000 size=094e0h ( 38112) 
+[   7.262] I (108) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=267dch (157660) map
+[   7.318] I (166) boot: Loaded app from partition at offset 0x10000
+[   7.331] Inkplate 5 Gen 2 demo: no automatic panel refresh
+[   7.339] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 left to HAL cache-livelock workaround
+[   7.348] Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SHADOW (default IRQ after 2000 ms)
+[   9.339] Supervision selected: IRQ
+[   9.409] Initialize: Ok(()); state=Idle
+[   9.433] PSRAM capacity: 4194304 bytes
+[   9.440] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   9.546] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   9.655] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   9.671] Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
+[  10.053] >>> ARM PGOOD FIXTURE
+[  11.802] Pgood fixture: Ok(PgoodFixtureReport { low_status_before: [0, 128], low_input: [0, 4], low_status_after: [0, 0], low_sticky_retained: 1, low_edge_to_observe_cycles: Some(41019), low_select_to_ack_us: 880, high_status_before: [0, 128], high_input: [0, 132], high_status_after: [0, 0], high_sticky_retained: 1, high_edge_to_observe_cycles: Some(33616), high_select_to_ack_us: 830, disarm_active_high: true, disarm_active_sticky: 1, disarm_post_high: true, disarm_post_sticky: 1, line_arm_us: 118, line_disarm_us: 21, transport_aborted: true, transport_event_observed: true, cleanup_verified: true }); 618235 us; state=Faulted
+[  11.806] Pgood fixture is terminal; reset required

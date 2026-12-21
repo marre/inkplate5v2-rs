@@ -11,19 +11,23 @@
 //! vertical CKV, row streams and frame boundary handover; no legacy transport
 //! behavior is changed.
 
+use super::super::resume::Step as ResumeStep;
 use super::super::supervision::{IrqLine, MonitorFault, MonitorPhase, SupervisionError};
 #[cfg(any(test, feature = "diagnostics"))]
 use super::Cleanup;
+use super::operation::RefreshMachine;
 use super::{
-    Controller, OperationError, ScanControl, State, bias, logic,
-    refresh::{ProfileEvent, RefreshError, check},
+    Controller, ScanControl, bias,
+    refresh::{ProfileEvent, RefreshError},
 };
-use crate::{
-    Frame,
-    explicit_frame::cadence::CycleReport,
-    refresh_plan::{FULL_FRAMES, FrameStep, full_step},
-    timing::{self, Step},
-};
+#[cfg(any(test, feature = "diagnostics"))]
+use super::{OperationError, State, logic};
+#[cfg(test)]
+use crate::refresh_plan::FULL_FRAMES;
+#[cfg(any(test, feature = "diagnostics"))]
+use crate::timing;
+use crate::timing::Step;
+use crate::{Frame, explicit_frame::cadence::CycleReport, refresh_plan::FrameStep};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 #[cfg(any(test, feature = "diagnostics"))]
@@ -125,7 +129,7 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
 }
 
 impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
-    fn verify_output_current(&mut self) -> Result<(), bias::Error<I::Error>> {
+    pub(super) fn verify_output_current(&mut self) -> Result<(), bias::Error<I::Error>> {
         let result = {
             let Self {
                 bus, supervision, ..
@@ -144,7 +148,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         result
     }
 
-    fn set_scan_spv_current(&mut self, high: bool) -> Result<(), bias::Error<I::Error>> {
+    pub(super) fn set_scan_spv_current(&mut self, high: bool) -> Result<(), bias::Error<I::Error>> {
         if self.spv_plan.is_none() {
             return Err(bias::Error::ControlMismatch);
         }
@@ -199,86 +203,13 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         result
     }
 
-    fn arm_supervision(&mut self) -> Option<Result<(), SupervisionError<I::Error>>> {
+    pub(super) fn arm_supervision(&mut self) -> Option<Result<(), SupervisionError<I::Error>>> {
         let Self {
             bus, supervision, ..
         } = self;
         supervision
             .inner_mut()
             .map(|supervisor| supervisor.arm(bus).map(|_| ()))
-    }
-
-    fn explicit_start<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        now_ms: &mut impl FnMut() -> u64,
-        now_us: &mut impl FnMut() -> u64,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        if self.state != State::Idle {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        self.state = State::Faulted;
-        let power_up_tx_start = self.bus.transactions();
-        logic::enable_for_refresh(&mut self.bus, delay, &mut *now_ms)
-            .map_err(OperationError::Logic)?;
-        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Bias {
-                primary: bias::Error::Logic(primary),
-                cleanup,
-            });
-        }
-        if let Err(primary) = self.scan.optical_configure() {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Transport { primary, cleanup });
-        }
-        if let Err(primary) = self.scan.optical_route_idle() {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Transport { primary, cleanup });
-        }
-        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Bias {
-                primary: bias::Error::Logic(primary),
-                cleanup,
-            });
-        }
-        if let Err(primary) = self.scan.optical_begin_session() {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Transport { primary, cleanup });
-        }
-        if let Err(primary) = bias::ramp(&mut self.bus, delay, &mut *now_ms) {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Bias { primary, cleanup });
-        }
-        let arm_tx_start = self.bus.transactions();
-        let arm_start = now_us();
-        let arm_result = self.arm_supervision();
-        let arm_us = now_us().saturating_sub(arm_start);
-        self.transactions.arm = self.bus.transactions().saturating_sub(arm_tx_start);
-        self.transactions.arm_us = arm_us;
-        if let Some(Err(primary)) = arm_result {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Supervision { primary, cleanup });
-        }
-        let output_result = {
-            let Self {
-                bus, supervision, ..
-            } = self;
-            match supervision.inner_mut() {
-                Some(supervisor) => bias::enable_output_armed(bus, supervisor),
-                None => bias::enable_output(bus),
-            }
-        };
-        if let Err(primary) = output_result {
-            let cleanup = self.cleanup(delay, &mut *now_ms, &mut *now_us);
-            return Err(OperationError::Bias { primary, cleanup });
-        }
-        self.transactions.power_up = self.bus.transactions().saturating_sub(power_up_tx_start);
-        self.bus.mark_verified();
-        self.spv_plan = super::super::expander::SpvPlan::from_verified(&self.bus);
-        self.state = State::On;
-        Ok(())
     }
 
     /// One blocking powered refresh under a single verified power cycle.
@@ -303,242 +234,27 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
     ) -> Result<CycleReport, RefreshError<I::Error, T::Error>> {
         observe(ProfileEvent::Begin);
         self.transactions = super::refresh::TransactionProfile::default();
-        let refresh_tx_start = self.bus.transactions();
-        self.explicit_start(delay, &mut now_ms, &mut now_us)
-            .map_err(RefreshError::Start)?;
-        let started = now_ms();
-        let session_us = now_us();
-        observe(ProfileEvent::ScanBegin);
-        let mut cycle = CycleReport {
-            min_margin_us: u64::MAX,
-            uniform_range_us: [u64::MAX, 0],
-            image_range_us: [u64::MAX, 0],
-            ..Default::default()
+        let mut machine = RefreshMachine::<I::Error, T::Error>::new();
+        let result = loop {
+            match machine.poll(
+                self,
+                frame,
+                delay,
+                &mut now_ms,
+                &mut now_us,
+                &mut observe,
+                &mut |_| {},
+            ) {
+                ResumeStep::Wait(wait) => delay.delay_ms(wait.milliseconds),
+                ResumeStep::Done(result) => break result,
+            }
         };
-        let mut rail_before_tx = 0u32;
-        let mut setup_tx = 0u32;
-        let mut spv_tx = 0u32;
-        let mut rows_tx = 0u32;
-        let mut settle_tx = 0u32;
-        let mut rail_after_tx = 0u32;
-        let simple_scan = self.supervision.simple_scan();
-        for index in 0..FULL_FRAMES {
-            if let Err(reason) = check(started, now_ms()) {
-                return Err(RefreshError::Deadline {
-                    completed: index,
-                    reason,
-                    cleanup: self.cleanup(delay, &mut now_ms, &mut now_us),
-                });
-            }
-            let step = full_step(index).expect("fixed refresh plan");
-            let image = matches!(step, FrameStep::Image(_));
-            observe(ProfileEvent::FrameBegin(!image));
-            let frame_us_start = now_us();
-            self.state = State::Faulted;
-            let frame_tx_start = self.bus.transactions();
-            if index == 0 && !simple_scan {
-                if let Err(primary) = self.verify_output_current() {
-                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                    return Err(RefreshError::Frame {
-                        index,
-                        step,
-                        primary: OperationError::Bias { primary, cleanup },
-                    });
-                }
-                rail_before_tx = rail_before_tx
-                    .saturating_add(self.bus.transactions().saturating_sub(frame_tx_start));
-                observe(ProfileEvent::RailBeforeDone);
-            }
-            let setup_tx_start = self.bus.transactions();
-            if let Err(primary) = self.scan.optical_begin_frame() {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Transport { primary, cleanup },
-                });
-            }
-            if let Err(primary) = self.scan.optical_prepare_frame(frame, step) {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Transport { primary, cleanup },
-                });
-            }
-            for &vertical in timing::FRAME_START {
-                if let Step::Spv(high) = vertical {
-                    observe(ProfileEvent::SpvStart);
-                    let spv_tx_start = self.bus.transactions();
-                    let result = self.set_scan_spv_current(high);
-                    spv_tx =
-                        spv_tx.saturating_add(self.bus.transactions().saturating_sub(spv_tx_start));
-                    observe(ProfileEvent::SpvEnd);
-                    if let Err(primary) = result {
-                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                        return Err(RefreshError::Frame {
-                            index,
-                            step,
-                            primary: OperationError::Bias { primary, cleanup },
-                        });
-                    }
-                } else if let Err(primary) = self.scan.optical_direct_step(vertical) {
-                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                    return Err(RefreshError::Frame {
-                        index,
-                        step,
-                        primary: OperationError::Transport { primary, cleanup },
-                    });
-                }
-            }
-            if let Err(primary) = self.scan.optical_end_vertical() {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Transport { primary, cleanup },
-                });
-            }
-            observe(ProfileEvent::RowsStart);
-            setup_tx =
-                setup_tx.saturating_add(self.bus.transactions().saturating_sub(setup_tx_start));
-            let rows_tx_start = self.bus.transactions();
-            let rows_result = {
-                let Self {
-                    scan, supervision, ..
-                } = self;
-                let mut checkpoint = || {
-                    supervision
-                        .inner_mut()
-                        .is_some_and(|s| s.line_check(MonitorPhase::Transport).is_some())
-                };
-                scan.optical_run_rows(frame, step, index, &mut cycle, &mut checkpoint)
-            };
-            if let Err(primary) = rows_result {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Transport { primary, cleanup },
-                });
-            }
-            observe(ProfileEvent::RowsEnd);
-            rows_tx = rows_tx.saturating_add(self.bus.transactions().saturating_sub(rows_tx_start));
-            let settle_tx_start = self.bus.transactions();
-            for &settle in timing::FRAME_SETTLE {
-                if let Err(primary) = self.scan.optical_direct_step(settle) {
-                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                    return Err(RefreshError::Frame {
-                        index,
-                        step,
-                        primary: OperationError::Transport { primary, cleanup },
-                    });
-                }
-            }
-            observe(ProfileEvent::BodyDone);
-            settle_tx =
-                settle_tx.saturating_add(self.bus.transactions().saturating_sub(settle_tx_start));
-            let rail_after_tx_start = self.bus.transactions();
-            if !simple_scan && let Err(primary) = self.verify_output_current() {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(RefreshError::Frame {
-                    index,
-                    step,
-                    primary: OperationError::Bias { primary, cleanup },
-                });
-            }
-            self.state = State::On;
-            let frame_us = now_us().saturating_sub(frame_us_start);
-            let range = if image {
-                &mut cycle.image_range_us
-            } else {
-                &mut cycle.uniform_range_us
-            };
-            range[0] = range[0].min(frame_us);
-            range[1] = range[1].max(frame_us);
-            cycle.frames += 1;
-            observe(ProfileEvent::FrameDone);
-            if !simple_scan {
-                rail_after_tx = rail_after_tx
-                    .saturating_add(self.bus.transactions().saturating_sub(rail_after_tx_start));
-            }
+        if result.is_ok() {
+            observe(ProfileEvent::Finished);
         }
-        if let Err(reason) = check(started, now_ms()) {
-            return Err(RefreshError::Deadline {
-                completed: FULL_FRAMES,
-                reason,
-                cleanup: self.cleanup(delay, &mut now_ms, &mut now_us),
-            });
-        }
-        self.transactions.rail_before = rail_before_tx;
-        self.transactions.setup = setup_tx;
-        self.transactions.spv = spv_tx;
-        self.transactions.rows = rows_tx;
-        self.transactions.settle = settle_tx;
-        self.transactions.rail_after = rail_after_tx;
-        cycle.elapsed_us = now_us().saturating_sub(session_us);
-        observe(ProfileEvent::ScanEnd);
-        self.finish_explicit(delay, &mut now_ms, &mut now_us)
-            .map_err(RefreshError::Finish)?;
-        self.transactions.total = self.bus.transactions().saturating_sub(refresh_tx_start);
-        observe(ProfileEvent::Finished);
-        Ok(cycle)
+        result
     }
 
-    #[inline(never)]
-    fn finish_explicit<D: DelayNs>(
-        &mut self,
-        delay: &mut D,
-        mut now_ms: impl FnMut() -> u64,
-        mut now_us: impl FnMut() -> u64,
-    ) -> Result<(), OperationError<I::Error, T::Error>> {
-        if self.state != State::On {
-            return Err(OperationError::InvalidState(self.state));
-        }
-        if self.supervision.simple_scan() {
-            let final_audit_tx_start = self.bus.transactions();
-            if let Err(primary) = self.verify_output_current() {
-                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-                return Err(OperationError::Bias { primary, cleanup });
-            }
-            self.transactions.rail_after =
-                self.bus.transactions().saturating_sub(final_audit_tx_start);
-        }
-        // The final frame's post-frame check is the last full live audit
-        // (no expander/PMIC write follows it). Sample the IRQ line and sticky
-        // flag again immediately before suppression and shutdown.
-        let final_event = self
-            .supervision
-            .inner_mut()
-            .and_then(|supervisor| supervisor.line_check(MonitorPhase::FinalCheck));
-        if let Some(evidence) = final_event {
-            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-            return Err(OperationError::Supervision {
-                primary: SupervisionError::Monitor(MonitorFault::UnexpectedEvent(evidence)),
-                cleanup,
-            });
-        }
-        let shutdown_tx_start = self.bus.transactions();
-        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
-        self.transactions.shutdown = self.bus.transactions().saturating_sub(shutdown_tx_start);
-        self.transactions.disarm = cleanup.disarm_tx;
-        self.transactions.disarm_us = cleanup.disarm_us;
-        if !cleanup.verified() {
-            return Err(OperationError::Shutdown(cleanup));
-        }
-        if !cleanup.monitor.events_clean() {
-            let evidence = cleanup.monitor.first_event.unwrap_or_default();
-            return Err(OperationError::Supervision {
-                primary: SupervisionError::Monitor(MonitorFault::UnexpectedEvent(evidence)),
-                cleanup,
-            });
-        }
-        if let Err(primary) = self.scan.optical_end_session() {
-            return Err(OperationError::Transport { primary, cleanup });
-        }
-        self.state = State::Idle;
-        Ok(())
-    }
     /// Routed logic-only self-check for the powered explicit engine. Enables
     /// only the 3.3 V logic supply and clock gate, never bias, OE, GMODE or
     /// SPV; every attempt ends Faulted with checked cleanup. The image frame
@@ -784,7 +500,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::power::lifecycle::tests::{Bus, Delay, Event, FixtureLine, FixtureShared};
     use crate::power::supervision::{IrqLine, LineObservation, SelectedSupervision};
@@ -792,7 +508,7 @@ mod tests {
     use embedded_hal::i2c::ErrorKind;
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    enum Fail {
+    pub(crate) enum Fail {
         Configure,
         Route,
         BeginSession,
@@ -804,9 +520,9 @@ mod tests {
         EndSession,
     }
 
-    struct MockOptical<'a> {
+    pub(crate) struct MockOptical<'a> {
         event: &'a Cell<Option<Event>>,
-        fail: Option<Fail>,
+        pub(crate) fail: Option<Fail>,
         configure_calls: usize,
         route_calls: usize,
         session_calls: usize,
@@ -826,7 +542,7 @@ mod tests {
     }
 
     impl<'a> MockOptical<'a> {
-        fn new(event: &'a Cell<Option<Event>>) -> Self {
+        pub(crate) fn new(event: &'a Cell<Option<Event>>) -> Self {
             Self {
                 event,
                 fail: None,

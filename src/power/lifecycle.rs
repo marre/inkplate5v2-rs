@@ -6,7 +6,9 @@
 use super::{
     Control, Expander, LatchError, Observation, bias, cold_start, containment, deassert_latch,
     expander::SpvPlan,
-    inspect, logic, recovery, standby,
+    inspect, logic, recovery,
+    resume::Step,
+    standby,
     supervision::{
         DisarmReport, IrqLine, NoIrq, RestoreError, SelectedSupervision, SupervisionError,
     },
@@ -53,6 +55,30 @@ pub(crate) struct Cleanup<I, T> {
     pub(crate) power: Result<recovery::RecoveryReport<I>, containment::StartError<I>>,
 }
 
+pub(crate) struct CleanupPrelude<I, T> {
+    suppress: Result<(), SuppressError<I>>,
+    monitor: DisarmReport<I>,
+    disarm_tx: u32,
+    disarm_us: u64,
+    transport: Result<(), T>,
+}
+
+impl<I, T> CleanupPrelude<I, T> {
+    pub(crate) fn finish(
+        self,
+        power: Result<recovery::RecoveryReport<I>, containment::StartError<I>>,
+    ) -> Cleanup<I, T> {
+        Cleanup {
+            suppress: self.suppress,
+            monitor: self.monitor,
+            disarm_tx: self.disarm_tx,
+            disarm_us: self.disarm_us,
+            transport: self.transport,
+            power,
+        }
+    }
+}
+
 impl<I, T> Cleanup<I, T> {
     pub(crate) fn verified(&self) -> bool {
         self.suppress.is_ok()
@@ -66,6 +92,9 @@ impl<I, T> Cleanup<I, T> {
 }
 
 type RecoveryResult<I, T> = Result<Cleanup<I, T>, OperationError<I, T>>;
+type RecoverStart<I, T> = (CleanupPrelude<I, T>, recovery::RecoveryMachine<I>);
+type RecoverStartResult<Ie, Te> = Result<RecoverStart<Ie, Te>, OperationError<Ie, Te>>;
+type RecoverStep<Ie> = Step<Result<recovery::RecoveryReport<Ie>, containment::StartError<Ie>>>;
 
 #[derive(Debug)]
 pub(crate) enum InitError<I, T> {
@@ -180,6 +209,24 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         Ok(())
     }
 
+    pub(crate) fn begin_recover(
+        &mut self,
+        now_us: impl FnMut() -> u64,
+    ) -> RecoverStartResult<I::Error, T::Error> {
+        if self.state != State::On && self.state != State::Faulted {
+            return Err(OperationError::InvalidState(self.state));
+        }
+        Ok((self.begin_cleanup(now_us), recovery::RecoveryMachine::new()))
+    }
+
+    pub(crate) fn poll_recovery(
+        &mut self,
+        machine: &mut recovery::RecoveryMachine<I::Error>,
+        now_ms: &mut impl FnMut() -> u64,
+    ) -> RecoverStep<I::Error> {
+        machine.poll(&mut self.bus, now_ms)
+    }
+
     /// Recovery is explicit and never rearms a faulted controller.
     /// No blind writes on an uninitialized or unknown retained board.
     pub(crate) fn recover<D: DelayNs>(
@@ -207,9 +254,19 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         &mut self,
         delay: &mut D,
         now_ms: impl FnMut() -> u64,
-        mut now_us: impl FnMut() -> u64,
+        now_us: impl FnMut() -> u64,
         quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
     ) -> Cleanup<I::Error, T::Error> {
+        let prelude = self.begin_cleanup_with(now_us, quiesce);
+        let power = recovery::recover(&mut self.bus, delay, now_ms);
+        prelude.finish(power)
+    }
+
+    pub(crate) fn begin_cleanup_with(
+        &mut self,
+        mut now_us: impl FnMut() -> u64,
+        quiesce: impl FnOnce(&mut T) -> Result<(), T::Error>,
+    ) -> CleanupPrelude<I::Error, T::Error> {
         self.state = State::Faulted;
         self.spv_plan = None;
         self.bus.invalidate();
@@ -265,15 +322,20 @@ impl<I: I2c, T: ScanControl, L: IrqLine> Controller<I, T, L> {
         } else {
             scan.quiesce()
         };
-        let power = recovery::recover(bus, delay, now_ms);
-        Cleanup {
+        CleanupPrelude {
             suppress,
             monitor,
             disarm_tx,
             disarm_us,
             transport,
-            power,
         }
+    }
+
+    pub(crate) fn begin_cleanup(
+        &mut self,
+        now_us: impl FnMut() -> u64,
+    ) -> CleanupPrelude<I::Error, T::Error> {
+        self.begin_cleanup_with(now_us, ScanControl::quiesce)
     }
 }
 
@@ -282,5 +344,8 @@ pub(crate) mod refresh;
 #[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
 pub(crate) mod optical;
 
+#[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
+pub(crate) mod operation;
+
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

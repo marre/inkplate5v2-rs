@@ -13,7 +13,7 @@ Target dependencies are pinned to `esp-hal = "=1.3.0"` and
 `esp-bootloader-esp-idf = "=0.7.0"` (crates.io). The opt-in `embassy` feature
 also pins `esp-rtos = "=0.5.0"` (`esp32`, `embassy`), `embassy-executor =
 "=0.10.0"` and `embassy-time = "=0.5.2"` (`tick-hz-1_000_000`) for the
-single-core compatibility example; see [Embassy compatibility](embassy.md).
+single-core compatibility and async display examples; see [Embassy compatibility](embassy.md) and [async display](async-display.md). The async display core adds no runtime dependency: it uses the already pinned `embedded_hal::delay::DelayNs` and application-supplied timer/clock traits.
 esp-hal 1.3.0 includes the
 classic-ESP32 WDT-3.15 cache-livelock workaround; the BSP enables
 `esp-hal/rt` so its handler is linked. Record the resolved PAC/toolchain and
@@ -41,6 +41,7 @@ cargo +esp build --release --example demo --features demo --target xtensa-esp32-
 cargo +esp build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 CI (`.github/workflows/ci.yml`) is authoritative. Pin/record actual

@@ -27,6 +27,10 @@ use esp_hal::{
 
 type PowerController<'d> = Controller<I2c<'d, Blocking>, ScanSlot<'d>, TargetIrqLine<'d>>;
 
+pub(crate) type BoardI2c<'d> = I2c<'d, Blocking>;
+pub(crate) type BoardScan<'d> = ScanSlot<'d>;
+pub(crate) type BoardLine<'d> = TargetIrqLine<'d>;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoardState {
     Uninitialized,
@@ -209,6 +213,21 @@ impl<'d> Inkplate5V2<'d> {
     /// The display borrows the entire board, including its shared bus.
     pub fn display(&mut self) -> Display<'_, 'd> {
         Display { board: self }
+    }
+
+    pub(crate) fn into_worker_controller(self) -> Result<PowerController<'d>, (BoardState, Self)> {
+        let state = self.state();
+        if state != BoardState::Idle {
+            return Err((state, self));
+        }
+        let mut board = self;
+        match board.owned.take() {
+            Some(Owned::Controller(controller)) => Ok(controller),
+            other => {
+                board.owned = other;
+                Err((state, board))
+            }
+        }
     }
 }
 

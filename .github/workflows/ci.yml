@@ -43,3 +43,5 @@ jobs:
         run: cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build diagnostics Embassy demo
         run: cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build Embassy async display demo
+        run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core

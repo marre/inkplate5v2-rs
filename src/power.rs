@@ -380,11 +380,11 @@ mod tests {
     }
 }
 
-mod containment;
+pub(crate) mod containment;
 
-mod discharge;
+pub(crate) mod discharge;
 
-mod recovery;
+pub(crate) mod recovery;
 
 mod cold_start;
 
@@ -403,7 +403,7 @@ mod pgood;
 
 mod expander;
 
-mod resume;
+pub(crate) mod resume;
 
 #[cfg(any(test, feature = "diagnostics"))]
 pub(crate) mod fixture;

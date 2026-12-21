@@ -329,6 +329,10 @@ physical/async/analog gates are not claimed. The maintainer accepted the
 deferred-fault coverage trade-off with no in-scan heartbeat/further routine
 reads ([PGOOD supervision](pgood-supervision.md)).
 
+## Resumable lifecycle and async display (issue #88 steps 2-3)
+
+The restartable wait machines, refresh operation state machine, bounded worker/client storage and async display API were originally written for this repository under Apache-2.0. They compose and call the existing BSP power/optical/scan code rather than copying third-party code. `embedded_hal::delay::DelayNs` is an already pinned dependency; no new third-party source was copied or mechanically ported, and the Embassy example stays an integration adapter over the pinned runtime crates recorded above.
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived
