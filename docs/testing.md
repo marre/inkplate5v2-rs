@@ -55,6 +55,40 @@ coverage that the default board selection uses simple IRQ with tokens and
 retains polling without them. Current host count: 153 library + 8 integration
 tests (161 per feature run).
 
+## esp-hal 1.3.0 migration gate (issue #89 stage 1)
+
+The dependency is now esp-hal 1.3.0 / esp-bootloader-esp-idf 0.7.0 with the
+WDT-3.15 workaround linked (`esp-hal/rt`); see
+[migration evidence](evidence/esp-hal-1.3-migration/README.md). Stage 1 is
+single-core only. It requires:
+
+1. Exact dependency/feature/lock audit and ELF symbols for
+   `__naked_level_4_interrupt`, `sym_livelock_state/saved` and the default
+   level-4 handler in `.rwtext`, with our `now_us`/fill/GPIO ISR still in IRAM.
+2. Green `cargo fmt`/Clippy/tests and all three ESP32 builds, with app/IRAM
+   size and layout deltas recorded against `#99`.
+3. The staged single-core device checks in the procedure below (fixture,
+   logic NORMAL/INVERT, same-ELF POLLED vs IRQ) and then separately authorized
+   powered normal/invert/repeat plus optical confirmation on the exact final
+   ELF.
+
+Local host/target/ELF checks pass. On the exact diagnostics ELF
+`2dd21be1…` (app 209,216 B), fresh boot reported 4 MiB PSRAM Normal, both
+probes passed and `Initialize: Ok`; the panel-off P1.7/GPIO34 fixture, routed
+logic NORMAL/INVERT under IRQ selection, and a logic NORMAL run under POLLED
+selection all passed with terminal Faulted and verified cleanup
+([migration evidence](evidence/esp-hal-1.3-migration/README.md)). The
+separately authorized powered runs also passed: diagnostics POLLED
+2,501,977-2,509,053 us (scan 1,722,107-1,722,223, max refill 1,590-1,591 us,
+min margin 250-251 us) and IRQ 2,284,538-2,291,737 us (scan
+1,491,776-1,491,810, max refill 1,591 us, min margin 248-249 us, zero events),
+plus ordinary normal/invert/repeat at 2,286,422 / 2,286,480 / 2,293,597 us;
+all nine refreshes returned Ok with verified shutdown and Idle. The operator
+visually confirmed the normal/inverted output (visual acceptance only, not an
+optical or analog measurement). The workaround is linked but dormant
+without an APP core; runtime multicore activation, stress and latency
+measurement are the separate stage-2 qualification and are not claimed.
+
 ## Device procedure (exact ELF)
 
 1. Record source commit, clean archive of the release ELF/Cargo.lock and tool
@@ -195,7 +229,8 @@ physical/async/analog gates (#85) are unchanged
 No oscilloscope or logic analyzer is available; digital PGOOD/PMIC and
 expander checks are not analog rail or pulse-width measurements. The ED052TC4
 XSTL hold upper bound remains unresolved ([panel timing](panel-timing.md)).
-The 30 s watchdog is not fed inside refresh, but timeout/reset behavior under
-bias is unverified. Temperature range, endurance, repeated boots,
-Wi-Fi/interrupt coexistence and deep-sleep behavior remain open. Do not claim
-release or electrical qualification from these checks.
+The 30 s RTC watchdog is not fed inside refresh, but timeout/reset behavior
+under bias is unverified; an RTC `ResetSystem` does not prove panel power-down.
+Temperature range, endurance, repeated boots, Wi-Fi/interrupt coexistence and
+deep-sleep behavior remain open. Do not claim release or electrical
+qualification from these checks.

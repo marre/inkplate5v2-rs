@@ -9,6 +9,14 @@ Read [AGENTS.md](../AGENTS.md), [architecture](architecture.md),
 
 ## Environment and checks
 
+Target dependencies are pinned to `esp-hal = "=1.3.0"` and
+`esp-bootloader-esp-idf = "=0.7.0"` (crates.io). esp-hal 1.3.0 includes the
+classic-ESP32 WDT-3.15 cache-livelock workaround; the BSP enables
+`esp-hal/rt` so its handler is linked. Record the resolved PAC/toolchain and
+archive the exact `Cargo.lock` with any hardware evidence. Do not use the
+TIMG1 watchdog when PSRAM is mapped and the APP core runs; see
+[ESP32 guidelines](esp32-guidelines.md).
+
 Host uses stable Rust edition 2024, rustfmt and Clippy:
 
 ```sh
@@ -19,7 +27,8 @@ cargo test
 cargo test --lib --tests --features diagnostics
 ```
 
-Target requires the Xtensa Rust toolchain via `espup`:
+Target requires the Xtensa Rust toolchain via `espup` (currently
+1.100.0-nightly, matching esp-hal 1.3.0's MSRV):
 
 ```sh
 . "$HOME/export-esp.sh"

@@ -31,9 +31,31 @@
   promoted. Simplified hybrid policy proposed for separate review
   ([PGOOD supervision](pgood-supervision.md),
   [evidence](evidence/pgood-fixture-ab/README.md)).
+- Issue #89 stage 1 (in progress): migrated to esp-hal 1.3.0 /
+  esp-bootloader-esp-idf 0.7.0, enabling the classic-ESP32 WDT-3.15
+  cache-livelock workaround through `esp-hal/rt`; moved the demo from the
+  TIMG1 watchdog to the independent 30 s RTC WDT, and explicitly selected
+  `PsramVaddrMode::Normal` after the 1.3.0 default changed to `LowHigh`.
+  Host/ESP32 builds and the exact-ELF symbol/layout audit pass. On exact ELF
+  `2dd21be1…`, the panel-off P1.7/GPIO34 fixture, logic NORMAL/INVERT under
+  IRQ, logic NORMAL under POLLED, the powered POLLED/IRQ A/B (three refreshes
+  each) and ordinary normal/invert/repeat all passed, and the operator
+  visually confirmed the normal/inverted output. Exact-head CI, Codex review
+  and the separate multicore stage remain
+  ([migration evidence](evidence/esp-hal-1.3-migration/README.md)).
 
 ## Open validation (not new feature scope)
 
+- Issue #89 stage 1: the panel-off fixture, logic NORMAL/INVERT plus polling
+  control, powered same-ELF POLLED/IRQ A/B and ordinary normal/invert/repeat
+  all passed on exact esp-hal 1.3.0 ELFs `2dd21be1`/`d4d71723`, and the
+  operator visually confirmed the normal/inverted output. Exact-head CI and a
+  completed Codex review remain merge gates.
+- Issue #89 stage 2 (separate follow-up): shared-PSRAM/APP-core startup,
+  detached dual-core cache-contention stress, verification that the
+  workaround is active on both cores, measured periodic ISR/livelock latency
+  against the 1,911 us producer window and 255 us minimum margin, and a
+  supported-resource/go-no-go decision. No default multicore promotion.
 - ED052TC4 XSTL hold upper bound conflict: requires scope measurement or
   vendor clarification; see [panel-timing.md](panel-timing.md).
 - Analog rail voltages, physical CL/SPH/LE/CKV/SPV pulse widths, setup/hold

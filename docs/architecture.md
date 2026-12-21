@@ -10,7 +10,11 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
 
 - `Inkplate5V2` owns the display board I2C0/expander/PMIC, I2S1/DMA
   peripheral guards and all display pads. The application retains unused
-  peripherals, allocates the PSRAM framebuffer and supervises watchdog/reset.
+  peripherals, allocates the PSRAM framebuffer, owns `CPU_CTRL` and supervises
+  watchdog/reset. `TIMG0` remains the HAL LACT monotonic timer.
+  The application must not use the `TIMG1` watchdog when the selected HAL's
+  cache-livelock workaround can run (PSRAM mapped and APP core running); the
+  demo uses the independent RTC WDT instead.
 - One internal I2C owner (400 kHz) and one expander/PMIC state machine; no
   raw bus, release or power API is public. `Expander<I>` serializes every
   bus transaction and tracks desired/confirmed/observed register state,
@@ -24,6 +28,18 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
 - Blocking full refresh only: no partial refresh, async engine, other panels
   or generic transport abstraction. `diagnostics` is an opt-in build surface,
   not a second driver.
+
+## Timer, watchdog and interrupt ownership
+
+| Resource | Owner | Notes |
+| --- | --- | --- |
+| TIMG0 / LACT | HAL monotonic timer | Backs `Instant`; not claimed by the BSP or demo. |
+| TIMG1 WDT stage 0 + CPU interrupt 24 | esp-hal 1.3.0 cache-livelock workaround | Active only while PSRAM is mapped and the APP core runs; 20 ms level-4 interrupt. The application must not use the TIMG1 watchdog in that mode. |
+| RTC WDT | Application reset supervisor | Demo uses 30 s stage-0 `ResetSystem`, fed only at idle command boundaries. A reset is not proof of panel power-down. |
+| GPIO34 / IO_MUX | BSP only when optional IRQ tokens are supplied | One HAL GPIO dispatcher at default priority 1 (CPU interrupt 1), not level-4 interrupt 24; IRAM sticky ISR clears only the owned status bit. |
+| CPU_CTRL / PSRAM | Application | The BSP never starts or parks a core and only borrows the framebuffer region. |
+| I2C0, expander, PMIC | BSP | One serialized owner and checked power lifecycle. |
+| I2S1 + DMA_I2S1 + display pads | BSP | HAL clock guards retained; register access isolated in the private transport. |
 
 ## Modules
 

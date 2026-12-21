@@ -24,7 +24,7 @@ The project aims to distribute its original code under Apache-2.0. Compatible th
 | --- | --- | --- |
 | [EPDPi fork PR #5](https://github.com/marre/epdpi/pull/5) | Hardware regression baseline, observed results | No source import authorized |
 | [FastEPD](https://github.com/bitbank2/FastEPD) | Candidate compatible algorithms or board support | Verify exact source revision and notices before reuse |
-| [esp-hal](https://github.com/esp-rs/esp-hal) | Hardware dependency and documented interfaces | Audit version/license before adding |
+| [esp-hal 1.3.0](https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.3.0) | Hardware dependency and documented interfaces | MIT OR Apache-2.0; crates.io checksum `e4674fd3…f88f`; no local patch |
 | [embedded-graphics](https://github.com/embedded-graphics/embedded-graphics) | Graphics interfaces | Audit version/license before adding |
 | [Soldered Inkplate Arduino library](https://github.com/SolderedElectronics/Inkplate-Arduino-library) | Hardware reference only | No code/table import authorized |
 | [Soldered Inkplate MicroPython](https://github.com/SolderedElectronics/Inkplate-micropython/tree/7496fca35f6ccce1acccb6efdf4bce5a15e42df9) | Waveform data; candidate hardware reference | MIT; waveform imported with original license notice |
@@ -49,7 +49,11 @@ New Apache-2.0 implementation from the documented image contract in docs/api.md,
 
 ## Typed resource binding
 
-New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses the pinned esp-hal revision 7d89defe15b838fd0171f168c84c5d684748b65a as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
+New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses esp-hal 1.3.0 (crates.io, exact pin; release commit `7d67ff7`) as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
+
+## esp-hal 1.3.0 dependency and WDT-3.15 workaround
+
+Original Apache-2.0 dependency migration and ownership documentation (issue #89 stage 1), not imported source. The optional Xtensa dependency moves from the reviewed git revision `7d89def` to the published esp-hal 1.3.0 and esp-bootloader-esp-idf 0.7.0 crates (MIT OR Apache-2.0). The BSP enables `esp-hal/rt` so the upstream classic-ESP32 cache-livelock workaround handler is linked; it adds no HAL patch and copies no HAL code. The upstream workaround (`esp-hal/src/soc/esp32/cache_livelock.rs`, `esp_config.yml`, PR #6821) is used through its documented dependency interface and is attributed to esp-hal. It owns TIMG1 watchdog stage 0 and level-4 CPU interrupt 24 only while PSRAM is mapped and the APP core runs; the demo therefore uses the independent RTC WDT for reset supervision. The workaround restores CPU progress but does not guarantee DMA deadlines, and a watchdog reset is not proof of panel power-down. Source/feature/ELF audit is local; runtime multicore and powered validation are separate gates. Exact checksums and hashes are in [the migration evidence](evidence/esp-hal-1.3-migration/README.md).
 
 ## Logical row encoder
 
@@ -137,8 +141,8 @@ Original Apache-2.0 code in src/explicit_frame.rs and the private
 transport/registers/explicit.rs module. Reuses this repository's
 Apache-2.0 waveform encoder and #65/#69 local I2S profile concepts;
 no EPDPi or vendor C/C++ code imported. Descriptor layout and allocation
-use the pinned esp-hal public unstable DmaDescriptor and DMA allocation
-macros at 7d89defe15b838fd0171f168c84c5d684748b65a; no HAL patch.
+use the esp-hal 1.3.0 public unstable DmaDescriptor and DMA allocation
+macros; no HAL patch.
 See docs/explicit-frame-engine.md for evidence and unvalidated assumptions.
 
 ## Explicit uniform logic-only qualification
@@ -209,7 +213,8 @@ pages 9–13, SHA-256
 Original Apache-2.0 code and documentation derived from the classic
 [ESP32 TRM v5.9 chapter 22](https://documentation.espressif.com/esp32_technical_reference_manual_en.pdf)
 (registers 22.15, 22.21, 22.24, 22.28, 22.35 and section 22.6.2), the
-pinned esp-hal revision `7d89defe15b838fd0171f168c84c5d684748b65a` and its
+esp-hal interfaces reviewed at `7d89def` and revalidated at the current
+1.3.0 release for the unchanged classic-ESP32 I2S v1 path, and
 [PR #6641](https://github.com/esp-rs/esp-hal/pull/6641), Espressif
 I80-over-I2S sources at ESP-IDF v4.4.8
 (`components/esp_lcd/src/esp_lcd_panel_io_i2s.c`) and v5.4.2
@@ -241,8 +246,8 @@ Original Apache-2.0 implementation (issue #87) in
 their host tests. Derived from the NXP PCAL6416A Rev. 7.1 register semantics
 (sections 7.4.6–7.4.10, 7.7–7.8 and 8.2), TI TPS65186 SLVSB04A PG/nINT
 behavior, the documented V1.1.0 board map (JP6/GPIO34, R48 10 kΩ INT pull-up)
-and the pinned esp-hal public GPIO/Io/PAC interfaces at
-`7d89defe15b838fd0171f168c84c5d684748b65a`. The expander owner tracks
+and the esp-hal 1.3.0 public GPIO/Io/PAC interfaces (reviewed initially at
+`7d89def`, unchanged for this path). The expander owner tracks
 desired/confirmed/observed state, always performs fresh masked read-modify-
 write/readback, invalidates uncertain state and preserves unrelated bits.
 The supervision state machine adds input latch/mask/pull ownership,
