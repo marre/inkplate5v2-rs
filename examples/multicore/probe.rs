@@ -4,6 +4,8 @@
 
 pub const HALF_WORDS: usize = 2 * 1024 * 1024 / 4;
 pub const CHUNK_WORDS: usize = 1024;
+pub const SHARED_WORDS: usize = 64 * 1024 / 4;
+pub const PRO_WORDS: usize = HALF_WORDS - SHARED_WORDS;
 pub const PASSES: u32 = 8;
 pub const SOAK_WINDOWS: u32 = 60;
 pub const SOAK_WINDOW_MS: u64 = 5_000;
@@ -34,7 +36,14 @@ pub enum Operation {
     Deadline,
 }
 
-pub fn command(line: &[u8]) -> Option<(Mode, Operation)> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mapping {
+    Normal,
+    Evenodd,
+    LowHigh,
+}
+
+pub fn command(line: &[u8]) -> Option<(Mode, Operation, Mapping)> {
     let line = core::str::from_utf8(line).ok()?;
     let mut parts = line.split_ascii_whitespace();
     if parts.next()? != "ARM" {
@@ -58,10 +67,17 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation)> {
         "DEADLINE" => Operation::Deadline,
         _ => return None,
     };
+    let mapping = match (mode, parts.next()) {
+        (Mode::Single, None) => Mapping::Normal,
+        (Mode::Single, Some(_)) => return None,
+        (_, None | Some("EVENODD")) => Mapping::Evenodd,
+        (_, Some("LOWHIGH")) => Mapping::LowHigh,
+        _ => return None,
+    };
     if parts.next().is_some() {
         return None;
     }
-    Some((mode, operation))
+    Some((mode, operation, mapping))
 }
 
 /// Distinguish every word address in a sweep, and every sweep at an address.
@@ -116,4 +132,15 @@ pub fn sweep(
 
 pub fn progress_ok(mode: Mode, before: u32, after: u32) -> bool {
     !mode.active() || before != after
+}
+
+pub fn verify(words: &[u32], offset: usize, epoch: u32) -> Result<(), usize> {
+    for (i, value) in words.iter().enumerate() {
+        // SAFETY: a shared reference to initialized, immutable storage.
+        // Volatile loads ensure a real memory-access workload.
+        if unsafe { core::ptr::read_volatile(value) } != word(offset + i, epoch) {
+            return Err(offset + i);
+        }
+    }
+    Ok(())
 }

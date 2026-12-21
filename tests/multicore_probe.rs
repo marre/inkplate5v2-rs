@@ -4,8 +4,8 @@
 mod probe;
 
 use probe::{
-    CHUNK_WORDS, HALF_WORDS, Mode, Operation, PASSES, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command,
-    progress_ok, sweep, word,
+    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, SHARED_WORDS,
+    SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
 };
 
 #[test]
@@ -91,7 +91,12 @@ fn workload_and_soak_commands_and_progress_contract() {
         (b"ARM SINGLE SOAK", Mode::Single),
         (b"ARM IDLE SOAK", Mode::Idle),
     ] {
-        assert_eq!(command(line), Some((mode, Operation::Soak)));
+        let mapping = if mode == Mode::Single {
+            Mapping::Normal
+        } else {
+            Mapping::Evenodd
+        };
+        assert_eq!(command(line), Some((mode, Operation::Soak, mapping)));
         assert!(progress_ok(mode, u32::MAX, 0));
         assert_eq!(progress_ok(mode, 7, 7), !mode.active());
     }
@@ -108,4 +113,31 @@ fn deadline_fixture_is_separate_from_powered_refresh() {
     );
     assert_eq!(command(b"ARM DEADLINE"), None);
     assert_eq!(command(b"ARM STRESS DEADLINE POWERED"), None);
+}
+
+#[test]
+fn shared_mapping_is_explicit_and_never_uses_normal_with_app() {
+    assert_eq!(
+        command(b"ARM STRESS MEMORY LOWHIGH"),
+        Some((Mode::Stress, Operation::Memory, Mapping::LowHigh))
+    );
+    assert_eq!(
+        command(b"ARM IRQ NORMAL EVENODD"),
+        Some((Mode::Irq, Operation::Normal, Mapping::Evenodd))
+    );
+    assert_eq!(command(b"ARM SINGLE MEMORY LOWHIGH"), None);
+    assert_eq!(command(b"ARM STRESS MEMORY NORMAL"), None);
+    assert_eq!(command(b"ARM STRESS MEMORY LOWHIGH EXTRA"), None);
+}
+
+#[test]
+fn shared_region_is_read_only_and_disjoint_from_mutable_regions() {
+    assert_eq!(PRO_WORDS + SHARED_WORDS, HALF_WORDS);
+    assert_eq!(PRO_WORDS % CHUNK_WORDS, 0);
+    assert_eq!(SHARED_WORDS % CHUNK_WORDS, 0);
+    let mut shared: Vec<_> = (0..SHARED_WORDS).map(|i| word(PRO_WORDS + i, 0)).collect();
+    verify(&shared, PRO_WORDS, 0).unwrap();
+    let last = shared.len() - 1;
+    shared[last] ^= 0x80;
+    assert_eq!(verify(&shared, PRO_WORDS, 0), Err(HALF_WORDS - 1));
 }

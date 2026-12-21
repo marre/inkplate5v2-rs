@@ -30,8 +30,8 @@ use inkplate5v2::{
     WIDTH,
 };
 use probe::{
-    HALF_WORDS, Mode, Operation, PASSES, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
-    sweep, word,
+    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, SHARED_WORDS, SOAK_WINDOW_MS,
+    SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -48,6 +48,7 @@ static APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
 static APP_MAP_EPISODES: AtomicU32 = AtomicU32::new(0);
 static APP_RENDER_MAX: AtomicU32 = AtomicU32::new(0);
 static APP_RENDER_COUNT: AtomicU32 = AtomicU32::new(0);
+static APP_SHARED_COUNT: AtomicU32 = AtomicU32::new(0);
 static IRQ_COUNT: AtomicU32 = AtomicU32::new(0);
 static IRQ_MAX: AtomicU32 = AtomicU32::new(0);
 static APP_MASK: AtomicU32 = AtomicU32::new(0);
@@ -227,6 +228,10 @@ fn peer(mode: Mode, mut irq: SoftwareInterrupt<'static, 2>) -> ! {
         // SAFETY: PRO initialized this disjoint half, relinquished access
         // before publication, and will not reacquire until DONE is acquired.
         let data = unsafe { core::slice::from_raw_parts_mut(ptr, HALF_WORDS) };
+        // SAFETY: the published pointer was derived from the full allocation.
+        // The preceding aligned 64 KiB is immutable for the rest of the run;
+        // it does not overlap either CPU's mutable test region.
+        let shared = unsafe { core::slice::from_raw_parts(ptr.sub(SHARED_WORDS), SHARED_WORDS) };
         let mut epoch = 0u32;
         // First pass verifies PRO -> APP visibility in every dual-core mode.
         loop {
@@ -236,6 +241,11 @@ fn peer(mode: Mode, mut irq: SoftwareInterrupt<'static, 2>) -> ! {
             }
             epoch = epoch.wrapping_add(1);
             EPOCH.store(epoch, Ordering::Release);
+            if verify(shared, PRO_WORDS, 0).is_err() {
+                FAILED.store(true, Ordering::Release);
+                break;
+            }
+            APP_SHARED_COUNT.fetch_add(1, Ordering::Relaxed);
             if mode == Mode::Render && !render(data, epoch) {
                 FAILED.store(true, Ordering::Release);
                 break;
@@ -283,7 +293,7 @@ fn wait(flag: &AtomicBool) -> bool {
     !FAILED.load(Ordering::Acquire)
 }
 
-fn audit(serial: &mut impl Write, mode: Mode) -> bool {
+fn audit(serial: &mut impl Write, mapping: Mapping) -> bool {
     let dport = DPORT::regs();
     let gpio_source = Interrupt::GPIO as usize;
     let _ = writeln!(
@@ -296,7 +306,7 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
     let pro = dport.pro_cache_ctrl().read();
     let app = dport.app_cache_ctrl().read();
     let running = is_running(Cpu::AppCpu);
-    if mode == Mode::Single {
+    if mapping == Mapping::Normal {
         // Do not touch the potentially clock-gated TIMG1 in the control run.
         let _ = writeln!(serial, "Audit: APP={running}; Normal control");
         return !running && !pro.pro_dram_split().bit() && !pro.pro_dram_hl().bit();
@@ -316,6 +326,8 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
     let pro_mask = interrupt_mask();
     let app_mask = APP_MASK.load(Ordering::Relaxed);
     let enabled = wdt.wdt_en().bit();
+    let prescale = regs.wdtconfig1().read().wdt_clk_prescale().bits();
+    let hold = regs.wdtconfig2().read().hold().bits();
     let irq_enabled = regs.int_ena().read().wdt().bit();
     let _ = writeln!(
         serial,
@@ -328,8 +340,26 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
         app.app_dram_hl().bit(),
         wdt.bits()
     );
+    let _ = writeln!(serial, "TIMG1 stage0: prescale={prescale} hold={hold}");
+    let cache_mode_ok = match mapping {
+        Mapping::Normal => false,
+        Mapping::Evenodd => {
+            pro.pro_dram_split().bit()
+                && app.app_dram_split().bit()
+                && !pro.pro_dram_hl().bit()
+                && !app.app_dram_hl().bit()
+        }
+        Mapping::LowHigh => {
+            !pro.pro_dram_split().bit()
+                && !app.app_dram_split().bit()
+                && pro.pro_dram_hl().bit()
+                && app.app_dram_hl().bit()
+        }
+    };
     running
         && enabled
+        && prescale == 1
+        && hold == 1_600_000
         && wdt.wdt_stg0().bits() == 1
         && wdt.wdt_level_int_en().bit()
         && !wdt.wdt_edge_int_en().bit()
@@ -341,10 +371,7 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
         && app_map == 24
         && pro_mask & (1 << 24) != 0
         && app_mask & (1 << 24) != 0
-        && pro.pro_dram_split().bit()
-        && app.app_dram_split().bit()
-        && !pro.pro_dram_hl().bit()
-        && !app.app_dram_hl().bit()
+        && cache_mode_ok
 }
 
 #[main]
@@ -444,12 +471,12 @@ fn main() -> ! {
 
     let _ = writeln!(
         serial,
-        "ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE|DEADLINE>"
+        "ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE|DEADLINE> [EVENODD|LOWHIGH]"
     );
     let mut line = [0u8; 64];
     let mut len = 0usize;
     let mut overflow = false;
-    let (mode, operation) = loop {
+    let (mode, operation, mapping) = loop {
         rtc.rwdt.feed();
         if !serial.read_ready() {
             delay.delay_millis(1);
@@ -463,10 +490,10 @@ fn main() -> ! {
         match byte[0] {
             b'\r' | b'\n' => {
                 if !overflow
-                    && let Some((mode, operation)) = command(&line[..len])
+                    && let Some((mode, operation, mapping)) = command(&line[..len])
                     && (operation != Operation::Fixture || use_irq)
                 {
-                    break (mode, operation);
+                    break (mode, operation, mapping);
                 }
                 let _ = writeln!(serial, "Rejected command (fixture requires IRQ)");
                 len = 0;
@@ -481,7 +508,7 @@ fn main() -> ! {
     };
     let _ = writeln!(
         serial,
-        "Mode={mode:?} operation={operation:?} IRQ={use_irq}"
+        "Mode={mode:?} operation={operation:?} IRQ={use_irq} mapping={mapping:?}"
     );
     rtc.rwdt.feed();
     let mut cpu_control = CpuControl::new(p.CPU_CTRL);
@@ -499,15 +526,15 @@ fn main() -> ! {
         )
     };
     assert!(mode == Mode::Single || wait(&STARTED));
-    let mapping = if mode == Mode::Single {
-        PsramVaddrMode::Normal
-    } else {
-        PsramVaddrMode::Evenodd
+    let vaddr_mode = match mapping {
+        Mapping::Normal => PsramVaddrMode::Normal,
+        Mapping::Evenodd => PsramVaddrMode::Evenodd,
+        Mapping::LowHigh => PsramVaddrMode::LowHigh,
     };
     let psram = Psram::new(
         p.PSRAM,
         PsramConfig {
-            psram_vaddr_mode: mapping,
+            psram_vaddr_mode: vaddr_mode,
             ..Default::default()
         },
     );
@@ -547,7 +574,7 @@ fn main() -> ! {
     }
     // Read-only audit; a mapped/enabled interrupt is not proof of handler
     // service or of a bounded recovery latency.
-    if !audit(&mut serial, mode) {
+    if !audit(&mut serial, mapping) {
         let _ = writeln!(serial, "FAIL: runtime ownership/mapping audit");
         panic!();
     }
@@ -567,7 +594,10 @@ fn main() -> ! {
     let memory_before = APP_PROGRESS.load(Ordering::Acquire);
     {
         // SAFETY: APP accesses only the other half. This region remains PRO-owned.
-        let data = unsafe { core::slice::from_raw_parts_mut(ptr, HALF_WORDS) };
+        let data = unsafe { core::slice::from_raw_parts_mut(ptr, PRO_WORDS) };
+        // SAFETY: immutable aligned subrange, initialized before publication.
+        // APP may simultaneously read this region but neither core writes it.
+        let shared = unsafe { core::slice::from_raw_parts(ptr.add(PRO_WORDS), SHARED_WORDS) };
         let windows = if operation == Operation::Soak {
             SOAK_WINDOWS
         } else {
@@ -582,6 +612,10 @@ fn main() -> ! {
                     panic!();
                 }
                 pro_epoch = pro_epoch.wrapping_add(1);
+                if let Err(index) = verify(shared, PRO_WORDS, 0) {
+                    let _ = writeln!(serial, "FAIL: immutable shared word {index}");
+                    panic!();
+                }
                 if FAILED.load(Ordering::Acquire) {
                     let _ = writeln!(serial, "FAIL: peer workload");
                     panic!();
@@ -628,8 +662,8 @@ fn main() -> ! {
         "PRO passes={pro_epoch} elapsed_us={} stats={stats:?}",
         start.elapsed().as_micros()
     );
-    for i in 0..HALF_WORDS {
-        // SAFETY: PRO still exclusively owns this initialized half.
+    for i in 0..PRO_WORDS {
+        // SAFETY: PRO still exclusively owns this initialized mutable region.
         if unsafe { ptr.add(i).read_volatile() } != word(i, pro_epoch) {
             let _ = writeln!(serial, "FAIL: final PRO word {i}");
             panic!();
@@ -715,8 +749,9 @@ fn main() -> ! {
         }
         let _ = writeln!(
             serial,
-            "APP work={} renders={} render_max_cycles={} irq_count={} irq_max_cycles={}",
+            "APP work={} shared_checks={} renders={} render_max_cycles={} irq_count={} irq_max_cycles={}",
             APP_PROGRESS.load(Ordering::Relaxed),
+            APP_SHARED_COUNT.load(Ordering::Relaxed),
             APP_RENDER_COUNT.load(Ordering::Relaxed),
             APP_RENDER_MAX.load(Ordering::Relaxed),
             IRQ_COUNT.load(Ordering::Relaxed),
