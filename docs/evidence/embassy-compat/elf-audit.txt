@@ -1,0 +1,33 @@
+=== diagnostics ELF (e6991523...) ===
+   text	   data	    bss	    dec	    hex	filename
+ 178639	   3804	 193056	 375499	  5bacb	/tmp/embassy_demo_diagnostics.elf
+  [ 2] .rwtext           PROGBITS        40080400 006400 0036e8 00  AX  0   0  4
+  [ 4] .data             PROGBITS        3ffb0000 005000 000ddc 00  WA  0   0  8
+  [ 6] .bss              NOBITS          3ffb0de0 005ddc 017104 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 00a020 024af3 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 02eb14 000000 00   W  0   0  1
+  [16] .rtc_fast.data    PROGBITS        3ff80000 02eb14 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 02eb14 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 02eb14 000000 00   W  0   0  1
+  [20] .rtc_slow.data    PROGBITS        50000000 02eb14 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 02eb14 000000 00   W  0   0  1
+3ffb0668 d _RNvNtNtNtCsbWyObnV4OtR_7esp_hal3soc14implementation14cache_livelock5STATE
+3ffb1350 b _RNvNtNtNtCsbWyObnV4OtR_7esp_hal3soc14implementation14cache_livelock5SAVED
+3ffb1390 b _RNvNtNtNtCsbWyObnV4OtR_7esp_hal3soc14implementation14cache_livelock7STARTED
+400807f0 T __naked_level_4_interrupt
+40080b98 T __default_naked_level_4_interrupt
+40082c94 t _RNvNtCslhm925nmElz_8esp_rtos5timer18timer_tick_handler
+40083380 T __pender
+40083428 t _RNvNtNtCs4IsFKkbmy9q_11inkplate5v29transport9registers6now_us
+40083738 t _RNvNtNtNtNtCs4IsFKkbmy9q_11inkplate5v29transport9registers8explicit6stream4fill
+400837b4 t _RNvMs_NtNtCs4IsFKkbmy9q_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+4008389c t _RNvNtNtCs4IsFKkbmy9q_11inkplate5v25power15supervision_irq39___esp_hal_internal_pgood_gpio_interrupt
+400e78a4 t _RNvNtNtNtCsbWyObnV4OtR_7esp_hal3soc14implementation14cache_livelock9try_start
+400e8da0 t _RINvMs_NtNtCs4IsFKkbmy9q_11inkplate5v25power9lifecycleINtB5_10ControllerINtNtNtCsbWyObnV4OtR_7esp_hal3i2c6master3I2cNtB1f_8BlockingENtNtB9_9transport8ScanSlotNtNtB7_15supervision_irq13TargetIrqLineE7cleanupNtNtB1f_5delay5DelayQNvNtB9_5board6now_msQNvB3F_6now_usEB9_
+400eb174 t _RINvMNtNtNtCs4IsFKkbmy9q_11inkplate5v25power9lifecycle7opticalINtB5_10ControllerINtNtNtCsbWyObnV4OtR_7esp_hal3i2c6master3I2cNtB1n_8BlockingENtNtB9_9transport8ScanSlotNtNtB7_15supervision_irq13TargetIrqLineE15finish_explicitNtNtB1n_5delay5DelayQNvNtB9_5board6now_msQNvB3W_6now_usEB9_
+400efeac t _RINvMs_NtNtCs4IsFKkbmy9q_11inkplate5v25power9lifecycleINtB5_10ControllerINtNtNtCsbWyObnV4OtR_7esp_hal3i2c6master3I2cNtB1f_8BlockingENtNtB9_9transport8ScanSlotNtNtB7_15supervision_irq13TargetIrqLineE7cleanupNtNtB1f_5delay5DelayQQNvNtB9_5board6now_msQQNvB3G_6now_usEB9_
+400f2ce8 t _RNCINvMNtNtNtCs4IsFKkbmy9q_11inkplate5v25power9lifecycle7opticalINtB7_10ControllerINtNtNtCsbWyObnV4OtR_7esp_hal3i2c6master3I2cNtB1p_8BlockingENtNtBb_9transport8ScanSlotNtNtB9_15supervision_irq13TargetIrqLineE22explicit_pgood_fixtureNtNtB1p_5delay5DelayNvNtBb_5board6now_msNvB44_6now_usEs_0Bb_
+
+=== ordinary ELF (b6ebb9a8...) ===
+   text	   data	    bss	    dec	    hex	filename
+ 133187	   3516	 193344	 330047	  5093f	/tmp/embassy_demo_ordinary.elf

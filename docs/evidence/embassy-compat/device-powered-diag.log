@@ -1,0 +1,85 @@
+[   6.979] --- reset issued (host timestamps) ---
+[   6.980] ets Jul 29 2019 12:21:46
+[   6.980] 
+[   6.985] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   6.988] configsip: 0, SPIWP:0xee
+[   6.993] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   6.996] mode:DIO, clock div:2
+[   6.999] load:0x3fff0040,len:6072
+[   7.001] load:0x40078000,len:15776
+[   7.001] load:0x40080400,len:3920
+[   7.005] entry 0x40080638
+[   7.013] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   7.016] I (28) boot: chip revision: v3.1
+[   7.018] I (28) boot.esp32: SPI Speed      : 40MHz
+[   7.021] I (29) boot.esp32: SPI Mode       : DIO
+[   7.024] I (33) boot.esp32: SPI Flash Size : 4MB
+[   7.027] I (37) boot: Partition Table:
+[   7.035] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   7.041] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   7.046] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   7.054] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   7.060] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=034dch ( 13532) map
+[   7.069] I (77) esp_image: segment 1: paddr=00013504 vaddr=3ffb0000 size=00ddch (  3548) load
+[   7.077] I (81) esp_image: segment 2: paddr=000142e8 vaddr=40080000 size=03b00h ( 15104) load
+[   7.084] I (94) esp_image: segment 3: paddr=00017df0 vaddr=00000000 size=08228h ( 33320) 
+[   7.094] I (106) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=24af4h (150260) map
+[   7.146] I (162) boot: Loaded app from partition at offset 0x10000
+[   7.162] Inkplate 5 Gen 2 Embassy compatibility demo: no automatic panel refresh
+[   7.170] Runtime: esp-rtos 0.5.0 single-core ProCpu thread-mode executor; TIMG1 timer0 alarm; TIMG0 LACT untouched
+[   7.179] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround
+[   7.239] Initialize: Ok(()); state=Idle
+[   7.263] PSRAM capacity: 4194304 bytes
+[   7.270] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   7.384] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   7.501] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   7.509] Heartbeat task: independent Embassy task, 100 ms period, max scheduling latency measured
+[   7.525] Commands: STATUS | STATS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
+[   8.081] >>> STATUS
+[   8.092] State: Idle; heartbeat_count=5 last_interval_us=100026 max_late_us=31
+[   8.521] HEARTBEAT count=10 last_interval_us=100024 max_late_us=31
+[   8.782] >>> ARM PROFILED NORMAL
+[  12.316] Refresh: Ok(()); 2284262 us; state=Idle
+[  12.318] Digital shutdown verified
+[  12.327] Heartbeat after refresh: delta=1 last_interval_us=2304169 max_late_us=2204169 (previous_max_late=1043658)
+[  12.341] Supervision: SupervisionReport { mode_irq: true, simple_scan: true, arm_successes: 1, disarms: 1, checkpoints: 9, input_checks: 0, line_checks: 47938, events: 0 }
+[  12.357] Transactions: TransactionProfile { total: 1071, power_up: 536, arm: 27, arm_us: 4107, rail_before: 0, setup: 116, spv: 116, rows: 0, settle: 0, rail_after: 24, disarm: 15, disarm_us: 2064, shutdown: 395 }
+[  12.366] Profile (us): total=2284169 power_up=93094 scan=1491520 shutdown=699555 valid=true
+[  12.377] Uniform: FrameProfile { frames: 49, rail_before_us: 0, setup_us: 23352, spv_us: 9432, rows_us: 850682, settle_us: 11717, rail_after_us: 662 }
+[  12.391] Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 28796, spv_us: 3654, rows_us: 572021, settle_us: 2595, rail_after_us: 256 }
+[  12.407] Explicit cycle: frames=58 blocks=319 elapsed_us=1491515 max_refill_us=1588 max_late_us=1 min_margin_us=251 max_handoff_us=183 uniform_range_us=[18049, 18570] image_range_us=[66832, 68717]
+[  12.410] Refresh complete; board Idle and ready for another refresh
+[  12.418] HEARTBEAT count=15 last_interval_us=2304169 max_late_us=2204169
+[  13.088] >>> STATUS
+[  13.105] State: Idle; heartbeat_count=22 last_interval_us=100026 max_late_us=2204169
+[  13.415] HEARTBEAT count=26 last_interval_us=100025 max_late_us=2204169
+[  13.789] >>> ARM PROFILED INVERT
+[  17.329] Refresh: Ok(()); 2284355 us; state=Idle
+[  17.331] Digital shutdown verified
+[  17.339] Heartbeat after refresh: delta=1 last_interval_us=2304260 max_late_us=2204260 (previous_max_late=2204169)
+[  17.353] Supervision: SupervisionReport { mode_irq: true, simple_scan: true, arm_successes: 1, disarms: 1, checkpoints: 9, input_checks: 0, line_checks: 47938, events: 0 }
+[  17.370] Transactions: TransactionProfile { total: 1071, power_up: 536, arm: 27, arm_us: 4107, rail_before: 0, setup: 116, spv: 116, rows: 0, settle: 0, rail_after: 24, disarm: 15, disarm_us: 2064, shutdown: 395 }
+[  17.379] Profile (us): total=2284263 power_up=93172 scan=1491532 shutdown=699559 valid=true
+[  17.390] Uniform: FrameProfile { frames: 49, rail_before_us: 0, setup_us: 23352, spv_us: 9431, rows_us: 850685, settle_us: 11718, rail_after_us: 661 }
+[  17.404] Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 28804, spv_us: 3654, rows_us: 572021, settle_us: 2595, rail_after_us: 256 }
+[  17.420] Explicit cycle: frames=58 blocks=319 elapsed_us=1491527 max_refill_us=1588 max_late_us=1 min_margin_us=251 max_handoff_us=183 uniform_range_us=[18049, 18576] image_range_us=[66832, 68725]
+[  17.423] Refresh complete; board Idle and ready for another refresh
+[  17.430] HEARTBEAT count=32 last_interval_us=2304260 max_late_us=2204260
+[  18.095] >>> STATUS
+[  18.108] State: Idle; heartbeat_count=39 last_interval_us=100025 max_late_us=2204260
+[  18.427] HEARTBEAT count=43 last_interval_us=100025 max_late_us=2204260
+[  18.796] >>> ARM PROFILED NORMAL
+[  22.331] Refresh: Ok(()); 2284374 us; state=Idle
+[  22.334] Digital shutdown verified
+[  22.343] Heartbeat after refresh: delta=1 last_interval_us=2304280 max_late_us=2204280 (previous_max_late=2204260)
+[  22.356] Supervision: SupervisionReport { mode_irq: true, simple_scan: true, arm_successes: 1, disarms: 1, checkpoints: 9, input_checks: 0, line_checks: 47938, events: 0 }
+[  22.373] Transactions: TransactionProfile { total: 1071, power_up: 536, arm: 27, arm_us: 4113, rail_before: 0, setup: 116, spv: 116, rows: 0, settle: 0, rail_after: 24, disarm: 15, disarm_us: 2064, shutdown: 395 }
+[  22.381] Profile (us): total=2284281 power_up=93182 scan=1491540 shutdown=699559 valid=true
+[  22.393] Uniform: FrameProfile { frames: 49, rail_before_us: 0, setup_us: 23358, spv_us: 9433, rows_us: 850686, settle_us: 11719, rail_after_us: 661 }
+[  22.406] Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 28804, spv_us: 3654, rows_us: 572021, settle_us: 2595, rail_after_us: 256 }
+[  22.423] Explicit cycle: frames=58 blocks=319 elapsed_us=1491535 max_refill_us=1588 max_late_us=1 min_margin_us=251 max_handoff_us=183 uniform_range_us=[18049, 18571] image_range_us=[66832, 68725]
+[  22.426] Refresh complete; board Idle and ready for another refresh
+[  22.433] HEARTBEAT count=49 last_interval_us=2304280 max_late_us=2204280
+[  23.102] >>> STATUS
+[  23.121] State: Idle; heartbeat_count=56 last_interval_us=100026 max_late_us=2204280
+[  23.430] HEARTBEAT count=60 last_interval_us=100026 max_late_us=2204280

@@ -31,7 +31,7 @@ History and results are recorded in [HISTORY.md](HISTORY.md),
 - Repeatable refreshes on the same board instance: each verified refresh returns Idle and reuses persistent internal DMA storage; any fault is latched Faulted and never retried.
 - A safe ordinary example (`demo`), optional `diagnostics` mode for routed logic-only checks and timing profiles, and an opt-in `embassy` compatibility example (`embassy_demo`) using the pinned esp-rtos/Embassy runtime around the unchanged synchronous driver.
 
-Battery, SD, RTC, expansion GPIO, partial/async refresh, other panels and other boards are out of scope. Networking, scheduling, PSRAM allocation and watchdog supervision stay with the application.
+Battery, SD, RTC, expansion GPIO, partial refresh, the async scan/power API, other panels and other boards are out of scope. The opt-in `embassy` feature only demonstrates a single-core runtime around the unchanged blocking driver. Networking, scheduling, PSRAM allocation and watchdog supervision stay with the application.
 
 ## Quick start
 
