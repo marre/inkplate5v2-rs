@@ -223,7 +223,10 @@ fn main() -> ! {
         .with_tx(p.GPIO1)
         .with_rx(p.GPIO3);
     let delay = Delay::new();
-    let _ = writeln!(serial, "Multicore qualification: panel-off only, no automatic operation");
+    let _ = writeln!(
+        serial,
+        "Multicore qualification: panel-off only, no automatic operation"
+    );
     let _ = writeln!(serial, "INIT POLLED within 2 s; otherwise IRQ");
     let start = Instant::now();
     let mut boot_line = [0u8; 32];
@@ -337,7 +340,10 @@ fn main() -> ! {
             _ => overflow = true,
         }
     };
-    let _ = writeln!(serial, "Mode={mode:?} operation={operation:?} IRQ={use_irq}");
+    let _ = writeln!(
+        serial,
+        "Mode={mode:?} operation={operation:?} IRQ={use_irq}"
+    );
     rtc.rwdt.feed();
     let mut cpu_control = CpuControl::new(p.CPU_CTRL);
     let _guard = if mode == Mode::Single {
@@ -366,7 +372,10 @@ fn main() -> ! {
         },
     );
     let (ptr, capacity) = psram.raw_parts();
-    let _ = writeln!(serial, "PSRAM mode={mapping:?} capacity={capacity} requested=40MHz");
+    let _ = writeln!(
+        serial,
+        "PSRAM mode={mapping:?} capacity={capacity} requested=40MHz"
+    );
     if ptr.is_null() || capacity != 4 * 1024 * 1024 || !(ptr as usize).is_multiple_of(32) {
         let _ = writeln!(serial, "FAIL: unexpected PSRAM region; reset required");
         panic!();
