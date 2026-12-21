@@ -1,6 +1,6 @@
 # inkplate5v2-rs
 
-Native `no_std` Rust board support package (BSP) for the Soldered Inkplate 5 Gen 2, built on the pinned esp-hal and embedded-graphics-core. The supported target is the classic ESP32 WROVER-E with the ED052TC4 1280 x 720, eight-shade panel.
+Native `no_std` Rust board support package (BSP) for the Soldered Inkplate 5 Gen 2, built on esp-hal 1.3.0 and embedded-graphics-core. The supported target is the classic ESP32 WROVER-E with the ED052TC4 1280 x 720, eight-shade panel.
 
 **Status: pre-1.0, single-board bring-up.** The explicit 16-bit I2S1 DMA
 full-grayscale refresh path is implemented and has been exercised on one
@@ -10,11 +10,17 @@ The operator visually accepted the exact tested simple-IRQ normal-path source
 powered-fault qualification. Final consolidated source/ELF `3e5b475` was
 staged and powered-verified separately without a new visual observation.
 Physical timing, analog rails, XSTL datasheet compliance, temperature/
-endurance and application coexistence remain unverified. This is not a
-release-qualified or electrically qualified driver.
+endurance and application coexistence remain unverified. The dependency is
+migrated to esp-hal 1.3.0 (WDT-3.15 cache-livelock workaround linked); the
+panel-off fixture, logic-only checks, powered POLLED/IRQ A/B and ordinary
+normal/invert/repeat pass on exact ELFs `2dd21be1`/`d4d71723`; the operator
+visually confirmed the powered normal and inverted output. The separate
+multicore qualification remains pending, so no multicore mode is supported.
+This is not a release-qualified or electrically qualified driver.
 History and results are recorded in [HISTORY.md](HISTORY.md),
-[simple-IRQ evidence](docs/evidence/simple-irq-scan/README.md) and
-[integration evidence](docs/evidence/integration/README.md).
+[simple-IRQ evidence](docs/evidence/simple-irq-scan/README.md),
+[integration evidence](docs/evidence/integration/README.md) and the
+[esp-hal 1.3.0 migration record](docs/evidence/esp-hal-1.3-migration/README.md).
 
 ## Features
 
@@ -29,7 +35,7 @@ Battery, SD, RTC, expansion GPIO, partial/async refresh, other panels and other 
 
 ## Quick start
 
-Enable the target feature `esp32` for the board API. The example application supplies typed peripheral tokens, allocates its PSRAM framebuffer and configures an independent watchdog; the BSP owns the I2S1/DMA peripherals, board I2C/expander/PMIC and its internal static DMA arena/descriptors.
+Enable the target feature `esp32` for the board API. The example application supplies typed peripheral tokens, allocates its PSRAM framebuffer and configures an independent watchdog; the BSP owns the I2S1/DMA peripherals, board I2C/expander/PMIC and its internal static DMA arena/descriptors. Use an independent reset supervisor such as the RTC WDT; do not use the TIMG1 watchdog when esp-hal's cache-livelock workaround can run (PSRAM mapped and APP core running), because the HAL then owns TIMG1 and level-4 CPU interrupt 24.
 
 ```rust,ignore
 let p = esp_hal::init(esp_hal::Config::default());

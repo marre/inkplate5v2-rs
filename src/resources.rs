@@ -7,8 +7,8 @@
 //! the explicit engine; callers supply only the peripheral tokens.
 
 use esp_hal::peripherals::{
-    DMA_I2S1, GPIO0, GPIO2, GPIO4, GPIO5, GPIO18, GPIO19, GPIO21, GPIO22, GPIO23, GPIO25, GPIO26,
-    GPIO27, GPIO32, GPIO33, GPIO34, I2C0, I2S1, IO_MUX,
+    CPU_CTRL, DMA_I2S1, GPIO0, GPIO2, GPIO4, GPIO5, GPIO18, GPIO19, GPIO21, GPIO22, GPIO23, GPIO25,
+    GPIO26, GPIO27, GPIO32, GPIO33, GPIO34, I2C0, I2S1, IO_MUX, RTC_TIMER, TIMG0,
 };
 
 /// Explicitly optional expander-INT interrupt tokens (JP6/GPIO34).
@@ -24,8 +24,14 @@ pub struct PgoodInterruptResources<'d> {
 
 /// Exclusive tokens for the display and shared board I2C bus.
 ///
-/// Unused peripherals, including timers, PSRAM, radio and SD-related pins,
-/// remain with the application. Field types enforce the board wiring.
+/// Unused peripherals, including PSRAM, radio and SD-related pins, remain with
+/// the application. TIMG0 remains the HAL LACT timer and is not part of this
+/// bundle. When the HAL cache-livelock workaround is active (PSRAM mapped and
+/// the APP core running), the HAL owns TIMG1 watchdog stage 0 and level-4 CPU
+/// interrupt 24; the application must not use the TIMG1 watchdog in that mode
+/// and should select an independent reset supervisor such as the RTC WDT.
+/// `CPU_CTRL`, `PSRAM` and `RTC_TIMER` are not part of this bundle. Field types
+/// enforce the board wiring.
 pub struct BoardResources<'d> {
     pub i2c: I2C0<'d>,
     pub sda: GPIO21<'d>,
@@ -51,13 +57,17 @@ pub struct BoardResources<'d> {
 
 // Compiled with the target library, never called by it. This checks the
 // actual peripheral singleton types and partial moves against the pinned HAL
-// without creating or powering a display.
+// without creating or powering a display. The returned application-owned
+// resources (LACT timer, RTC watchdog/reset supervisor and core control) stay
+// outside the BSP bundle.
 #[allow(dead_code)]
 fn ownership_compile_probe(
     p: esp_hal::peripherals::Peripherals,
 ) -> (
     BoardResources<'static>,
-    esp_hal::peripherals::TIMG0<'static>,
+    TIMG0<'static>,
+    RTC_TIMER<'static>,
+    CPU_CTRL<'static>,
 ) {
     let resources = BoardResources {
         i2c: p.I2C0,
@@ -82,5 +92,5 @@ fn ownership_compile_probe(
             pin: p.GPIO34,
         }),
     };
-    (resources, p.TIMG0)
+    (resources, p.TIMG0, p.RTC_TIMER, p.CPU_CTRL)
 }

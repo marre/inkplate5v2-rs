@@ -20,9 +20,12 @@ cargo +esp build --release --example demo --features diagnostics \
 Confirm the original full-flash backup and ROM recovery, record the exact
 commit/ELF/Cargo.lock, and obtain explicit operator authorization before any
 powered stage. The example boots inert: no automatic refresh. It configures
-an independent 30 s TIMG1 system-reset watchdog, fed only at idle command
-boundaries and immediately before a command, never during a blocking
-refresh.
+an independent 30 s RTC watchdog (stage 0 `ResetSystem`), fed only at idle
+command boundaries and immediately before a command, never during a blocking
+refresh. TIMG1 is left to the HAL cache-livelock workaround, which takes it
+when PSRAM is mapped and the APP core runs; the demo does not claim the TIMG1
+watchdog. An RTC reset does not deassert external panel power or replace boot
+containment.
 
 UART0 runs at 115200 baud. In the diagnostics build, before initialization
 the demo prints
@@ -34,9 +37,13 @@ within 2,000 ms it defaults to normal IRQ. The ordinary demo always supplies
 the IRQ tokens and therefore selects the normal simple IRQ path. Selection
 happens once before any power-up; there is no live mode switch. Boot then
 performs I2C preflight, retained-power containment/standby verification,
-PSRAM Normal 40 MHz single-core setup and a 460,800-byte probe with masks
-`0x55`/`0xaa`. Boot prints `Initialize: Ok(()); state=Idle`; on preflight or
-PSRAM failure it refuses commands.
+PSRAM `Normal` 40 MHz single-core setup and a 460,800-byte probe with masks
+`0x55`/`0xaa`. The demo selects `PsramVaddrMode::Normal` explicitly because
+esp-hal 1.3.0 otherwise defaults to `LowHigh`, whose PRO-core window is only
+2 MiB. Boot prints
+`Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 left to HAL cache-livelock workaround`
+and `Initialize: Ok(()); state=Idle`; on preflight or PSRAM failure it refuses
+commands.
 
 ## Commands
 

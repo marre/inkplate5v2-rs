@@ -2,13 +2,17 @@
 
 # Classic ESP32 I2S1 transport
 
-Use the unmodified esp-hal revision [7d89defe15b838fd0171f168c84c5d684748b65a](https://github.com/esp-rs/esp-hal/tree/7d89defe15b838fd0171f168c84c5d684748b65a).
+The current dependency is the unmodified [esp-hal 1.3.0](https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.3.0)
+(release commit `7d67ff7`). Historical measurements and links below were taken
+at revision `7d89def`; the classic-ESP32 I2S v1 clock path used by this
+transport is unchanged in 1.3.0, but the exact-ELF logic check must be repeated
+before relying on the recorded timings.
 
 ## Ownership and initialization
 
 The private transport splits BoardResources into I2C tokens and pending scan tokens without accessing hardware. The future constructor can initialize and inspect the shared I2C owner first, and retain scan tokens on preflight failure. Only after verified standby may it configure the actual scan pads. The detached scan owner checks DMA capacity before any configuration, retains the HAL I2sParallel and clock guards, and uses NoPin placeholders for the eight data routes and clock. Actual pads are parked with GPIO output/input disabled, no pull and low output latch. No panel GPIO is routed to I2S.
 
-The pinned HAL's [I2sParallel implementation](https://github.com/esp-rs/esp-hal/blob/7d89defe15b838fd0171f168c84c5d684748b65a/esp-hal/src/i2s/parallel.rs) owns the peripheral and directional clock guards. Its normal constructor configures and connects its supplied outputs. Do not bypass these clock guards or hand over real panel pins at this stage. The detached owner is private and not connected to a live board constructor.
+The selected HAL's [I2sParallel implementation](https://github.com/esp-rs/esp-hal/blob/esp-hal-v1.3.0/esp-hal/src/i2s/parallel.rs) owns the peripheral and directional clock guards. Its normal constructor configures and connects its supplied outputs. Do not bypass these clock guards or hand over real panel pins at this stage. The detached owner is private and not connected to a live board constructor.
 
 The DMA buffer is supplied by the caller; exact 336-byte packed rows are staged using the HAL's fill API, which sets descriptor length. No second lane permutation is applied. No DMA transfer is started, and the generic HAL parallel configuration is not claimed to be the verified ED052TC4 configuration.
 

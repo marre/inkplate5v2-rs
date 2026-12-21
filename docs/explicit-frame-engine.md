@@ -1,4 +1,10 @@
 > **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
+>
+> **Dependency note (issue #89 stage 1).** Measurements and source links
+> below were collected on esp-hal `7d89def`. The current dependency is
+> esp-hal 1.3.0 and now links the upstream WDT-3.15 workaround; the historical
+> “no workaround installed” statements describe the old builds, not the
+> current tree. Runtime multicore qualification remains open.
 
 # Explicit-clock frame engine
 
@@ -554,11 +560,14 @@ applies to the observed v3.1 silicon. Three simultaneous external bus
 misses on one cache set can stall both cores. Ordinary interrupts may
 release contention outside critical sections. With lower interrupts
 masked, Espressif specifies coordinated level 4 or 5 handlers on both
-cores using one timer and staged execution. The pinned HAL startup and
-demo do not install that workaround. In the control ELF,
-`xtensa-esp32-elf-nm` resolves both level handlers to DefaultHandler at
-0x400d8b98. TIMG1 watchdog reset and IRAM placement do not implement
-the protocol. Keep powered dual-core scanning blocked.
+cores using one timer and staged execution. The historical `7d89def` startup
+and demo did not install that workaround; in that control ELF,
+`xtensa-esp32-elf-nm` resolved both level handlers to DefaultHandler at
+0x400d8b98. The current esp-hal 1.3.0 links the upstream handler, but this
+does not qualify powered dual-core scanning: activation, shared-PSRAM
+startup, latency under cache contention and failure bounds are issue #89
+stage 2. Keep powered dual-core scanning blocked until that qualification
+passes.
 
 The [board BOM](https://github.com/SolderedElectronics/Soldered-Inkplate-5-Gen2-hardware-design/blob/7450a321c3beac884dd3053d08eb61ed80828e30/OUTPUTS/V1.1.0/Soldered%20Inkplate%205%20Gen2%20BOM.csv)
 names U11 only as ESP32-WROVER. The [WROVER-E ordering table](https://documentation.espressif.com/esp32-wrover-e_esp32-wrover-ie_datasheet_en.pdf#page=3)

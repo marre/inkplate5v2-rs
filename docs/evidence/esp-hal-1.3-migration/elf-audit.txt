@@ -1,0 +1,164 @@
+# Issue #89 stage 1 ELF audit
+
+## Identity
+2dd21be141119cac8c251440935688db57050ee256a1ae3149b46dc07c033470  /tmp/inkplate-89/diag.elf
+d4d71723e536b5381be58951f8001aa7da786725a0b53d89b346a8493db4e6e6  /tmp/inkplate-89/demo.elf
+   text	   data	    bss	    dec	    hex	filename
+ 168427	   2392	 194472	 365291	  592eb	/tmp/inkplate-89/diag.elf
+ 123703	   2052	 194812	 320567	  4e437	/tmp/inkplate-89/demo.elf
+
+## Workaround and IRAM symbols (diagnostics ELF)
+40080b38 T __default_naked_level_4_interrupt
+40080790 T __naked_level_4_interrupt
+40082c4c t _RNvMs_NtNtCs8rvAfzIhy5e_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40082d34 t _RNvNtNtCs8rvAfzIhy5e_11inkplate5v25power15supervision_irq39___esp_hal_internal_pgood_gpio_interrupt
+400828c0 t _RNvNtNtCs8rvAfzIhy5e_11inkplate5v29transport9registers6now_us
+3ffb08f0 b _RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock5SAVED
+3ffb0668 d _RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock5STATE
+3ffb0930 b _RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock7STARTED
+400de90c t _RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock9try_start
+40082bd0 t _RNvNtNtNtNtCs8rvAfzIhy5e_11inkplate5v29transport9registers8explicit6stream4fill
+40080404 t sym_livelock_saved
+40080400 t sym_livelock_state
+
+## Sections
+  [ 1] .rwtext.checked   PROGBITS        40080400 02c114 000000 00   W  0   0  4
+  [ 2] .rwtext           PROGBITS        40080400 006400 002b18 00  AX  0   0  4
+  [12] .text             PROGBITS        400d0020 009020 0230f3 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 02c114 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 02c114 000000 00   W  0   0  1
+
+## Handler disassembly (only .rwtext call targets)
+
+/tmp/inkplate-89/diag.elf:     file format elf32-xtensa-le
+
+
+Disassembly of section .rwtext:
+
+40080790 <__naked_level_4_interrupt>:
+40080790:	03e200        	rsr.interrupt	a0
+40080793:	11f087        	bbsi	a0, 24, 400807a8 <__naked_level_4_interrupt+0x18>
+40080796:	0bf097        	bbsi	a0, 25, 400807a5 <__naked_level_4_interrupt+0x15>
+40080799:	08f0c7        	bbsi	a0, 28, 400807a5 <__naked_level_4_interrupt+0x15>
+4008079c:	05f0e7        	bbsi	a0, 30, 400807a5 <__naked_level_4_interrupt+0x15>
+4008079f:	03d400        	rsr.excsave4	a0
+400807a2:	003410        	rfi	4
+400807a5:	003905        	call0	40080b38 <__default_naked_level_4_interrupt>
+400807a8:	006500        	rsil	a0, 5
+400807ab:	13d520        	wsr.excsave5	a2
+400807ae:	03eb20        	rsr.prid	a2
+400807b1:	042d20        	extui	a2, a2, 13, 1
+400807b4:	1122b0        	slli	a2, a2, 5
+400807b7:	ff1301        	l32r	a0, 40080404 <sym_livelock_saved> (3ffb08f0 <_RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock5SAVED>)
+400807ba:	800020        	add	a0, a0, a2
+400807bd:	03d520        	rsr.excsave5	a2
+400807c0:	006022        	s32i	a2, a0, 0
+400807c3:	016032        	s32i	a3, a0, 4
+400807c6:	026042        	s32i	a4, a0, 8
+400807c9:	036052        	s32i	a5, a0, 12
+400807cc:	046062        	s32i	a6, a0, 16
+400807cf:	03eb50        	rsr.prid	a5
+400807d2:	045d50        	extui	a5, a5, 13, 1
+400807d5:	ff0a21        	l32r	a2, 40080400 <sym_livelock_state> (3ffb0668 <_RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock5STATE>)
+400807d8:	098556        	bnez	a5, 40080874 <__naked_level_4_interrupt+0xe4>
+400807db:	01a042        	movi	a4, 1
+400807de:	0a6242        	s32i	a4, a2, 40
+400807e1:	0020c0        	memw
+400807e4:	03ea30        	rsr.ccount	a3
+400807e7:	092262        	l32i	a6, a2, 36
+400807ea:	0b2242        	l32i	a4, a2, 44
+400807ed:	00b456        	bnez	a4, 400807fc <__naked_level_4_interrupt+0x6c>
+400807f0:	03ea40        	rsr.ccount	a4
+400807f3:	c04430        	sub	a4, a4, a3
+400807f6:	f03467        	bltu	a4, a6, 400807ea <__naked_level_4_interrupt+0x5a>
+400807f9:	001586        	j	40080853 <__naked_level_4_interrupt+0xc3>
+400807fc:	032232        	l32i	a3, a2, 12
+400807ff:	072242        	l32i	a4, a2, 28
+40080802:	006342        	s32i	a4, a3, 0
+40080805:	0020c0        	memw
+40080808:	03ea30        	rsr.ccount	a3
+4008080b:	0b2242        	l32i	a4, a2, 44
+4008080e:	008416        	beqz	a4, 4008081a <__naked_level_4_interrupt+0x8a>
+40080811:	03ea40        	rsr.ccount	a4
+40080814:	c04430        	sub	a4, a4, a3
+40080817:	f03467        	bltu	a4, a6, 4008080b <__naked_level_4_interrupt+0x7b>
+4008081a:	03ea30        	rsr.ccount	a3
+4008081d:	082262        	l32i	a6, a2, 32
+40080820:	03ea40        	rsr.ccount	a4
+40080823:	c04430        	sub	a4, a4, a3
+40080826:	f63467        	bltu	a4, a6, 40080820 <__naked_level_4_interrupt+0x90>
+40080829:	01a042        	movi	a4, 1
+4008082c:	0c6242        	s32i	a4, a2, 48
+4008082f:	0020c0        	memw
+40080832:	032232        	l32i	a3, a2, 12
+40080835:	062242        	l32i	a4, a2, 24
+40080838:	006342        	s32i	a4, a3, 0
+4008083b:	0020c0        	memw
+4008083e:	03ea30        	rsr.ccount	a3
+40080841:	092262        	l32i	a6, a2, 36
+40080844:	0b2242        	l32i	a4, a2, 44
+40080847:	008456        	bnez	a4, 40080853 <__naked_level_4_interrupt+0xc3>
+4008084a:	03ea40        	rsr.ccount	a4
+4008084d:	c04430        	sub	a4, a4, a3
+40080850:	f03467        	bltu	a4, a6, 40080844 <__naked_level_4_interrupt+0xb4>
+40080853:	000805        	call0	400808d4 <__naked_level_4_interrupt+0x144>
+40080856:	032232        	l32i	a3, a2, 12
+40080859:	062242        	l32i	a4, a2, 24
+4008085c:	006342        	s32i	a4, a3, 0
+4008085f:	0020c0        	memw
+40080862:	00a042        	movi	a4, 0
+40080865:	0c6242        	s32i	a4, a2, 48
+40080868:	0020c0        	memw
+4008086b:	0a6242        	s32i	a4, a2, 40
+4008086e:	0020c0        	memw
+40080871:	001046        	j	400808b6 <__naked_level_4_interrupt+0x126>
+40080874:	01a042        	movi	a4, 1
+40080877:	0b6242        	s32i	a4, a2, 44
+4008087a:	0020c0        	memw
+4008087d:	0c2242        	l32i	a4, a2, 48
+40080880:	01a456        	bnez	a4, 4008089e <__naked_level_4_interrupt+0x10e>
+40080883:	03ea30        	rsr.ccount	a3
+40080886:	092262        	l32i	a6, a2, 36
+40080889:	0a2242        	l32i	a4, a2, 40
+4008088c:	00e456        	bnez	a4, 4008089e <__naked_level_4_interrupt+0x10e>
+4008088f:	03ea40        	rsr.ccount	a4
+40080892:	c04430        	sub	a4, a4, a3
+40080895:	f03467        	bltu	a4, a6, 40080889 <__naked_level_4_interrupt+0xf9>
+40080898:	000385        	call0	400808d4 <__naked_level_4_interrupt+0x144>
+4008089b:	000386        	j	400808ad <__naked_level_4_interrupt+0x11d>
+4008089e:	03ea30        	rsr.ccount	a3
+400808a1:	082262        	l32i	a6, a2, 32
+400808a4:	03ea40        	rsr.ccount	a4
+400808a7:	c04430        	sub	a4, a4, a3
+400808aa:	f63467        	bltu	a4, a6, 400808a4 <__naked_level_4_interrupt+0x114>
+400808ad:	00a042        	movi	a4, 0
+400808b0:	0b6242        	s32i	a4, a2, 44
+400808b3:	0020c0        	memw
+400808b6:	1155b0        	slli	a5, a5, 5
+400808b9:	fed201        	l32r	a0, 40080404 <sym_livelock_saved> (3ffb08f0 <_RNvNtNtNtCs9DGAFFMVChm_7esp_hal3soc14implementation14cache_livelock5SAVED>)
+400808bc:	800050        	add	a0, a0, a5
+400808bf:	002022        	l32i	a2, a0, 0
+400808c2:	012032        	l32i	a3, a0, 4
+400808c5:	022042        	l32i	a4, a0, 8
+400808c8:	032052        	l32i	a5, a0, 12
+400808cb:	042062        	l32i	a6, a0, 16
+400808ce:	03d400        	rsr.excsave4	a0
+400808d1:	003410        	rfi	4
+400808d4:	002232        	l32i	a3, a2, 0
+400808d7:	042242        	l32i	a4, a2, 16
+400808da:	006342        	s32i	a4, a3, 0
+400808dd:	0020c0        	memw
+400808e0:	012232        	l32i	a3, a2, 4
+400808e3:	01a042        	movi	a4, 1
+400808e6:	006342        	s32i	a4, a3, 0
+400808e9:	0020c0        	memw
+400808ec:	002232        	l32i	a3, a2, 0
+400808ef:	00a042        	movi	a4, 0
+400808f2:	006342        	s32i	a4, a3, 0
+400808f5:	0020c0        	memw
+400808f8:	022232        	l32i	a3, a2, 8
+400808fb:	052242        	l32i	a4, a2, 20
+400808fe:	006342        	s32i	a4, a3, 0
+40080901:	0020c0        	memw
+40080904:	000080        	ret
+	...

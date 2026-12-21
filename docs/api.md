@@ -63,8 +63,14 @@ board.display().recover();                   // containment; never rearms
 - The BSP owns the static
   internal DMA arena/descriptors and board I2C/expander/PMIC; callers do not
   pass a DMA buffer. Memory/ownership: application supplies the 460,800-byte
-  PSRAM framebuffer and any watchdog; the BSP uses static internal RAM for
-  its DMA arena/descriptors and timing/LUT storage.
+  PSRAM framebuffer, `CPU_CTRL` and any watchdog; the BSP uses static internal
+  RAM for its DMA arena/descriptors and timing/LUT storage. Use an independent
+  reset supervisor such as the RTC WDT. Do not use the TIMG1 watchdog when the
+  selected HAL's cache-livelock workaround can run (PSRAM mapped and APP core
+  running); the HAL then owns TIMG1 stage 0 and level-4 CPU interrupt 24.
+  If the application configures PSRAM itself, note that esp-hal 1.3.0 defaults
+  to `LowHigh`; the demo explicitly selects `Normal` to keep the validated
+  single-core 4 MiB mapping.
 - `Inkplate5V2::new` is inert. `initialize()` performs bounded 400 kHz I2C
   preflight, retained-power containment/standby verification and detached
   scan preparation; it never energizes HV. On error the board retains its
@@ -97,7 +103,9 @@ board.display().recover();                   // containment; never rearms
   is digital evidence only; recovery never clears Faulted or rearms. Returns
   None if no I2C owner exists.
 - Calling `refresh` authorizes panel power-up; the application must provide
-  an independent watchdog/reset policy before calling it.
+  an independent watchdog/reset policy before calling it. A reset, including
+  the RTC WDT `ResetSystem`, is not proof of safe panel power-down; boot
+  containment and retained-power inspection remain mandatory.
 
 ### Diagnostics feature (not stable production API)
 

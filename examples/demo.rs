@@ -10,9 +10,9 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     main,
-    psram::Psram,
+    psram::{Psram, PsramConfig, PsramVaddrMode},
+    rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
     time::Duration,
-    timer::timg::{MwdtStage, TimerGroup},
     uart::{Config, Uart},
 };
 use inkplate5v2::{
@@ -23,8 +23,9 @@ esp_bootloader_esp_idf::esp_app_desc!();
 
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
-    // Do not manipulate I2C, GPIO or power from a panic. The independent
-    // watchdog resets a stalled operation and boot performs containment.
+    // Do not manipulate I2C, GPIO or power from a panic. The independent RTC
+    // watchdog resets a stalled operation and boot performs containment. A
+    // reset is not proof of safe panel power-down.
     loop {
         core::hint::spin_loop();
     }
@@ -39,17 +40,27 @@ fn probe(bytes: &mut [u8], mask: u8) -> bool {
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
-    // TIMG0 owns the classic ESP32 LACT monotonic timer. Use TIMG1.
-    let mut watchdog = TimerGroup::new(p.TIMG1).wdt;
-    watchdog.set_timeout(MwdtStage::Stage0, Duration::from_secs(30));
-    watchdog.enable();
-    watchdog.feed();
+    // TIMG0 owns the classic ESP32 LACT monotonic timer. TIMG1 is reserved by
+    // the HAL cache-livelock workaround once PSRAM is mapped and the APP core
+    // runs, so use the independent RTC watchdog for reset supervision. Its
+    // stage-0 ResetSystem does not deassert external panel power.
+    let mut rtc = Rtc::new(p.RTC_TIMER);
+    rtc.rwdt
+        .set_timeout(RwdtStage::Stage0, Duration::from_secs(30));
+    rtc.rwdt
+        .set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetSystem);
+    rtc.rwdt.enable();
+    rtc.rwdt.feed();
     let mut serial = Uart::new(p.UART0, Config::default().with_baudrate(115_200))
         .unwrap()
         .with_tx(p.GPIO1)
         .with_rx(p.GPIO3);
     let delay = Delay::new();
     let _ = writeln!(serial, "Inkplate 5 Gen 2 demo: no automatic panel refresh");
+    let _ = writeln!(
+        serial,
+        "Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 left to HAL cache-livelock workaround"
+    );
 
     #[cfg(feature = "diagnostics")]
     let selection = {
@@ -63,7 +74,7 @@ fn main() -> ! {
         let mut boot_len = 0usize;
         let mut boot_overflow = false;
         while selected.is_none() && start.elapsed().as_millis() < 2000 {
-            watchdog.feed();
+            rtc.rwdt.feed();
             if serial.read_ready() {
                 let mut byte = [0u8; 1];
                 if serial.read(&mut byte) != Ok(1) {
@@ -159,13 +170,22 @@ fn main() -> ! {
             "Preflight failed. Do not arm; inspect power and logs."
         );
         loop {
-            watchdog.feed();
+            rtc.rwdt.feed();
             delay.delay_millis(100);
         }
     }
-    watchdog.feed();
+    rtc.rwdt.feed();
 
-    let psram = Psram::new(p.PSRAM, Default::default());
+    // esp-hal 1.3.0 defaults to LowHigh mapping. Keep the validated
+    // single-core baseline: Normal maps the whole 4 MiB window for the PRO
+    // core. LowHigh would expose only the 2 MiB PRO half to auto-detection.
+    let psram = Psram::new(
+        p.PSRAM,
+        PsramConfig {
+            psram_vaddr_mode: PsramVaddrMode::Normal,
+            ..Default::default()
+        },
+    );
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
     let _ = writeln!(
@@ -175,7 +195,7 @@ fn main() -> ! {
     if ptr.is_null() || capacity < FRAME_BYTES {
         let _ = writeln!(serial, "ERROR: insufficient PSRAM");
         loop {
-            watchdog.feed();
+            rtc.rwdt.feed();
             delay.delay_millis(100);
         }
     }
@@ -186,7 +206,7 @@ fn main() -> ! {
         if !probe(region, mask) {
             let _ = writeln!(serial, "PSRAM probe failed: mask {mask}");
             loop {
-                watchdog.feed();
+                rtc.rwdt.feed();
                 delay.delay_millis(100);
             }
         }
@@ -218,7 +238,7 @@ fn main() -> ! {
     let mut overflow = false;
     loop {
         // Only feed at command boundaries, never inside an active refresh.
-        watchdog.feed();
+        rtc.rwdt.feed();
         if !serial.read_ready() {
             delay.delay_millis(10);
             continue;
@@ -248,7 +268,7 @@ fn main() -> ! {
                         b"ARM REFRESH NORMAL" | b"ARM REFRESH INVERT"
                             if board.state() == BoardState::Idle =>
                         {
-                            watchdog.feed();
+                            rtc.rwdt.feed();
                             let inverted = &line[..len] == b"ARM REFRESH INVERT";
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
@@ -276,7 +296,7 @@ fn main() -> ! {
                         b"ARM PROFILED NORMAL" | b"ARM PROFILED INVERT"
                             if board.state() == BoardState::Idle =>
                         {
-                            watchdog.feed();
+                            rtc.rwdt.feed();
                             let inverted = &line[..len] == b"ARM PROFILED INVERT";
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
@@ -342,7 +362,7 @@ fn main() -> ! {
                         b"ARM LOGIC NORMAL" | b"ARM LOGIC INVERT"
                             if board.state() == BoardState::Idle =>
                         {
-                            watchdog.feed();
+                            rtc.rwdt.feed();
                             let inverted = &line[..len] == b"ARM LOGIC INVERT";
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
@@ -360,7 +380,7 @@ fn main() -> ! {
                         }
                         #[cfg(feature = "diagnostics")]
                         b"ARM PGOOD FIXTURE" if board.state() == BoardState::Idle => {
-                            watchdog.feed();
+                            rtc.rwdt.feed();
                             pattern::draw(&mut fb, false);
                             let start = esp_hal::time::Instant::now();
                             let result = board.display().explicit_pgood_fixture(fb.as_frame());

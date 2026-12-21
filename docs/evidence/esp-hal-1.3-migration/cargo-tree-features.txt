@@ -1,0 +1,42 @@
+# Resolved dependencies/features for issue #89 stage 1
+
+## esp-hal feature edges
+│   ├── esp-bootloader-esp-idf v0.7.0
+│   │   ├── esp-hal v1.3.0
+│   │   │   │       │   └── esp32 v0.43.0
+│   │   │   │           └── esp32 v0.43.0 (*)
+│   │   │   │   └── esp-sync v0.4.0
+│       └── esp-bootloader-esp-idf v0.7.0 (*)
+│   ├── esp-bootloader-esp-idf v0.7.0 (*)
+│   │   └── esp-bootloader-esp-idf v0.7.0 (*)
+│   ├── esp-hal feature "esp32"
+│   │   ├── esp-hal v1.3.0 (*)
+│   │   ├── esp-hal feature "__ethernet"
+│   │   │   └── esp-hal v1.3.0 (*)
+│   │   ├── esp-hal feature "__sdmmc"
+│   │   │   └── esp-hal v1.3.0 (*)
+│   │       └── esp-sync v0.4.0 (*)
+├── esp-hal feature "default"
+│   ├── esp-hal v1.3.0 (*)
+│   ├── esp-hal feature "exception-handler"
+│   │   └── esp-hal v1.3.0 (*)
+│   ├── esp-hal feature "float-save-restore"
+│   │   ├── esp-hal v1.3.0 (*)
+│   └── esp-hal feature "rt"
+│       ├── esp-hal v1.3.0 (*)
+│       ├── esp-hal feature "critical-section"
+│       │   └── esp-hal v1.3.0 (*)
+│           └── esp32 v0.43.0 (*)
+├── esp-hal feature "esp32" (*)
+└── esp-hal feature "unstable"
+    └── esp-hal v1.3.0 (*)
+
+## Reverse dependencies of esp32 0.43
+esp32 v0.43.0
+├── esp-hal v1.3.0
+│   ├── esp-bootloader-esp-idf v0.7.0
+│   │   └── inkplate5v2 v0.1.0 (/home/marre/github/marre/inkplate5v2-rs)
+│   └── inkplate5v2 v0.1.0 (/home/marre/github/marre/inkplate5v2-rs)
+└── esp-rom-sys v0.1.6
+    ├── esp-bootloader-esp-idf v0.7.0 (*)
+    └── esp-hal v1.3.0 (*)
