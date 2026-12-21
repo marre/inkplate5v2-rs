@@ -316,12 +316,18 @@ completion service. The scan engine remains synchronous; initialization and
 the short logic-enable delays remain synchronous `DelayNs` waits, while
 ramp and shutdown waits yield to the supplied async timer (654 ms requested
 on the recorded path, including 550 ms explicit discharge settle + sleep
-guard). The blocking API and all prior tests remain unchanged. Exact ELFs
-from source `3bd08f2`: blocking diagnostics ELF `c3ec8196…` panel-off logic
-NORMAL/INVERT/P1.7 fixture passed at #100 margins (1,588 us / 252 us /
-handoff 190 us; fixture 618,221 us) and async ELF `111e411b…` inert boot +
-powered NORMAL/INVERT/NORMAL repeat all returned Ready/verified shutdown/
-Idle at 2,288,730/2,288,646/2,288,651 us (scan 1,489,952 us, max refill
-1,590 us, min margin 258 us, max late 1 us, handoff 181 us, 1,071 I2C
-transactions, shutdown 395, 654 ms CPU wait available, heartbeat +7 ticks
-while scan blocked ~1.51 s); see [async display evidence](evidence/async-display/README.md).
+guard). The blocking API and all prior tests remain unchanged. Exact ELFs from
+source `c06d43e` (review fixes included): blocking diagnostics ELF `f2df9a53…`
+panel-off logic NORMAL/INVERT/P1.7 fixture passed at #100 margins (1,589 us
+max refill / 252 us min margin / 189-190 us handoff; fixture 618,234 us) and
+async ELF `64cfd3d2…` inert boot + powered NORMAL/INVERT/NORMAL repeat all
+returned Ready/verified shutdown/Idle at 2,297,189/2,297,119/2,297,125 us
+(scan 1,494,811-1,494,814 us, max refill 1,588 us, min margin 231 us, max
+late 0 us, handoff 171 us, 1,071 I2C transactions, shutdown 395, 654 ms CPU
+wait available, heartbeat +7 ticks while scan blocked ~1.52 s). Terminal
+failures/recovery retain bounded 2,048-byte FailureReports; latest recovery
+replaces containment evidence while fault stays latched; rejected worker
+construction returns the original board. The async ELF grew ~64 KiB flash
+from retained error formatting and shifted scan/layout (+~4.9 ms scan, margin
+231 us positive, max refill 1,588 us, no guard change); see
+[async display evidence](evidence/async-display/README.md).

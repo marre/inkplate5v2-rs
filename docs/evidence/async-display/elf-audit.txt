@@ -1,24 +1,24 @@
-source commit: 3bd08f2d79f7988d8b37fabd1eaacdc7e0b6578a
+source commit: c06d43ea1588703dcde4e1866233a576442955a3
 Cargo.lock sha256: 408a8ec1cabb8921ec827b291dc5fcb1e2b0082c29995a5abfbf7cb5f1ae28d7
 
-c3ec81961bb43f54b85fe2e0b1bf80e7845831a460f5da71581ac550a17ce161  /tmp/pr3_diag.elf
-111e411b7c7c8f3037e81d41aae6f2d765c3a4ce86192a870c7c80521f4b5c2b  /tmp/pr3_async.elf
+f2df9a537f1589170464e5f05feeb19bb4e24e85e4ad2fc03e0f91cda46f5d2e  /tmp/pr3_diag.elf
+64cfd3d2ab9d896e8c2970c19d9d3c4dbeee1f1a13a9264179f0703f4335f4f2  /tmp/pr3_async.elf
 
    text	   data	    bss	    dec	    hex	filename
- 182711	   2392	 194472	 379575	  5cab7	/tmp/pr3_diag.elf
- 193951	   3748	 193104	 390803	  5f693	/tmp/pr3_async.elf
+ 182659	   2392	 194472	 379523	  5ca83	/tmp/pr3_diag.elf
+ 258275	   5948	 190912	 455135	  6f1df	/tmp/pr3_async.elf
 
 === /tmp/pr3_diag.elf
   [ 2] .rwtext           PROGBITS        40080400 006400 002b18 00  AX  0   0  4
   [ 4] .data             PROGBITS        3ffb0000 005000 000858 00  WA  0   0  4
   [ 6] .bss              NOBITS          3ffb0858 005858 016028 00  WA  0   0  4
-  [12] .text             PROGBITS        400d0020 009020 02680f 00  AX  0   0  4
-  [13] .rtc_fast.text    PROGBITS        400c0000 02f830 000000 00   W  0   0  1
-  [16] .rtc_fast.data    PROGBITS        3ff80000 02f830 000000 00   W  0   0  1
-  [17] .rtc_fast.bss     PROGBITS        3ff80000 02f830 000000 00   W  0   0  1
-  [19] .rtc_slow.text    PROGBITS        50000000 02f830 000000 00   W  0   0  1
-  [20] .rtc_slow.data    PROGBITS        50000000 02f830 000000 00   W  0   0  1
-  [21] .rtc_slow.bss     PROGBITS        50000000 02f830 000000 00   W  0   0  1
+  [12] .text             PROGBITS        400d0020 009020 0267db 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 02f7fc 000000 00   W  0   0  1
+  [16] .rtc_fast.data    PROGBITS        3ff80000 02f7fc 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 02f7fc 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 02f7fc 000000 00   W  0   0  1
+  [20] .rtc_slow.data    PROGBITS        50000000 02f7fc 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 02f7fc 000000 00   W  0   0  1
 40080400 t sym_livelock_state
 40080404 t sym_livelock_saved
 40080790 T __naked_level_4_interrupt
@@ -28,19 +28,19 @@ c3ec81961bb43f54b85fe2e0b1bf80e7845831a460f5da71581ac550a17ce161  /tmp/pr3_diag.
 40082d34 t inkplate5v2::power::supervision_irq::__esp_hal_internal_pgood_gpio_interrupt
 400e1b00 t <inkplate5v2::power::lifecycle::Controller<esp_hal::i2c::master::I2c<esp_hal::Blocking>, inkplate5v2::transport::ScanSlot, inkplate5v2::power::supervision_irq::TargetIrqLine>>::begin_cleanup_with::<&mut inkplate5v2::board::now_us, <inkplate5v2::transport::ScanSlot as inkplate5v2::power::lifecycle::ScanControl>::quiesce>
 400e1d38 t inkplate5v2::board::now_us
-400f2d00 t <inkplate5v2::power::lifecycle::Controller<esp_hal::i2c::master::I2c<esp_hal::Blocking>, inkplate5v2::transport::ScanSlot, inkplate5v2::power::supervision_irq::TargetIrqLine>>::cleanup::<esp_hal::delay::Delay, &mut inkplate5v2::board::now_ms, &mut inkplate5v2::board::now_us>
-400f2d5c t <inkplate5v2::power::lifecycle::Controller<esp_hal::i2c::master::I2c<esp_hal::Blocking>, inkplate5v2::transport::ScanSlot, inkplate5v2::power::supervision_irq::TargetIrqLine>>::explicit_pgood_fixture::<esp_hal::delay::Delay, inkplate5v2::board::now_ms, inkplate5v2::board::now_us>::{closure#1}
+400f2bb8 t <inkplate5v2::power::lifecycle::Controller<esp_hal::i2c::master::I2c<esp_hal::Blocking>, inkplate5v2::transport::ScanSlot, inkplate5v2::power::supervision_irq::TargetIrqLine>>::cleanup::<esp_hal::delay::Delay, &mut inkplate5v2::board::now_ms, &mut inkplate5v2::board::now_us>
+400f2c14 t <inkplate5v2::power::lifecycle::Controller<esp_hal::i2c::master::I2c<esp_hal::Blocking>, inkplate5v2::transport::ScanSlot, inkplate5v2::power::supervision_irq::TargetIrqLine>>::explicit_pgood_fixture::<esp_hal::delay::Delay, inkplate5v2::board::now_ms, inkplate5v2::board::now_us>::{closure#1}
 === /tmp/pr3_async.elf
-  [ 2] .rwtext           PROGBITS        40080400 004400 0036e8 00  AX  0   0  4
-  [ 4] .data             PROGBITS        3ffb0000 003000 000da4 00  WA  0   0  8
-  [ 6] .bss              NOBITS          3ffb0db0 003da4 0178e4 00  WA  0   0 16
-  [12] .text             PROGBITS        400d0020 008020 029e8b 00  AX  0   0  4
-  [13] .rtc_fast.text    PROGBITS        400c0000 031eac 000000 00   W  0   0  1
-  [16] .rtc_fast.data    PROGBITS        3ff80000 031eac 000000 00   W  0   0  1
-  [17] .rtc_fast.bss     PROGBITS        3ff80000 031eac 000000 00   W  0   0  1
-  [19] .rtc_slow.text    PROGBITS        50000000 031eac 000000 00   W  0   0  1
-  [20] .rtc_slow.data    PROGBITS        50000000 031eac 000000 00   W  0   0  1
-  [21] .rtc_slow.bss     PROGBITS        50000000 031eac 000000 00   W  0   0  1
+  [ 2] .rwtext           PROGBITS        40080400 006400 0036e8 00  AX  0   0  4
+  [ 4] .data             PROGBITS        3ffb0000 004000 00163c 00  WA  0   0  8
+  [ 6] .bss              NOBITS          3ffb1640 00563c 017bd4 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 00a020 03873b 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 04275c 000000 00   W  0   0  1
+  [16] .rtc_fast.data    PROGBITS        3ff80000 04275c 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 04275c 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 04275c 000000 00   W  0   0  1
+  [20] .rtc_slow.data    PROGBITS        50000000 04275c 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 04275c 000000 00   W  0   0  1
 40080400 t sym_livelock_state
 40080404 t sym_livelock_saved
 400807f0 T __naked_level_4_interrupt
