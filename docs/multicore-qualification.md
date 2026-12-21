@@ -1,7 +1,7 @@
 # Multicore qualification — issue #103 (experimental, panel-off)
 
 Status: **not qualified**. This branch adds an isolated diagnostic example,
-not an application worker, default mode, or new public BSP API. Production refresh paths, normal demo, waveform, guards and dependencies are unchanged.
+not an application worker, default mode, or new production BSP API. Production refresh paths, normal demo, waveform, guards and dependencies are unchanged.
 The diagnostic-only logic test has a checkpoint hook for the deadline fixture.
 No device results are claimed. No powered scan is available in this example.
 
@@ -95,7 +95,9 @@ without changing any production guard.
 
 Each pass verifies every prior word before replacing it with a new
 address/epoch-dependent pattern. A completed pass is not proof of
-sustained forward progress at every instant. Report per-core 4 KiB
+sustained forward progress at every instant. Local 32-bit cycle deltas
+wrap after about 17.9 seconds at 240 MHz; use pass/window duration and
+watchdog evidence as separate checks for very long stalls. Report per-core 4 KiB
 read/write chunk count, maximum local CPU cycles and histogram (<=100,
 250, 500, 1000, 2000 us, then >2000 us at fixed 240 MHz).
 PRO also samples gaps in an internal-RAM loop for one second, including

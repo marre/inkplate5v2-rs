@@ -67,14 +67,33 @@ class ProbeLogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(dual.replace("min_margin_us: 220", bad))
 
+    def test_fault_fixtures(self):
+        deadline = DUAL.replace("operation=Memory", "operation=Deadline").replace(
+            "Completed:",
+            "Operation peer progress=1\nDeadline: Err(ExplicitLogicFailure(Some(Transport { primary: Explicit(CycleRefill { frame: 0, block: 0, reason: ProducerLate, link_us: 2510 }), cleanup: verified }))); verified=true\nOperation elapsed_us=600000 state=Faulted\nCompleted:"
+        )
+        self.assertIn("deadline_fixture", parse(deadline))
+        with self.assertRaises(ValueError):
+            parse(deadline.replace("verified=true", "verified=false"))
+        with self.assertRaises(ValueError):
+            parse(deadline.replace("ProducerLate", "Stall"))
+        fixture = DUAL.replace("operation=Memory", "operation=Fixture").replace(
+            "Completed:",
+            "Operation peer progress=1\nFixture: Ok(PgoodFixtureReport { low_edge_to_observe_cycles: Some(2400), high_edge_to_observe_cycles: Some(4800), transport_aborted: true, transport_event_observed: true, cleanup_verified: true })\nOperation elapsed_us=700000 state=Faulted\nCompleted:"
+        )
+        self.assertEqual(parse(fixture)["fixture_edge_observe_us"], [10, 20])
+        with self.assertRaises(ValueError):
+            parse(fixture.replace("cleanup_verified: true", "cleanup_verified: false"))
+
     def test_soak_requires_all_windows(self):
         lines = []
         for i in range(1, 61):
             chunks = i * 496
             lines.append(f"SOAK window={i} elapsed_us=5000000 pro_passes={i} app_delta=0 stats=Stats {{ chunks: {chunks}, max_cycles: 24000, histogram: [{chunks}, 0, 0, 0, 0, 0] }}")
         log = SINGLE.replace("operation=Memory", "operation=Soak").replace(
-            "PRO passes=8", "\n".join(lines) + "\nPRO passes=60"
-        ).replace("3968, max_cycles", "29760, max_cycles").replace("[3968,", "[29760,")
+            "PRO passes=8 elapsed_us=1000000 stats=Stats { chunks: 3968, max_cycles: 24000, histogram: [3968, 0, 0, 0, 0, 0] }",
+            "\n".join(lines) + "\nPRO passes=60 elapsed_us=300000000 stats=Stats { chunks: 29760, max_cycles: 24000, histogram: [29760, 0, 0, 0, 0, 0] }",
+        )
         self.assertEqual(parse(log)["soak_windows"], 60)
         with self.assertRaises(ValueError):
             parse(log.replace(lines[-1], ""))

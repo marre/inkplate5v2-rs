@@ -176,7 +176,11 @@ fn interrupt_batch(irq: &SoftwareInterrupt<'_, 2>) -> bool {
     if IRQ_COUNT.load(Ordering::Acquire) != before.wrapping_add(1) {
         return false;
     }
-    IRQ_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
+    let elapsed = cycles().wrapping_sub(start);
+    if elapsed >= 240_000 {
+        return false;
+    }
+    IRQ_MAX.fetch_max(elapsed, Ordering::Relaxed);
     // One request per approximately 1 ms; a delayed acknowledgement is
     // reported rather than silently increasing the request rate.
     while cycles().wrapping_sub(start) < 240_000 {
