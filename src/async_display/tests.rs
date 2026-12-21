@@ -262,10 +262,13 @@ fn async_worker_matches_blocking_refresh_and_wait_sequence() {
     assert!(returned.as_bytes().iter().all(|&byte| byte == 0x55));
     assert_eq!(client.status(), DisplayStatus::Idle);
     assert_eq!(
-        ready(client.wait_event()),
+        ready(client.wait_event()).unwrap(),
         DisplayEvent::ScanComplete { id }
     );
-    assert_eq!(ready(client.wait_event()), DisplayEvent::Ready { id });
+    assert_eq!(
+        ready(client.wait_event()).unwrap(),
+        DisplayEvent::Ready { id }
+    );
     assert_eq!(client.try_next_event(), None);
 
     let expected = vec![
@@ -477,6 +480,63 @@ fn active_cancel_rejected_and_dropped_waiter_never_cancels_phases() {
     let completion = ready(client.wait_completion(id)).unwrap();
     assert_eq!(completion.outcome(), OperationOutcome::Ready);
     assert!(completion.frame().is_some());
+}
+
+#[test]
+fn overlapping_waiters_keep_independent_wakers_and_dropped_waiter_does_not_steal_wake() {
+    let event = Cell::new(None);
+    let optical = MockOptical::new(&event);
+    let bus = Bus::new(&event);
+    let time = Rc::new(RefCell::new(TimeInner::default()));
+    let controller = new_controller(optical, bus, &time);
+    let shared = DisplayShared::new();
+    let client = DisplayClient::new(&shared);
+    let mut core = WorkerCore::new(controller, &shared);
+    let clock = FakeClock {
+        inner: time.clone(),
+    };
+    let mut wait = FakeWait {
+        inner: time.clone(),
+    };
+    let mut worker = Box::pin(core.run(&mut wait, &clock));
+    let (waker, _) = test_waker();
+    let (waker_a, wake_a) = test_waker();
+    let (waker_b, wake_b) = test_waker();
+
+    let id = client.submit_refresh(framebuffer(0x55)).expect("accepted");
+    let mut waiter_a = Box::pin(client.wait_completion(id));
+    let mut waiter_b = Box::pin(client.wait_completion(id));
+    let mut cx_a = Context::from_waker(&waker_a);
+    let mut cx_b = Context::from_waker(&waker_b);
+    assert!(matches!(waiter_a.as_mut().poll(&mut cx_a), Poll::Pending));
+    assert!(matches!(waiter_b.as_mut().poll(&mut cx_b), Poll::Pending));
+    drop(waiter_b);
+    drive_to_idle(&mut worker, &waker, &time, exact);
+    assert!(wake_a.load(Ordering::Relaxed) > 0);
+    assert_eq!(wake_b.load(Ordering::Relaxed), 0);
+    let completion = match waiter_a.as_mut().poll(&mut cx_a) {
+        Poll::Ready(result) => result.unwrap(),
+        Poll::Pending => panic!("surviving waiter must be notified"),
+    };
+    assert_eq!(completion.outcome(), OperationOutcome::Ready);
+
+    // Fifth concurrent waiter saturates explicitly instead of hanging.
+    let id = client.submit_refresh(framebuffer(0xaa)).expect("accepted");
+    let mut waiters = Vec::new();
+    let (slot_waker, _) = test_waker();
+    let mut slot_cx = Context::from_waker(&slot_waker);
+    for _ in 0..super::shared::MAX_CONCURRENT_WAITERS {
+        let mut waiter = Box::pin(client.wait_completion(id));
+        assert!(matches!(waiter.as_mut().poll(&mut slot_cx), Poll::Pending));
+        waiters.push(waiter);
+    }
+    let (extra_waker, _) = test_waker();
+    let mut extra = Box::pin(client.wait_completion(id));
+    let mut extra_cx = Context::from_waker(&extra_waker);
+    assert!(matches!(
+        extra.as_mut().poll(&mut extra_cx),
+        Poll::Ready(Err(WaitError::TooManyWaiters))
+    ));
 }
 
 #[test]

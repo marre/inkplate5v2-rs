@@ -19,10 +19,10 @@ mod tests;
 pub use crate::power::resume::{WaitPhase, WaitRequest};
 #[allow(unused_imports)]
 pub use shared::{
-    AbortError, Completion, DisplayClient, DisplayEvent, DisplayPhase, DisplayShared,
-    DisplayStatus, EVENT_CAPACITY, FAILURE_REPORT_CAPACITY, FailureReport, OperationId,
-    OperationOutcome, RecoverRequestError, RefreshRequestError, RefreshSummary, RequestErrorReason,
-    WaitError,
+    AbortError, Completion, CompletionWaiter, DisplayClient, DisplayEvent, DisplayPhase,
+    DisplayShared, DisplayStatus, EVENT_CAPACITY, EventWaiter, FAILURE_REPORT_CAPACITY,
+    FailureReport, MAX_CONCURRENT_WAITERS, OperationId, OperationOutcome, RecoverRequestError,
+    RefreshRequestError, RefreshSummary, RequestErrorReason, WaitError,
 };
 #[allow(unused_imports)]
 pub(crate) use worker::WorkerCore;

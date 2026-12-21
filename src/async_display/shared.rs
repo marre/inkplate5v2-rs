@@ -6,15 +6,17 @@
 
 use core::{
     cell::UnsafeCell,
-    future::poll_fn,
+    future::{Future, poll_fn},
     ops::{Deref, DerefMut},
+    pin::Pin,
     sync::atomic::{AtomicBool, Ordering},
-    task::{Poll, Waker},
+    task::{Context, Poll, Waker},
 };
 
 use crate::Framebuffer;
 
 pub const EVENT_CAPACITY: usize = 4;
+pub const MAX_CONCURRENT_WAITERS: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct OperationId(u32);
@@ -128,6 +130,7 @@ pub enum AbortError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WaitError {
     Expired,
+    TooManyWaiters,
 }
 
 pub const FAILURE_REPORT_CAPACITY: usize = 2048;
@@ -298,16 +301,16 @@ impl Command {
 
 struct WakeSet {
     worker: Option<Waker>,
-    completion: Option<Waker>,
-    event: Option<Waker>,
+    completions: [Option<Waker>; MAX_CONCURRENT_WAITERS],
+    events: [Option<Waker>; MAX_CONCURRENT_WAITERS],
 }
 
 impl WakeSet {
     const fn none() -> Self {
         Self {
             worker: None,
-            completion: None,
-            event: None,
+            completions: [const { None }; MAX_CONCURRENT_WAITERS],
+            events: [const { None }; MAX_CONCURRENT_WAITERS],
         }
     }
 
@@ -315,12 +318,82 @@ impl WakeSet {
         if let Some(waker) = self.worker {
             waker.wake();
         }
-        if let Some(waker) = self.completion {
+        for waker in self.completions.into_iter().flatten() {
             waker.wake();
         }
-        if let Some(waker) = self.event {
+        for waker in self.events.into_iter().flatten() {
             waker.wake();
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct WaiterHandle {
+    slot: usize,
+    token: u32,
+}
+
+struct WaitSlot {
+    token: Option<u32>,
+    waker: Option<Waker>,
+}
+
+struct WaitRegistry {
+    slots: [WaitSlot; MAX_CONCURRENT_WAITERS],
+    next_token: u32,
+}
+
+impl WaitRegistry {
+    const fn new() -> Self {
+        Self {
+            slots: [const {
+                WaitSlot {
+                    token: None,
+                    waker: None,
+                }
+            }; MAX_CONCURRENT_WAITERS],
+            next_token: 0,
+        }
+    }
+
+    fn register(&mut self, waker: &Waker) -> Option<WaiterHandle> {
+        let slot = self.slots.iter().position(|slot| slot.token.is_none())?;
+        self.next_token = self.next_token.wrapping_add(1);
+        if self.next_token == 0 {
+            self.next_token = 1;
+        }
+        let token = self.next_token;
+        self.slots[slot].token = Some(token);
+        self.slots[slot].waker = Some(waker.clone());
+        Some(WaiterHandle { slot, token })
+    }
+
+    fn refresh(&mut self, handle: WaiterHandle, waker: &Waker) -> bool {
+        let Some(slot) = self.slots.get_mut(handle.slot) else {
+            return false;
+        };
+        if slot.token != Some(handle.token) {
+            return false;
+        }
+        slot.waker = Some(waker.clone());
+        true
+    }
+
+    fn unregister(&mut self, handle: WaiterHandle) {
+        if let Some(slot) = self.slots.get_mut(handle.slot)
+            && slot.token == Some(handle.token)
+        {
+            slot.token = None;
+            slot.waker = None;
+        }
+    }
+
+    fn take_wakers(&mut self) -> [Option<Waker>; MAX_CONCURRENT_WAITERS] {
+        let mut wakers = [const { None }; MAX_CONCURRENT_WAITERS];
+        for (slot, waker) in self.slots.iter_mut().zip(wakers.iter_mut()) {
+            *waker = slot.waker.take();
+        }
+        wakers
     }
 }
 
@@ -334,8 +407,8 @@ struct SharedState {
     active: Option<(OperationId, DisplayPhase)>,
     sticky_fault: Option<bool>,
     worker_waker: Option<Waker>,
-    completion_waker: Option<Waker>,
-    event_waker: Option<Waker>,
+    completion_waiters: WaitRegistry,
+    event_waiters: WaitRegistry,
     dropped_events: u32,
     busy_rejects: u32,
 }
@@ -352,8 +425,8 @@ impl SharedState {
             active: None,
             sticky_fault: None,
             worker_waker: None,
-            completion_waker: None,
-            event_waker: None,
+            completion_waiters: WaitRegistry::new(),
+            event_waiters: WaitRegistry::new(),
             dropped_events: 0,
             busy_rejects: 0,
         }
@@ -484,8 +557,8 @@ impl DisplayShared {
     fn take_wake(&self, state: &mut SharedState) -> WakeSet {
         WakeSet {
             worker: state.worker_waker.take(),
-            completion: state.completion_waker.take(),
-            event: state.event_waker.take(),
+            completions: state.completion_waiters.take_wakers(),
+            events: state.event_waiters.take_wakers(),
         }
     }
 
@@ -520,8 +593,8 @@ impl DisplayShared {
             state.push_event(DisplayEvent::ScanComplete { id });
             WakeSet {
                 worker: None,
-                completion: None,
-                event: state.event_waker.take(),
+                completions: [const { None }; MAX_CONCURRENT_WAITERS],
+                events: state.event_waiters.take_wakers(),
             }
         };
         self.wake_all(wake);
@@ -611,10 +684,14 @@ impl DisplayShared {
     fn poll_completion(
         &self,
         id: OperationId,
+        registration: &mut Option<WaiterHandle>,
         waker: &Waker,
     ) -> Poll<Result<Completion, WaitError>> {
         let mut state = self.inner.lock();
         if state.completion.as_ref().is_some_and(|c| c.id == id) {
+            if let Some(handle) = registration.take() {
+                state.completion_waiters.unregister(handle);
+            }
             let completion = state.completion.take();
             return Poll::Ready(match completion {
                 Some(completion) => Ok(completion),
@@ -622,21 +699,62 @@ impl DisplayShared {
             });
         }
         if state.pending_id(id) {
-            state.completion_waker = Some(waker.clone());
+            let registered = match *registration {
+                Some(handle) => state.completion_waiters.refresh(handle, waker),
+                None => match state.completion_waiters.register(waker) {
+                    Some(handle) => {
+                        *registration = Some(handle);
+                        true
+                    }
+                    None => return Poll::Ready(Err(WaitError::TooManyWaiters)),
+                },
+            };
+            if !registered {
+                return Poll::Ready(Err(WaitError::TooManyWaiters));
+            }
             Poll::Pending
         } else {
+            if let Some(handle) = registration.take() {
+                state.completion_waiters.unregister(handle);
+            }
             Poll::Ready(Err(WaitError::Expired))
         }
     }
 
-    fn poll_event(&self, waker: &Waker) -> Poll<DisplayEvent> {
+    fn poll_event(
+        &self,
+        registration: &mut Option<WaiterHandle>,
+        waker: &Waker,
+    ) -> Poll<Result<DisplayEvent, WaitError>> {
         let mut state = self.inner.lock();
         if let Some(event) = state.pop_event() {
-            Poll::Ready(event)
-        } else {
-            state.event_waker = Some(waker.clone());
-            Poll::Pending
+            if let Some(handle) = registration.take() {
+                state.event_waiters.unregister(handle);
+            }
+            return Poll::Ready(Ok(event));
         }
+        let registered = match *registration {
+            Some(handle) => state.event_waiters.refresh(handle, waker),
+            None => match state.event_waiters.register(waker) {
+                Some(handle) => {
+                    *registration = Some(handle);
+                    true
+                }
+                None => return Poll::Ready(Err(WaitError::TooManyWaiters)),
+            },
+        };
+        if !registered {
+            return Poll::Ready(Err(WaitError::TooManyWaiters));
+        }
+        Poll::Pending
+    }
+
+    fn unregister_completion(&self, handle: WaiterHandle) {
+        self.inner.lock().completion_waiters.unregister(handle);
+    }
+
+    fn unregister_event(&self, handle: WaiterHandle) {
+        self.inner.lock().event_waiters.unregister(handle);
     }
 }
 
@@ -673,8 +791,7 @@ impl<'s> DisplayClient<'s> {
                 state.command = Some(Command::Refresh { id, frame });
                 let wake = WakeSet {
                     worker: state.worker_waker.take(),
-                    completion: None,
-                    event: None,
+                    ..WakeSet::none()
                 };
                 (Ok(id), wake)
             }
@@ -696,8 +813,7 @@ impl<'s> DisplayClient<'s> {
                 state.command = Some(Command::Recover { id });
                 let wake = WakeSet {
                     worker: state.worker_waker.take(),
-                    completion: None,
-                    event: None,
+                    ..WakeSet::none()
                 };
                 (Ok(id), wake)
             }
@@ -736,8 +852,8 @@ impl<'s> DisplayClient<'s> {
                     });
                     let wake = WakeSet {
                         worker: None,
-                        completion: state.completion_waker.take(),
-                        event: state.event_waker.take(),
+                        completions: state.completion_waiters.take_wakers(),
+                        events: state.event_waiters.take_wakers(),
                     };
                     (Ok(frame), wake)
                 }
@@ -780,12 +896,19 @@ impl<'s> DisplayClient<'s> {
         }
     }
 
-    pub async fn wait_completion(&self, id: OperationId) -> Result<Completion, WaitError> {
-        poll_fn(|cx| self.shared.poll_completion(id, cx.waker())).await
+    pub fn wait_completion(&self, id: OperationId) -> CompletionWaiter<'_> {
+        CompletionWaiter {
+            shared: self.shared,
+            id,
+            registration: None,
+        }
     }
 
-    pub async fn wait_event(&self) -> DisplayEvent {
-        poll_fn(|cx| self.shared.poll_event(cx.waker())).await
+    pub fn wait_event(&self) -> EventWaiter<'_> {
+        EventWaiter {
+            shared: self.shared,
+            registration: None,
+        }
     }
 
     pub fn dropped_events(&self) -> u32 {
@@ -794,5 +917,61 @@ impl<'s> DisplayClient<'s> {
 
     pub fn busy_rejects(&self) -> u32 {
         self.shared.inner.lock().busy_rejects
+    }
+}
+
+/// Future returned by `DisplayClient::wait_completion`; consumes the retained
+/// completion/frame on first waiter and unregisters on drop.
+pub struct CompletionWaiter<'a> {
+    shared: &'a DisplayShared,
+    id: OperationId,
+    registration: Option<WaiterHandle>,
+}
+
+impl Future for CompletionWaiter<'_> {
+    type Output = Result<Completion, WaitError>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = &mut *self;
+        let mut registration = this.registration;
+        let result = this
+            .shared
+            .poll_completion(this.id, &mut registration, cx.waker());
+        this.registration = registration;
+        result
+    }
+}
+
+impl Drop for CompletionWaiter<'_> {
+    fn drop(&mut self) {
+        if let Some(handle) = self.registration.take() {
+            self.shared.unregister_completion(handle);
+        }
+    }
+}
+
+/// Future returned by `DisplayClient::wait_event`; unregisters on drop.
+pub struct EventWaiter<'a> {
+    shared: &'a DisplayShared,
+    registration: Option<WaiterHandle>,
+}
+
+impl Future for EventWaiter<'_> {
+    type Output = Result<DisplayEvent, WaitError>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = &mut *self;
+        let mut registration = this.registration;
+        let result = this.shared.poll_event(&mut registration, cx.waker());
+        this.registration = registration;
+        result
+    }
+}
+
+impl Drop for EventWaiter<'_> {
+    fn drop(&mut self) {
+        if let Some(handle) = self.registration.take() {
+            self.shared.unregister_event(handle);
+        }
     }
 }
