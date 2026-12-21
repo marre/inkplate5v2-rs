@@ -229,8 +229,12 @@ physical/async/analog gates (#85) are unchanged
 No oscilloscope or logic analyzer is available; digital PGOOD/PMIC and
 expander checks are not analog rail or pulse-width measurements. The ED052TC4
 XSTL hold upper bound remains unresolved ([panel timing](panel-timing.md)).
-The 30 s RTC watchdog is not fed inside refresh, but timeout/reset behavior
-under bias is unverified; an RTC `ResetSystem` does not prove panel power-down.
+The 30 s RTC watchdog is not fed inside refresh. Panel-off expiration was
+verified in [RTC watchdog evidence](evidence/rwdt-expiration/README.md):
+feeding for 35 s did not reset, and 30.066 s after feeding stopped the ROM
+reported `rst:0x10 (RTCWDT_RTC_RESET)` and rebooted normally. Timeout/reset
+behavior under panel bias remains unverified, and an RTC `ResetSystem` does
+not prove panel power-down.
 Temperature range, endurance, repeated boots, Wi-Fi/interrupt coexistence and
 deep-sleep behavior remain open. Do not claim release or electrical
 qualification from these checks.

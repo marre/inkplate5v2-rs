@@ -1,0 +1,37 @@
+[   0.153] RWDT_PROBE fed 35s without reset
+[   0.158] RWDT_PROBE stop feeding and stall now; panel untouched/unpowered
+[  30.224] ets Jul 29 2019 12:21:46
+[  30.224] 
+[  30.230] rst:0x10 (RTCWDT_RTC_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[  30.232] configsip: 0, SPIWP:0xee
+[  30.238] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[  30.241] mode:DIO, clock div:2
+[  30.244] load:0x3fff0040,len:6072
+[  30.246] load:0x40078000,len:15776
+[  30.251] load:0x40080400,len:3920
+[  30.251] entry 0x40080638
+[  30.256] I (28) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[  30.259] I (28) boot: chip revision: v3.1
+[  30.265] I (28) boot.esp32: SPI Speed      : 40MHz
+[  30.267] I (30) boot.esp32: SPI Mode       : DIO
+[  30.270] I (33) boot.esp32: SPI Flash Size : 4MB
+[  30.273] I (37) boot: Partition Table:
+[  30.279] I (40) boot: ## Label            Usage          Type ST Offset   Length
+[  30.287] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[  30.293] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[  30.298] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[  30.306] I (66) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=00740h (  1856) map
+[  30.315] I (74) esp_image: segment 1: paddr=00010768 vaddr=3ffb0000 size=002c4h (   708) load
+[  30.320] I (81) esp_image: segment 2: paddr=00010a34 vaddr=40080000 size=019fch (  6652) load
+[  30.329] I (91) esp_image: segment 3: paddr=00012438 vaddr=00000000 size=0dbe0h ( 56288) 
+[  30.346] I (115) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=04c98h ( 19608) map
+[  30.353] I (123) boot: Loaded app from partition at offset 0x10000
+[  30.366] RWDT_PROBE boot: 30s stage0 ResetSystem; panel untouched/unpowered
+[  35.362] RWDT_PROBE fed 5s without reset
+[  40.364] RWDT_PROBE fed 10s without reset
+[  45.364] RWDT_PROBE fed 15s without reset
+[  50.364] RWDT_PROBE fed 20s without reset
+[  55.363] RWDT_PROBE fed 25s without reset
+[  60.364] RWDT_PROBE fed 30s without reset
+[  65.364] RWDT_PROBE fed 35s without reset
+[  65.369] RWDT_PROBE stop feeding and stall now; panel untouched/unpowered

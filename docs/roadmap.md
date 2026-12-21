@@ -73,6 +73,11 @@
   documented accepted deferral of expander-POR/mask-loss/stuck-high and
   missed non-PGOOD faults to final audit; no heartbeat or powered-panel fault
   injection authorized ([PGOOD supervision](pgood-supervision.md)).
+- Issue #89 stage 1 preflight follow-up (#100): the 30 s RTC watchdog was
+  verified panel-off on exact probe ELF `cf00d2a6…` (35 s fed without reset;
+  `rst:0x10 (RTCWDT_RTC_RESET)` 30.066 s after feeding stopped; normal reboot;
+  no board resource touched). Under-bias reset remains unverified and not
+  authorized ([RTC watchdog evidence](evidence/rwdt-expiration/README.md)).
 - Consolidated simple IRQ scan policy (normal path when optional IRQ tokens
   are supplied; validated polling retained when omitted): final consolidated
   source `3e5b475` staged/powered-verified separately from optically accepted
