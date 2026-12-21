@@ -81,8 +81,14 @@
   scan engine, public API, guards and 500 ms dwell are unchanged. Host
   coverage is 164 library + 8 integration (172 per feature run) with
   blocking-vs-event equivalence across lifecycle outcomes and late/stalled
-  clock tests. Remaining #88 step: cancellation-safe async API and Embassy
-  adapter.
+  clock tests. Device verification on exact ELFs `cdfb4c9b…`/`c5b4f55a…`
+  passed panel-off boot/logic NORMAL/INVERT/P1.7 fixture and powered
+  diagnostics/ordinary normal/invert/repeat with verified shutdown/Idle,
+  unchanged 500 ms dwell/transaction shapes and zero events; diagnostics
+  powered 2,282,036–2,289,236 us (scan 1,489,097–1,489,120, max refill
+  1,588 us, min margin 254 us) and ordinary 2,282,471–2,282,538 us.
+  Remaining #88 step: cancellation-safe async API and Embassy adapter
+  ([evidence](evidence/resumable-lifecycle/README.md)).
 - Issue #88 step 1: added the opt-in `embassy` feature/example pinned to
   esp-rtos 0.5.0 / embassy-executor 0.10.0 / embassy-time 0.5.2 on esp-hal
   1.3.0, using single-core thread-mode execution with TIMG1 timer0 as the

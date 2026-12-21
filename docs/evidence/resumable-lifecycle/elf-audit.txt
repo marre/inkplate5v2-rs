@@ -1,0 +1,19 @@
+=== source commit 4e653e6 ===
+4e653e6fb389e43c785594b945ec2ba270b463eb
+
+=== diagnostics ELF cdfb4c9b... ===
+cdfb4c9bd58a26f423dd62994527084523cc93c86ca80514858adff8892161d7  /tmp/resume_demo_diagnostics.elf
+   text	   data	    bss	    dec	    hex	filename
+ 183347	   3804	 193056	 380207	  5cd2f	/tmp/resume_demo_diagnostics.elf
+
+=== ordinary ELF c5b4f55a... ===
+c5b4f55a2a9a268167e9b64acd6b4c710e0ac12f56dae321fa038c684fe97a77  /tmp/resume_demo_ordinary.elf
+   text	   data	    bss	    dec	    hex	filename
+ 138271	   3516	 193344	 335131	  51d1b	/tmp/resume_demo_ordinary.elf
+
+=== Cargo.lock (unchanged from embassy-compat evidence) ===
+408a8ec1cabb8921ec827b291dc5fcb1e2b0082c29995a5abfbf7cb5f1ae28d7  Cargo.lock
+
+=== toolchains ===
+rustc 1.100.1 (20ddd0171 2026-11-25)
+rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
