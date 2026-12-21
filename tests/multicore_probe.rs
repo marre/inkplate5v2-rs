@@ -7,11 +7,29 @@ use probe::{CHUNK_WORDS, HALF_WORDS, Mode, Operation, PASSES, Stats, command, sw
 
 #[test]
 fn commands_are_explicit_and_never_accept_powered_operations() {
-    assert_eq!(command(b"ARM STRESS NORMAL"), Some((Mode::Stress, Operation::Normal)));
-    assert_eq!(command(b"ARM IDLE INVERT"), Some((Mode::Idle, Operation::Invert)));
-    assert_eq!(command(b"ARM SINGLE MEMORY"), Some((Mode::Single, Operation::Memory)));
-    assert_eq!(command(b"ARM SINGLE FIXTURE"), Some((Mode::Single, Operation::Fixture)));
-    for invalid in [b"ARM STRESS REFRESH".as_slice(), b"STRESS NORMAL", b"ARM IDLE NORMAL EXTRA", b"ARM SINGLE", b"ARM STRESS PROFILED"] {
+    assert_eq!(
+        command(b"ARM STRESS NORMAL"),
+        Some((Mode::Stress, Operation::Normal))
+    );
+    assert_eq!(
+        command(b"ARM IDLE INVERT"),
+        Some((Mode::Idle, Operation::Invert))
+    );
+    assert_eq!(
+        command(b"ARM SINGLE MEMORY"),
+        Some((Mode::Single, Operation::Memory))
+    );
+    assert_eq!(
+        command(b"ARM SINGLE FIXTURE"),
+        Some((Mode::Single, Operation::Fixture))
+    );
+    for invalid in [
+        b"ARM STRESS REFRESH".as_slice(),
+        b"STRESS NORMAL",
+        b"ARM IDLE NORMAL EXTRA",
+        b"ARM SINGLE",
+        b"ARM STRESS PROFILED",
+    ] {
         assert_eq!(command(invalid), None);
     }
 }
@@ -42,13 +60,18 @@ fn sweeps_detect_corruption_and_count_partial_chunks() {
     assert_eq!(stats.histogram, [0, 2, 0, 0, 0, 0]);
     assert_eq!(data[CHUNK_WORDS], word(offset + CHUNK_WORDS, 1));
     data[CHUNK_WORDS] ^= 1;
-    assert_eq!(sweep(&mut data, offset, 1, &mut stats, &mut clock), Err(offset + CHUNK_WORDS));
+    assert_eq!(
+        sweep(&mut data, offset, 1, &mut stats, &mut clock),
+        Err(offset + CHUNK_WORDS)
+    );
 }
 
 #[test]
 fn histogram_inclusive_boundaries() {
     let mut stats = Stats::default();
-    for cycles in [24_000, 24_001, 60_000, 60_001, 120_000, 120_001, 240_000, 240_001, 480_000, 480_001] {
+    for cycles in [
+        24_000, 24_001, 60_000, 60_001, 120_000, 120_001, 240_000, 240_001, 480_000, 480_001,
+    ] {
         stats.record(cycles);
     }
     assert_eq!(stats.histogram, [1, 2, 2, 2, 2, 1]);

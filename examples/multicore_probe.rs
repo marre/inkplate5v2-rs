@@ -16,7 +16,7 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     main,
-    peripherals::{DPORT, Interrupt, TIMG1},
+    peripherals::{DPORT, GPIO, Interrupt, TIMG1},
     psram::{Psram, PsramConfig, PsramVaddrMode},
     rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
     system::{Cpu, CpuControl, Stack, is_running},
@@ -79,6 +79,32 @@ fn await_region() -> *mut u32 {
     }
 }
 
+// Sample gaps in a tight internal-RAM loop for one second at 240 MHz.
+// This measures observed CPU progress, not the handler's execution time.
+#[esp_hal::ram]
+fn gap_probe() -> (u32, u32, u32) {
+    let start = cycles();
+    let mut previous = start;
+    let mut max = 0u32;
+    let mut over_20us = 0u32;
+    let mut over_250us = 0u32;
+    loop {
+        let now = cycles();
+        let delta = now.wrapping_sub(previous);
+        previous = now;
+        max = max.max(delta);
+        if delta > 4_800 {
+            over_20us += 1;
+        }
+        if delta > 60_000 {
+            over_250us += 1;
+        }
+        if now.wrapping_sub(start) >= 240_000_000 {
+            return (max, over_20us, over_250us);
+        }
+    }
+}
+
 fn peer(stress: bool) -> ! {
     let ptr = await_region();
     APP_MASK.store(interrupt_mask(), Ordering::Relaxed);
@@ -127,16 +153,29 @@ fn wait(flag: &AtomicBool) -> bool {
 
 fn audit(serial: &mut impl Write, mode: Mode) -> bool {
     let dport = DPORT::regs();
+    let gpio_source = Interrupt::GPIO as usize;
+    let _ = writeln!(
+        serial,
+        "GPIO dispatcher map={}/{} GPIO34 int_ena={}",
+        dport.core_0_intr_map(gpio_source).read().map().bits(),
+        dport.core_1_intr_map(gpio_source).read().map().bits(),
+        GPIO::regs().pin(34).read().int_ena().bits()
+    );
+    let pro = dport.pro_cache_ctrl().read();
+    let app = dport.app_cache_ctrl().read();
+    let running = is_running(Cpu::AppCpu);
+    if mode == Mode::Single {
+        // Do not touch the potentially clock-gated TIMG1 in the control run.
+        let _ = writeln!(serial, "Audit: APP={running}; Normal control");
+        return !running && !pro.pro_dram_split().bit() && !pro.pro_dram_hl().bit();
+    }
     let regs = TIMG1::regs();
     let source = Interrupt::TG1_WDT_LEVEL as usize;
     let pro_map = dport.core_0_intr_map(source).read().map().bits();
     let app_map = dport.core_1_intr_map(source).read().map().bits();
     let wdt = regs.wdtconfig0().read();
-    let pro = dport.pro_cache_ctrl().read();
-    let app = dport.app_cache_ctrl().read();
     let pro_mask = interrupt_mask();
     let app_mask = APP_MASK.load(Ordering::Relaxed);
-    let running = is_running(Cpu::AppCpu);
     let enabled = wdt.wdt_en().bit();
     let irq_enabled = regs.int_ena().read().wdt().bit();
     let _ = writeln!(
@@ -150,31 +189,33 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
         app.app_dram_hl().bit(),
         wdt.bits()
     );
-    if mode == Mode::Single {
-        !running && !enabled && !pro.pro_dram_split().bit() && !pro.pro_dram_hl().bit()
-    } else {
-        running
-            && enabled
-            && wdt.wdt_stg0().bits() == 1
-            && wdt.wdt_level_int_en().bit()
-            && irq_enabled
-            && pro_map == 24
-            && app_map == 24
-            && pro_mask & (1 << 24) != 0
-            && app_mask & (1 << 24) != 0
-            && pro.pro_dram_split().bit()
-            && app.app_dram_split().bit()
-            && !pro.pro_dram_hl().bit()
-            && !app.app_dram_hl().bit()
-    }
+    running
+        && enabled
+        && wdt.wdt_stg0().bits() == 1
+        && wdt.wdt_level_int_en().bit()
+        && !wdt.wdt_edge_int_en().bit()
+        && wdt.wdt_stg1().bits() == 0
+        && wdt.wdt_stg2().bits() == 0
+        && wdt.wdt_stg3().bits() == 0
+        && irq_enabled
+        && pro_map == 24
+        && app_map == 24
+        && pro_mask & (1 << 24) != 0
+        && app_mask & (1 << 24) != 0
+        && pro.pro_dram_split().bit()
+        && app.app_dram_split().bit()
+        && !pro.pro_dram_hl().bit()
+        && !app.app_dram_hl().bit()
 }
 
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
     let mut rtc = Rtc::new(p.RTC_TIMER);
-    rtc.rwdt.set_timeout(RwdtStage::Stage0, Duration::from_secs(30));
-    rtc.rwdt.set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetSystem);
+    rtc.rwdt
+        .set_timeout(RwdtStage::Stage0, Duration::from_secs(30));
+    rtc.rwdt
+        .set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetSystem);
     rtc.rwdt.enable();
     rtc.rwdt.feed();
     let mut serial = Uart::new(p.UART0, Config::default().with_baudrate(115_200))
@@ -259,8 +300,10 @@ fn main() -> ! {
     }
     rtc.rwdt.feed();
 
-
-    let _ = writeln!(serial, "ARM <SINGLE|IDLE|STRESS> <MEMORY|NORMAL|INVERT|FIXTURE>");
+    let _ = writeln!(
+        serial,
+        "ARM <SINGLE|IDLE|STRESS> <MEMORY|NORMAL|INVERT|FIXTURE>"
+    );
     let mut line = [0u8; 64];
     let mut len = 0usize;
     let mut overflow = false;
@@ -277,12 +320,11 @@ fn main() -> ! {
         }
         match byte[0] {
             b'\r' | b'\n' => {
-                if !overflow {
-                    if let Some((mode, operation)) = command(&line[..len]) {
-                        if operation != Operation::Fixture || use_irq {
-                            break (mode, operation);
-                        }
-                    }
+                if !overflow
+                    && let Some((mode, operation)) = command(&line[..len])
+                    && (operation != Operation::Fixture || use_irq)
+                {
+                    break (mode, operation);
                 }
                 let _ = writeln!(serial, "Rejected command (fixture requires IRQ)");
                 len = 0;
@@ -304,7 +346,11 @@ fn main() -> ! {
         // SAFETY: one startup per boot; the static stack is never otherwise
         // accessed, and the guard remains live for the rest of this boot.
         let stack = unsafe { &mut *(&raw mut APP_STACK) };
-        Some(cpu_control.start_app_core(stack, move || peer(mode == Mode::Stress)).unwrap())
+        Some(
+            cpu_control
+                .start_app_core(stack, move || peer(mode == Mode::Stress))
+                .unwrap(),
+        )
     };
     assert!(mode == Mode::Single || wait(&STARTED));
     let mapping = if mode == Mode::Single {
@@ -312,13 +358,16 @@ fn main() -> ! {
     } else {
         PsramVaddrMode::Evenodd
     };
-    let psram = Psram::new(p.PSRAM, PsramConfig {
-        psram_vaddr_mode: mapping,
-        ..Default::default()
-    });
+    let psram = Psram::new(
+        p.PSRAM,
+        PsramConfig {
+            psram_vaddr_mode: mapping,
+            ..Default::default()
+        },
+    );
     let (ptr, capacity) = psram.raw_parts();
     let _ = writeln!(serial, "PSRAM mode={mapping:?} capacity={capacity} requested=40MHz");
-    if ptr.is_null() || capacity != 4 * 1024 * 1024 || ptr as usize % 32 != 0 {
+    if ptr.is_null() || capacity != 4 * 1024 * 1024 || !(ptr as usize).is_multiple_of(32) {
         let _ = writeln!(serial, "FAIL: unexpected PSRAM region; reset required");
         panic!();
     }
@@ -330,7 +379,10 @@ fn main() -> ! {
     }
     for i in 0..2 * HALF_WORDS {
         // SAFETY: the entire region was initialized above and is still exclusive.
-        assert_eq!(unsafe { ptr.add(i).read_volatile() }, word(i, 0));
+        if unsafe { ptr.add(i).read_volatile() } != word(i, 0) {
+            let _ = writeln!(serial, "FAIL: initial PRO word {i}");
+            panic!();
+        }
     }
     if mode != Mode::Single {
         // SAFETY: the offset is inside the checked allocation, cache-line aligned.
@@ -342,7 +394,15 @@ fn main() -> ! {
     }
     // Read-only audit; a mapped/enabled interrupt is not proof of handler
     // service or of a bounded recovery latency.
-    assert!(audit(&mut serial, mode));
+    if !audit(&mut serial, mode) {
+        let _ = writeln!(serial, "FAIL: runtime ownership/mapping audit");
+        panic!();
+    }
+    let (max, over_20us, over_250us) = gap_probe();
+    let _ = writeln!(
+        serial,
+        "PRO internal gap 1s: max_cycles={max} over_20us={over_20us} over_250us={over_250us}"
+    );
     let mut stats = Stats::default();
     let start = Instant::now();
     {
@@ -355,8 +415,23 @@ fn main() -> ! {
             }
         }
     }
-    let _ = writeln!(serial, "PRO passes={PASSES} elapsed_us={} stats={stats:?}", start.elapsed().as_micros());
-    let _ = writeln!(serial, "APP passes before operation={}", EPOCH.load(Ordering::Acquire));
+    let _ = writeln!(
+        serial,
+        "PRO passes={PASSES} elapsed_us={} stats={stats:?}",
+        start.elapsed().as_micros()
+    );
+    for i in 0..HALF_WORDS {
+        // SAFETY: PRO still exclusively owns this initialized half.
+        if unsafe { ptr.add(i).read_volatile() } != word(i, PASSES) {
+            let _ = writeln!(serial, "FAIL: final PRO word {i}");
+            panic!();
+        }
+    }
+    let _ = writeln!(
+        serial,
+        "APP passes before operation={}",
+        EPOCH.load(Ordering::Acquire)
+    );
     assert!(!FAILED.load(Ordering::Acquire));
     let mut operation_ok = true;
     if operation != Operation::Memory {
@@ -375,10 +450,19 @@ fn main() -> ! {
             operation_ok = result.is_ok();
             let _ = writeln!(serial, "Logic: {result:?}");
         }
-        let _ = writeln!(serial, "Operation elapsed_us={} state={:?}", start.elapsed().as_micros(), board.state());
+        let _ = writeln!(
+            serial,
+            "Operation elapsed_us={} state={:?}",
+            start.elapsed().as_micros(),
+            board.state()
+        );
         operation_ok &= board.state() == BoardState::Faulted;
     }
-    let _ = writeln!(serial, "APP passes after operation={}", EPOCH.load(Ordering::Acquire));
+    let _ = writeln!(
+        serial,
+        "APP passes after operation={}",
+        EPOCH.load(Ordering::Acquire)
+    );
     if mode != Mode::Single {
         STOP.store(true, Ordering::Release);
         if !wait(&DONE) {
@@ -387,14 +471,25 @@ fn main() -> ! {
         }
         let epoch = EPOCH.load(Ordering::Acquire);
         let hist = core::array::from_fn::<_, 6, _>(|i| APP_HIST[i].load(Ordering::Relaxed));
-        let _ = writeln!(serial, "APP passes={epoch} chunks={} max_cycles={} histogram={hist:?}", APP_CHUNKS.load(Ordering::Relaxed), APP_MAX.load(Ordering::Relaxed));
+        let _ = writeln!(
+            serial,
+            "APP passes={epoch} chunks={} max_cycles={} histogram={hist:?}",
+            APP_CHUNKS.load(Ordering::Relaxed),
+            APP_MAX.load(Ordering::Relaxed)
+        );
         // SAFETY: DONE was acquired; APP has permanently relinquished the
         // initialized second half and remains in its internal idle loop.
         for i in HALF_WORDS..2 * HALF_WORDS {
-            assert_eq!(unsafe { ptr.add(i).read_volatile() }, word(i, epoch));
+            if unsafe { ptr.add(i).read_volatile() } != word(i, epoch) {
+                let _ = writeln!(serial, "FAIL: final APP word {i}");
+                panic!();
+            }
         }
     }
-    let _ = writeln!(serial, "Completed: operation_ok={operation_ok}; reset required; no retry");
+    let _ = writeln!(
+        serial,
+        "Completed: operation_ok={operation_ok}; reset required; no retry"
+    );
     loop {
         rtc.rwdt.feed();
         delay.delay_millis(100);
