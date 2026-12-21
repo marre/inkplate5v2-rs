@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
 #![no_main]
+#![feature(asm_experimental_arch)]
 
 #[path = "demo/pattern.rs"]
 mod pattern;
@@ -16,7 +17,8 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     main,
-    peripherals::{DPORT, GPIO, Interrupt, TIMG1},
+    interrupt::software::SoftwareInterrupt,
+    peripherals::{DPORT, GPIO, Interrupt, SYSTEM, TIMG1},
     psram::{Psram, PsramConfig, PsramVaddrMode},
     rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
     system::{Cpu, CpuControl, Stack, is_running},
@@ -25,8 +27,12 @@ use esp_hal::{
 };
 use inkplate5v2::{
     BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PgoodInterruptResources,
+    WIDTH,
 };
-use probe::{HALF_WORDS, Mode, Operation, PASSES, Stats, command, sweep, word};
+use probe::{
+    HALF_WORDS, Mode, Operation, PASSES, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
+    sweep, word,
+};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -38,6 +44,12 @@ static STOP: AtomicBool = AtomicBool::new(false);
 static DONE: AtomicBool = AtomicBool::new(false);
 static FAILED: AtomicBool = AtomicBool::new(false);
 static EPOCH: AtomicU32 = AtomicU32::new(0);
+static APP_PROGRESS: AtomicU32 = AtomicU32::new(0);
+static APP_MAP_EPISODES: AtomicU32 = AtomicU32::new(0);
+static APP_RENDER_MAX: AtomicU32 = AtomicU32::new(0);
+static APP_RENDER_COUNT: AtomicU32 = AtomicU32::new(0);
+static IRQ_COUNT: AtomicU32 = AtomicU32::new(0);
+static IRQ_MAX: AtomicU32 = AtomicU32::new(0);
 static APP_MASK: AtomicU32 = AtomicU32::new(0);
 static APP_MAX: AtomicU32 = AtomicU32::new(0);
 static APP_CHUNKS: AtomicU32 = AtomicU32::new(0);
@@ -53,10 +65,7 @@ fn panic(_info: &PanicInfo<'_>) -> ! {
 
 #[inline(always)]
 fn cycles() -> u32 {
-    let value: u32;
-    // SAFETY: read-only local cycle counter, no memory or interrupt changes.
-    unsafe { core::arch::asm!("rsr.ccount {0}", out(reg) value, options(nomem, nostack)) };
-    value
+    esp_hal::xtensa_lx::timer::get_cycle_count()
 }
 
 fn interrupt_mask() -> u32 {
@@ -105,16 +114,119 @@ fn gap_probe() -> (u32, u32, u32) {
     }
 }
 
-fn peer(stress: bool) -> ! {
+// The HAL temporarily unmaps the APP WDT interrupt during its level-4
+// rendezvous. Seeing 16 followed by 24 is direct evidence of those map
+// writes, not a count of all invocations. No register is written here.
+#[esp_hal::ram]
+fn observe_handler() -> u32 {
+    let source = Interrupt::TG1_WDT_LEVEL as usize;
+    let start = cycles();
+    let mut unmapped = false;
+    let mut episodes = 0u32;
+    while cycles().wrapping_sub(start) < 240_000_000 {
+        match DPORT::regs().core_1_intr_map(source).read().map().bits() {
+            16 => unmapped = true,
+            24 if unmapped => {
+                episodes += 1;
+                unmapped = false;
+            }
+            24 => {}
+            _ => {
+                FAILED.store(true, Ordering::Release);
+                break;
+            }
+        }
+    }
+    episodes
+}
+
+#[esp_hal::ram]
+#[esp_hal::handler]
+fn load_irq() {
+    // FROM_CPU_INTR2 is owned solely by this diagnostic. The handler
+    // acknowledges only its own source, just as SoftwareInterrupt::reset
+    // would; no TIMG, GPIO, IPC or level-4 handler is installed or changed.
+    SYSTEM::regs()
+        .cpu_intr_from_cpu(2)
+        .write(|w| w.cpu_intr().clear_bit());
+    IRQ_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+// Deliberately separate CPU-only work from PSRAM bandwidth work.
+#[esp_hal::ram]
+fn cpu_batch(mut seed: u32) -> u32 {
+    for _ in 0..4096 {
+        seed = seed.rotate_left(7).wrapping_mul(0x9e37_79b9);
+        seed = core::hint::black_box(seed);
+    }
+    seed
+}
+
+fn interrupt_batch(irq: &SoftwareInterrupt<'_, 2>) -> bool {
+    let before = IRQ_COUNT.load(Ordering::Acquire);
+    let start = cycles();
+    irq.raise();
+    while IRQ_COUNT.load(Ordering::Acquire) == before {
+        if cycles().wrapping_sub(start) >= 240_000 {
+            return false;
+        }
+        core::hint::spin_loop();
+    }
+    IRQ_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
+    // One request per approximately 1 ms; a delayed acknowledgement is
+    // reported rather than silently increasing the request rate.
+    while cycles().wrapping_sub(start) < 240_000 {
+        core::hint::spin_loop();
+    }
+    true
+}
+
+fn render(data: &mut [u32], epoch: u32) -> bool {
+    let start = cycles();
+    {
+        // SAFETY: the aligned initialized words are exclusively borrowed.
+        // Reborrow just the framebuffer bytes, then end the byte borrow
+        // before restoring the address/epoch test words.
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES)
+        };
+        let mut fb = Framebuffer::new(bytes).unwrap();
+        let inverted = epoch & 1 != 0;
+        pattern::draw(&mut fb, inverted);
+        for (i, byte) in fb.as_bytes().iter().enumerate() {
+            let y = i / (WIDTH / 2);
+            let x = i % (WIDTH / 2) * 2;
+            let expected = pattern::shade(x, y) << 4 | pattern::shade(x + 1, y);
+            let expected = if inverted { !expected } else { expected };
+            // SAFETY: byte points to initialized, exclusively owned storage.
+            if unsafe { core::ptr::read_volatile(byte) } != expected {
+                return false;
+            }
+        }
+    }
+    for (i, value) in data[..FRAME_BYTES / 4].iter_mut().enumerate() {
+        // SAFETY: exclusive initialized word, after the byte borrow ended.
+        unsafe { core::ptr::write_volatile(value, word(HALF_WORDS + i, epoch)) };
+    }
+    APP_RENDER_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
+    APP_RENDER_COUNT.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+fn peer(mode: Mode, mut irq: SoftwareInterrupt<'static, 2>) -> ! {
     let ptr = await_region();
+    if mode == Mode::Irq {
+        irq.set_interrupt_handler(load_irq);
+    }
     APP_MASK.store(interrupt_mask(), Ordering::Relaxed);
+    APP_MAP_EPISODES.store(observe_handler(), Ordering::Relaxed);
     let mut stats = Stats::default();
     {
         // SAFETY: PRO initialized this disjoint half, relinquished access
         // before publication, and will not reacquire until DONE is acquired.
         let data = unsafe { core::slice::from_raw_parts_mut(ptr, HALF_WORDS) };
         let mut epoch = 0u32;
-        // First pass verifies PRO -> APP visibility, including in idle mode.
+        // First pass verifies PRO -> APP visibility in every dual-core mode.
         loop {
             if sweep(data, HALF_WORDS, epoch, &mut stats, cycles).is_err() {
                 FAILED.store(true, Ordering::Release);
@@ -122,11 +234,29 @@ fn peer(stress: bool) -> ! {
             }
             epoch = epoch.wrapping_add(1);
             EPOCH.store(epoch, Ordering::Release);
+            if mode == Mode::Render && !render(data, epoch) {
+                FAILED.store(true, Ordering::Release);
+                break;
+            }
+            APP_PROGRESS.fetch_add(1, Ordering::Release);
             READY.store(true, Ordering::Release);
-            if !stress || STOP.load(Ordering::Acquire) {
+            if !matches!(mode, Mode::Stress | Mode::Render) || STOP.load(Ordering::Acquire) {
                 break;
             }
         }
+    }
+    let mut seed = 1u32;
+    while !FAILED.load(Ordering::Acquire) && !STOP.load(Ordering::Acquire) {
+        match mode {
+            Mode::Cpu => seed = cpu_batch(seed),
+            Mode::Irq if interrupt_batch(&irq) => {}
+            Mode::Irq => {
+                FAILED.store(true, Ordering::Release);
+                break;
+            }
+            _ => break,
+        }
+        APP_PROGRESS.fetch_add(1, Ordering::Release);
     }
     APP_MAX.store(stats.max_cycles, Ordering::Relaxed);
     APP_CHUNKS.store(stats.chunks, Ordering::Relaxed);
@@ -172,7 +302,14 @@ fn audit(serial: &mut impl Write, mode: Mode) -> bool {
     let regs = TIMG1::regs();
     let source = Interrupt::TG1_WDT_LEVEL as usize;
     let pro_map = dport.core_0_intr_map(source).read().map().bits();
-    let app_map = dport.core_1_intr_map(source).read().map().bits();
+    // The handler may transiently unmap APP while this read occurs.
+    let start = cycles();
+    let app_map = loop {
+        let map = dport.core_1_intr_map(source).read().map().bits();
+        if map != 16 || cycles().wrapping_sub(start) >= 240_000 {
+            break map;
+        }
+    };
     let wdt = regs.wdtconfig0().read();
     let pro_mask = interrupt_mask();
     let app_mask = APP_MASK.load(Ordering::Relaxed);
@@ -305,7 +442,7 @@ fn main() -> ! {
 
     let _ = writeln!(
         serial,
-        "ARM <SINGLE|IDLE|STRESS> <MEMORY|NORMAL|INVERT|FIXTURE>"
+        "ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE>"
     );
     let mut line = [0u8; 64];
     let mut len = 0usize;
@@ -352,9 +489,10 @@ fn main() -> ! {
         // SAFETY: one startup per boot; the static stack is never otherwise
         // accessed, and the guard remains live for the rest of this boot.
         let stack = unsafe { &mut *(&raw mut APP_STACK) };
+        let irq = SoftwareInterrupt::new(p.FROM_CPU_INTR2);
         Some(
             cpu_control
-                .start_app_core(stack, move || peer(mode == Mode::Stress))
+                .start_app_core(stack, move || peer(mode, irq))
                 .unwrap(),
         )
     };
@@ -401,12 +539,21 @@ fn main() -> ! {
             panic!();
         }
     }
+    if mode == Mode::Idle && !wait(&DONE) {
+        let _ = writeln!(serial, "FAIL: idle peer did not relinquish memory");
+        panic!();
+    }
     // Read-only audit; a mapped/enabled interrupt is not proof of handler
     // service or of a bounded recovery latency.
     if !audit(&mut serial, mode) {
         let _ = writeln!(serial, "FAIL: runtime ownership/mapping audit");
         panic!();
     }
+    let _ = writeln!(
+        serial,
+        "APP observed HAL map episodes={}",
+        APP_MAP_EPISODES.load(Ordering::Acquire)
+    );
     let (max, over_20us, over_250us) = gap_probe();
     let _ = writeln!(
         serial,
@@ -414,24 +561,63 @@ fn main() -> ! {
     );
     let mut stats = Stats::default();
     let start = Instant::now();
+    let mut pro_epoch = 0u32;
     {
         // SAFETY: APP accesses only the other half. This region remains PRO-owned.
         let data = unsafe { core::slice::from_raw_parts_mut(ptr, HALF_WORDS) };
-        for epoch in 0..PASSES {
-            if let Err(index) = sweep(data, 0, epoch, &mut stats, cycles) {
-                let _ = writeln!(serial, "FAIL: PRO word {index} epoch {epoch}");
-                panic!();
+        let windows = if operation == Operation::Soak {
+            SOAK_WINDOWS
+        } else {
+            1
+        };
+        for window in 0..windows {
+            let window_start = Instant::now();
+            let before = APP_PROGRESS.load(Ordering::Acquire);
+            loop {
+                if let Err(index) = sweep(data, 0, pro_epoch, &mut stats, cycles) {
+                    let _ = writeln!(serial, "FAIL: PRO word {index} epoch {pro_epoch}");
+                    panic!();
+                }
+                pro_epoch = pro_epoch.wrapping_add(1);
+                if FAILED.load(Ordering::Acquire) {
+                    let _ = writeln!(serial, "FAIL: peer workload");
+                    panic!();
+                }
+                if operation == Operation::Soak {
+                    if window_start.elapsed().as_millis() >= SOAK_WINDOW_MS {
+                        break;
+                    }
+                } else if pro_epoch == PASSES {
+                    break;
+                }
+            }
+            if operation == Operation::Soak {
+                let after = APP_PROGRESS.load(Ordering::Acquire);
+                if !progress_ok(mode, before, after) || FAILED.load(Ordering::Acquire) {
+                    let _ = writeln!(serial, "FAIL: peer progress in window {window}");
+                    panic!();
+                }
+                let _ = writeln!(
+                    serial,
+                    "SOAK window={} elapsed_us={} pro_passes={pro_epoch} app_delta={} stats={stats:?}",
+                    window + 1,
+                    window_start.elapsed().as_micros(),
+                    after.wrapping_sub(before)
+                );
+                // Only feed at panel-off, completed, verified work windows.
+                // A stuck PRO or APP prevents further feeds.
+                rtc.rwdt.feed();
             }
         }
     }
     let _ = writeln!(
         serial,
-        "PRO passes={PASSES} elapsed_us={} stats={stats:?}",
+        "PRO passes={pro_epoch} elapsed_us={} stats={stats:?}",
         start.elapsed().as_micros()
     );
     for i in 0..HALF_WORDS {
         // SAFETY: PRO still exclusively owns this initialized half.
-        if unsafe { ptr.add(i).read_volatile() } != word(i, PASSES) {
+        if unsafe { ptr.add(i).read_volatile() } != word(i, pro_epoch) {
             let _ = writeln!(serial, "FAIL: final PRO word {i}");
             panic!();
         }
@@ -443,20 +629,32 @@ fn main() -> ! {
     );
     assert!(!FAILED.load(Ordering::Acquire));
     let mut operation_ok = true;
-    if operation != Operation::Memory {
+    if !matches!(operation, Operation::Memory | Operation::Soak) {
         // SAFETY: the framebuffer is entirely within PRO's initialized half;
         // the prior word slice is out of scope and APP cannot access this half.
         let region = unsafe { core::slice::from_raw_parts_mut(ptr.cast::<u8>(), FRAME_BYTES) };
         let mut fb = Framebuffer::new(region).unwrap();
         pattern::draw(&mut fb, operation == Operation::Invert);
+        let before = APP_PROGRESS.load(Ordering::Acquire);
         let start = Instant::now();
         if operation == Operation::Fixture {
             let result = board.display().explicit_pgood_fixture(fb.as_frame());
-            operation_ok = result.is_ok();
+            let after = APP_PROGRESS.load(Ordering::Acquire);
+            operation_ok = result.as_ref().is_ok_and(|report| {
+                report.transport_aborted && report.transport_event_observed && report.cleanup_verified
+            }) && progress_ok(mode, before, after);
+            let _ = writeln!(serial, "Operation peer progress={}", after.wrapping_sub(before));
             let _ = writeln!(serial, "Fixture: {result:?}");
         } else {
             let result = board.display().explicit_logic_check(fb.as_frame());
-            operation_ok = result.is_ok();
+            let after = APP_PROGRESS.load(Ordering::Acquire);
+            operation_ok = result.as_ref().is_ok_and(|report| {
+                report.blocks == 30
+                    && report.min_margin_us > 0
+                    && report.min_margin_us != u64::MAX
+                    && report.max_late_us <= 20
+            }) && progress_ok(mode, before, after);
+            let _ = writeln!(serial, "Operation peer progress={}", after.wrapping_sub(before));
             let _ = writeln!(serial, "Logic: {result:?}");
         }
         let _ = writeln!(
@@ -478,6 +676,15 @@ fn main() -> ! {
             let _ = writeln!(serial, "FAIL: APP completion");
             panic!();
         }
+        let _ = writeln!(
+            serial,
+            "APP work={} renders={} render_max_cycles={} irq_count={} irq_max_cycles={}",
+            APP_PROGRESS.load(Ordering::Relaxed),
+            APP_RENDER_COUNT.load(Ordering::Relaxed),
+            APP_RENDER_MAX.load(Ordering::Relaxed),
+            IRQ_COUNT.load(Ordering::Relaxed),
+            IRQ_MAX.load(Ordering::Relaxed)
+        );
         let epoch = EPOCH.load(Ordering::Acquire);
         let hist = core::array::from_fn::<_, 6, _>(|i| APP_HIST[i].load(Ordering::Relaxed));
         let _ = writeln!(
@@ -495,6 +702,7 @@ fn main() -> ! {
             }
         }
     }
+    operation_ok &= !FAILED.load(Ordering::Acquire);
     let _ = writeln!(
         serial,
         "Completed: operation_ok={operation_ok}; reset required; no retry"

@@ -5,17 +5,29 @@
 pub const HALF_WORDS: usize = 2 * 1024 * 1024 / 4;
 pub const CHUNK_WORDS: usize = 1024;
 pub const PASSES: u32 = 8;
+pub const SOAK_WINDOWS: u32 = 60;
+pub const SOAK_WINDOW_MS: u64 = 5_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Single,
     Idle,
     Stress,
+    Render,
+    Cpu,
+    Irq,
+}
+
+impl Mode {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Stress | Self::Render | Self::Cpu | Self::Irq)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
     Memory,
+    Soak,
     Normal,
     Invert,
     Fixture,
@@ -31,10 +43,14 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation)> {
         "SINGLE" => Mode::Single,
         "IDLE" => Mode::Idle,
         "STRESS" => Mode::Stress,
+        "RENDER" => Mode::Render,
+        "CPU" => Mode::Cpu,
+        "IRQ" => Mode::Irq,
         _ => return None,
     };
     let operation = match parts.next()? {
         "MEMORY" => Operation::Memory,
+        "SOAK" => Operation::Soak,
         "NORMAL" => Operation::Normal,
         "INVERT" => Operation::Invert,
         "FIXTURE" => Operation::Fixture,
@@ -94,4 +110,8 @@ pub fn sweep(
         stats.record(clock().wrapping_sub(start));
     }
     Ok(())
+}
+
+pub fn progress_ok(mode: Mode, before: u32, after: u32) -> bool {
+    !mode.active() || before != after
 }

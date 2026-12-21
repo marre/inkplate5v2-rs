@@ -3,7 +3,10 @@
 #[path = "../examples/multicore/probe.rs"]
 mod probe;
 
-use probe::{CHUNK_WORDS, HALF_WORDS, Mode, Operation, PASSES, Stats, command, sweep, word};
+use probe::{
+    CHUNK_WORDS, HALF_WORDS, Mode, Operation, PASSES, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command,
+    progress_ok, sweep, word,
+};
 
 #[test]
 fn commands_are_explicit_and_never_accept_powered_operations() {
@@ -76,4 +79,23 @@ fn histogram_inclusive_boundaries() {
     }
     assert_eq!(stats.histogram, [1, 2, 2, 2, 2, 1]);
     assert_eq!(stats.max_cycles, 480_001);
+}
+
+#[test]
+fn workload_and_soak_commands_and_progress_contract() {
+    for (line, mode) in [
+        (b"ARM RENDER SOAK".as_slice(), Mode::Render),
+        (b"ARM CPU SOAK", Mode::Cpu),
+        (b"ARM IRQ SOAK", Mode::Irq),
+        (b"ARM STRESS SOAK", Mode::Stress),
+        (b"ARM SINGLE SOAK", Mode::Single),
+        (b"ARM IDLE SOAK", Mode::Idle),
+    ] {
+        assert_eq!(command(line), Some((mode, Operation::Soak)));
+        assert!(progress_ok(mode, u32::MAX, 0));
+        assert_eq!(progress_ok(mode, 7, 7), !mode.active());
+    }
+    assert_eq!(SOAK_WINDOWS as u64 * SOAK_WINDOW_MS, 300_000);
+    assert_eq!(command(b"ARM IRQ REFRESH"), None);
+    assert_eq!(command(b"ARM RENDER POWERED"), None);
 }
