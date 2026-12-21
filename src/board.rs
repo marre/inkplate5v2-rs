@@ -215,13 +215,18 @@ impl<'d> Inkplate5V2<'d> {
         Display { board: self }
     }
 
-    pub(crate) fn into_worker_controller(self) -> Result<PowerController<'d>, BoardState> {
-        match self.owned {
-            Some(Owned::Controller(controller)) if controller.state() == State::Idle => {
-                Ok(controller)
+    pub(crate) fn into_worker_controller(self) -> Result<PowerController<'d>, (BoardState, Self)> {
+        let state = self.state();
+        if state != BoardState::Idle {
+            return Err((state, self));
+        }
+        let mut board = self;
+        match board.owned.take() {
+            Some(Owned::Controller(controller)) => Ok(controller),
+            other => {
+                board.owned = other;
+                Err((state, board))
             }
-            Some(Owned::Controller(_)) | Some(Owned::BusFailed { .. }) => Err(BoardState::Faulted),
-            Some(Owned::Pending(_)) | None => Err(BoardState::Uninitialized),
         }
     }
 }

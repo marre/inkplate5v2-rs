@@ -79,9 +79,10 @@ mod async_display;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use async_display::{
     AbortError, Completion, DisplayClient, DisplayClock, DisplayEvent, DisplayPhase, DisplayShared,
-    DisplayStatus, DisplayWait, DisplayWorker, EVENT_CAPACITY, OperationId, OperationOutcome,
-    RecoverRequestError, RefreshRequestError, RefreshSummary, RequestErrorReason, SystemClock,
-    WaitError, WaitPhase, WaitRequest, WorkerError,
+    DisplayStatus, DisplayWait, DisplayWorker, EVENT_CAPACITY, FAILURE_REPORT_CAPACITY,
+    FailureReport, OperationId, OperationOutcome, RecoverRequestError, RefreshRequestError,
+    RefreshSummary, RequestErrorReason, SystemClock, WaitError, WaitPhase, WaitRequest,
+    WorkerRejected,
 };
 
 #[cfg(test)]

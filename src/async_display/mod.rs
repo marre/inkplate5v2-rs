@@ -20,13 +20,14 @@ pub use crate::power::resume::{WaitPhase, WaitRequest};
 #[allow(unused_imports)]
 pub use shared::{
     AbortError, Completion, DisplayClient, DisplayEvent, DisplayPhase, DisplayShared,
-    DisplayStatus, EVENT_CAPACITY, OperationId, OperationOutcome, RecoverRequestError,
-    RefreshRequestError, RefreshSummary, RequestErrorReason, WaitError,
+    DisplayStatus, EVENT_CAPACITY, FAILURE_REPORT_CAPACITY, FailureReport, OperationId,
+    OperationOutcome, RecoverRequestError, RefreshRequestError, RefreshSummary, RequestErrorReason,
+    WaitError,
 };
 #[allow(unused_imports)]
 pub(crate) use worker::WorkerCore;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-pub use worker::{DisplayWorker, SystemClock, WorkerError};
+pub use worker::{DisplayWorker, SystemClock, WorkerRejected};
 
 /// Monotonic clock used by the async worker's deadline and profile logic.
 /// Implementations must be monotonic in microseconds/milliseconds; regression

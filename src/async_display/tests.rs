@@ -542,6 +542,11 @@ fn late_discharge_wait_faults_closed_and_completes_cleanup() {
         }
     );
     assert!(completion.frame().is_some());
+    let report = completion
+        .diagnostic_report()
+        .expect("timeout report retained");
+    assert!(report.as_str().contains("Timeout"), "{report}");
+    let _truncated = report.is_truncated();
     assert_eq!(
         client.status(),
         DisplayStatus::Faulted {
@@ -604,6 +609,10 @@ fn fault_cleanup_runs_without_consumer_and_explicit_recovery_is_contained() {
             containment_verified: false
         }
     );
+    let report = completion
+        .diagnostic_report()
+        .expect("fault report retained");
+    assert!(report.as_str().contains("Cleanup"));
     let (_, _, frame) = completion.into_parts();
     let mut frame = frame.expect("frame returned on fault");
     assert_eq!(
@@ -628,10 +637,30 @@ fn fault_cleanup_runs_without_consumer_and_explicit_recovery_is_contained() {
         }
     );
     assert!(completion.frame().is_none());
+    assert!(completion.diagnostic_report().is_some());
     assert_eq!(
         client.status(),
         DisplayStatus::Faulted {
             containment_verified: true
+        }
+    );
+    // A later failed recovery must replace stale containment evidence while
+    // keeping the fault latch sticky.
+    fail_read.set(true);
+    let recover2 = client.submit_recover().expect("fault latch remains");
+    drive_to_idle(&mut worker, &waker, &time, exact);
+    let completion = ready(client.wait_completion(recover2)).unwrap();
+    assert_eq!(
+        completion.outcome(),
+        OperationOutcome::Recovered {
+            containment_verified: false
+        }
+    );
+    assert!(completion.diagnostic_report().is_some());
+    assert_eq!(
+        client.status(),
+        DisplayStatus::Faulted {
+            containment_verified: false
         }
     );
     // Failure remains latched: no automatic rearm or refresh acceptance.

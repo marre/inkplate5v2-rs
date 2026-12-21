@@ -130,6 +130,81 @@ pub enum WaitError {
     Expired,
 }
 
+pub const FAILURE_REPORT_CAPACITY: usize = 2048;
+
+/// Bounded allocation-free diagnostic text captured from a terminal failure
+/// or recovery cleanup report. Content is truncated at a UTF-8 boundary and
+/// `is_truncated()` reports whether any detail was discarded.
+#[derive(Clone, Copy)]
+pub struct FailureReport {
+    bytes: [u8; FAILURE_REPORT_CAPACITY],
+    len: usize,
+    truncated: bool,
+}
+
+impl FailureReport {
+    pub(crate) fn capture<T: core::fmt::Debug>(value: &T) -> Self {
+        use core::fmt::Write;
+        struct Writer<'a> {
+            bytes: &'a mut [u8],
+            len: &'a mut usize,
+            truncated: &'a mut bool,
+        }
+        impl Write for Writer<'_> {
+            fn write_str(&mut self, value: &str) -> core::fmt::Result {
+                for character in value.chars() {
+                    let mut encoded = [0u8; 4];
+                    let bytes = character.encode_utf8(&mut encoded).as_bytes();
+                    if *self.len + bytes.len() > self.bytes.len() {
+                        *self.truncated = true;
+                        return Err(core::fmt::Error);
+                    }
+                    self.bytes[*self.len..*self.len + bytes.len()].copy_from_slice(bytes);
+                    *self.len += bytes.len();
+                }
+                Ok(())
+            }
+        }
+        let mut report = Self {
+            bytes: [0; FAILURE_REPORT_CAPACITY],
+            len: 0,
+            truncated: false,
+        };
+        {
+            let mut writer = Writer {
+                bytes: &mut report.bytes,
+                len: &mut report.len,
+                truncated: &mut report.truncated,
+            };
+            let _ = write!(&mut writer, "{value:?}");
+        }
+        report
+    }
+
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
+    }
+
+    pub fn is_truncated(&self) -> bool {
+        self.truncated
+    }
+}
+
+impl core::fmt::Display for FailureReport {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl core::fmt::Debug for FailureReport {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("FailureReport")
+            .field("text", &self.as_str())
+            .field("truncated", &self.truncated)
+            .finish()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RefreshSummary {
     pub total_us: u64,
@@ -162,6 +237,7 @@ pub struct Completion {
     outcome: OperationOutcome,
     frame: Option<Framebuffer<'static>>,
     summary: Option<RefreshSummary>,
+    diagnostic_report: Option<FailureReport>,
 }
 
 impl Completion {
@@ -181,6 +257,10 @@ impl Completion {
         self.summary
     }
 
+    pub fn diagnostic_report(&self) -> Option<FailureReport> {
+        self.diagnostic_report
+    }
+
     pub fn into_parts(self) -> (OperationId, OperationOutcome, Option<Framebuffer<'static>>) {
         (self.id, self.outcome, self.frame)
     }
@@ -193,6 +273,7 @@ impl core::fmt::Debug for Completion {
             .field("outcome", &self.outcome)
             .field("frame", &self.frame.is_some())
             .field("summary", &self.summary)
+            .field("diagnostic_report", &self.diagnostic_report)
             .finish()
     }
 }
@@ -452,6 +533,7 @@ impl DisplayShared {
         outcome: OperationOutcome,
         frame: Framebuffer<'static>,
         summary: Option<RefreshSummary>,
+        diagnostic_report: Option<FailureReport>,
     ) {
         let wake = {
             let mut state = self.inner.lock();
@@ -477,18 +559,23 @@ impl DisplayShared {
                 outcome,
                 frame: Some(frame),
                 summary,
+                diagnostic_report,
             });
             self.take_wake(&mut state)
         };
         self.wake_all(wake);
     }
 
-    pub(super) fn finish_recover(&self, id: OperationId, containment_verified: bool) {
+    pub(super) fn finish_recover(
+        &self,
+        id: OperationId,
+        containment_verified: bool,
+        diagnostic_report: FailureReport,
+    ) {
         let wake = {
             let mut state = self.inner.lock();
             state.active = None;
-            let previous = state.sticky_fault.unwrap_or(false);
-            state.sticky_fault = Some(previous || containment_verified);
+            state.sticky_fault = Some(containment_verified);
             state.push_event(DisplayEvent::Recovered {
                 id,
                 containment_verified,
@@ -500,6 +587,7 @@ impl DisplayShared {
                 },
                 frame: None,
                 summary: None,
+                diagnostic_report: Some(diagnostic_report),
             });
             self.take_wake(&mut state)
         };
@@ -644,6 +732,7 @@ impl<'s> DisplayClient<'s> {
                         outcome: OperationOutcome::Cancelled,
                         frame: None,
                         summary: None,
+                        diagnostic_report: None,
                     });
                     let wake = WakeSet {
                         worker: None,

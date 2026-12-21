@@ -277,7 +277,12 @@ async fn main(spawner: Spawner) {
     let worker = match DisplayWorker::new(board, &DISPLAY_SHARED) {
         Ok(worker) => worker,
         Err(error) => {
-            let _ = writeln!(serial, "Worker init failed: {error:?}");
+            let state = error.state();
+            let _board = error.into_board();
+            let _ = writeln!(
+                serial,
+                "Worker init failed: {state:?}; board ownership retained for explicit recovery"
+            );
             loop {
                 rtc.rwdt.feed();
                 Timer::after(EmbassyDuration::from_millis(100)).await;
@@ -346,12 +351,20 @@ async fn main(spawner: Spawner) {
                                         rtc.rwdt.feed();
                                         match completion {
                                             Ok(completion) => {
+                                                let report = completion.diagnostic_report();
                                                 let (_, outcome, _) = completion.into_parts();
                                                 let _ = writeln!(
                                                     serial,
                                                     "Recovery: {outcome:?}; {elapsed_us} us; status={:?}",
                                                     client.status()
                                                 );
+                                                if let Some(report) = report {
+                                                    let _ = writeln!(
+                                                        serial,
+                                                        "Recovery report: {report}; truncated={}",
+                                                        report.is_truncated()
+                                                    );
+                                                }
                                                 if let OperationOutcome::Recovered {
                                                     containment_verified,
                                                 } = outcome
@@ -404,6 +417,7 @@ async fn main(spawner: Spawner) {
                                         match completion {
                                             Ok(completion) => {
                                                 let summary = completion.summary();
+                                                let report = completion.diagnostic_report();
                                                 let (_, outcome, returned) =
                                                     completion.into_parts();
                                                 frame = returned;
@@ -489,6 +503,13 @@ async fn main(spawner: Spawner) {
                                                     OperationOutcome::Fault {
                                                         containment_verified,
                                                     } => {
+                                                        if let Some(report) = report {
+                                                            let _ = writeln!(
+                                                                serial,
+                                                                "Failure report: {report}; truncated={}",
+                                                                report.is_truncated()
+                                                            );
+                                                        }
                                                         let _ = writeln!(
                                                             serial,
                                                             "Fault; containment_verified={containment_verified}; no automatic retry"

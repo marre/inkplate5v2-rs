@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::shared::{Command, DisplayPhase, DisplayShared, OperationOutcome};
-use super::{DisplayClock, DisplayWait, RefreshSummary};
+use super::{DisplayClock, DisplayWait, FailureReport, RefreshSummary};
 use crate::power::{
     lifecycle::{
         CleanupPrelude, Controller, ScanControl,
@@ -44,6 +44,8 @@ where
 impl<'s, I: I2c, T, L: IrqLine> WorkerCore<'s, I, T, L>
 where
     T: ExplicitOpticalScan,
+    I::Error: core::fmt::Debug,
+    <T as ScanControl>::Error: core::fmt::Debug,
 {
     pub(crate) fn new(controller: Controller<I, T, L>, shared: &'s DisplayShared) -> Self {
         Self {
@@ -77,8 +79,9 @@ where
                             recovery,
                         });
                     }
-                    Err(_) => {
-                        self.shared.finish_recover(id, false);
+                    Err(error) => {
+                        self.shared
+                            .finish_recover(id, false, FailureReport::capture(&error));
                     }
                 }
             }
@@ -198,7 +201,7 @@ where
                         else {
                             return;
                         };
-                        let (outcome, summary) = match result {
+                        let (outcome, summary, diagnostic_report) = match result {
                             Ok(cycle) => {
                                 let now_us = clock.now_us();
                                 let scan_start = scan_started_us.unwrap_or(started_us);
@@ -231,6 +234,7 @@ where
                                         transactions_disarm_us: tx.disarm_us,
                                         transactions_shutdown: tx.shutdown,
                                     }),
+                                    None,
                                 )
                             }
                             Err(error) => (
@@ -238,9 +242,10 @@ where
                                     containment_verified: error.containment_verified(),
                                 },
                                 None,
+                                Some(FailureReport::capture(&error)),
                             ),
                         };
-                        shared.finish_refresh(id, outcome, frame, summary);
+                        shared.finish_refresh(id, outcome, frame, summary, diagnostic_report);
                         return;
                     }
                 }
@@ -271,11 +276,14 @@ where
                         let Some(Active::Recover { id, prelude, .. }) = active.take() else {
                             return;
                         };
-                        let verified = match prelude {
-                            Some(prelude) => prelude.finish(power).verified(),
-                            None => false,
+                        let (verified, diagnostic_report) = match prelude {
+                            Some(prelude) => {
+                                let cleanup = prelude.finish(power);
+                                (cleanup.verified(), FailureReport::capture(&cleanup))
+                            }
+                            None => (false, FailureReport::capture(&"missing recovery prelude")),
                         };
-                        shared.finish_recover(id, verified);
+                        shared.finish_recover(id, verified, diagnostic_report);
                         return;
                     }
                 }
@@ -301,11 +309,31 @@ fn wait_phase_to_display(phase: crate::power::resume::WaitPhase) -> DisplayPhase
 mod target {
     use super::super::{DisplayClock, DisplayWait};
     use super::*;
-    use crate::board::{BoardI2c, BoardLine, BoardScan, Inkplate5V2};
+    use crate::board::{BoardI2c, BoardLine, BoardScan, BoardState, Inkplate5V2};
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    pub enum WorkerError {
-        NotIdle,
+    /// Rejected worker construction carrying the original board back to the
+    /// caller so faulted hardware can still be explicitly recovered.
+    pub struct WorkerRejected<'d> {
+        state: BoardState,
+        board: Inkplate5V2<'d>,
+    }
+
+    impl<'d> WorkerRejected<'d> {
+        pub fn state(&self) -> BoardState {
+            self.state
+        }
+
+        pub fn into_board(self) -> Inkplate5V2<'d> {
+            self.board
+        }
+    }
+
+    impl core::fmt::Debug for WorkerRejected<'_> {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.debug_struct("WorkerRejected")
+                .field("state", &self.state)
+                .finish()
+        }
     }
 
     pub struct DisplayWorker<'d, 's> {
@@ -314,11 +342,16 @@ mod target {
 
     impl<'d, 's> DisplayWorker<'d, 's> {
         /// Move an already initialized, Idle board into the worker. The board
-        /// must remain exclusively owned by the worker for its lifetime.
-        pub fn new(board: Inkplate5V2<'d>, shared: &'s DisplayShared) -> Result<Self, WorkerError> {
+        /// must remain exclusively owned by the worker for its lifetime. On
+        /// rejection the original board is returned in `WorkerRejected` so a
+        /// faulted board retains its hardware owner for explicit recovery.
+        pub fn new(
+            board: Inkplate5V2<'d>,
+            shared: &'s DisplayShared,
+        ) -> Result<Self, WorkerRejected<'d>> {
             let controller = board
                 .into_worker_controller()
-                .map_err(|_| WorkerError::NotIdle)?;
+                .map_err(|(state, board)| WorkerRejected { state, board })?;
             Ok(Self {
                 core: WorkerCore::new(controller, shared),
             })
@@ -351,4 +384,4 @@ mod target {
 }
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-pub use target::{DisplayWorker, SystemClock, WorkerError};
+pub use target::{DisplayWorker, SystemClock, WorkerRejected};

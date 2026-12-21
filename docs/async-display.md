@@ -11,7 +11,9 @@ timer/clock adapter.
 
 - `DisplayWorker` owns the exclusive `Controller` (board hardware) after
   `Inkplate5V2::initialize()` has returned Idle. Construction consumes the
-  board; initialization itself remains the existing blocking API.
+  board on success; rejection returns `WorkerRejected` carrying the original
+  board/state so a faulted board retains its hardware owner for explicit
+  blocking recovery. Initialization itself remains the existing blocking API.
 - A refresh command transfers exclusive ownership of a static PSRAM
   `Framebuffer<'static>` into the worker. The worker treats it as immutable
   active image storage from accepted submission through verified safe
@@ -38,12 +40,18 @@ timer/clock adapter.
   audit/monitor result and session end. `ScanComplete` is an event/phase when
   the scan frames finish, not a safe-release signal. `Fault` carries
   `containment_verified` and latches sticky fault status. A reset, timer
-  expiry or scan completion alone never reports safe release.
+  expiry or scan completion alone never reports safe release. Terminal
+  failures and recovery reports are retained as a bounded 2,048-byte
+  allocation-free `FailureReport` (UTF-8 Debug text, `is_truncated()`) in
+  `Completion::diagnostic_report()`, preserving frame/phase, transport/I2C,
+  supervision and cleanup details instead of collapsing them to a boolean.
 - There is no overlapping refresh and no automatic retry. After a fault,
   refresh submissions return Faulted with the frame returned; explicit
   `submit_recover` requests another containment pass (using the same resumable
-  recovery waits) and never rearms the board. The sticky fault remains; a
-  verified recovery updates `containment_verified` and emits `Recovered`.
+  recovery waits) and never rearms the board. The sticky fault remains; each
+  recovery attempt replaces `containment_verified` with that attempt's result
+  (so stale evidence cannot mask a newly unverified attempt) and emits
+  `Recovered` with its retained cleanup report.
 - `cancel(id)` is accepted only while the command is still queued and has not
   been started by the worker: it removes the command, returns the framebuffer,
   and publishes `Cancelled`/`Cancelled` completion. Cancellation of an active
@@ -118,10 +126,12 @@ let id = client.submit_refresh(fb).expect("idle");
 match client.wait_completion(id).await? {
     completion => {
         let summary = completion.summary(); // Some(RefreshSummary) on Ready
+        let report = completion.diagnostic_report(); // bounded failure/cleanup detail
         let (_, outcome, frame) = completion.into_parts();
         // outcome == Ready => verified shutdown/Idle; frame returns ownership.
         // summary has phase/timing, producer margins and transaction counts.
-        // outcome == Fault { containment_verified } => sticky fault; no retry.
+        // outcome == Fault { containment_verified } => sticky fault; no retry;
+        // diagnostic_report retains bounded primary/cleanup/recovery evidence.
     }
 }
 ```
