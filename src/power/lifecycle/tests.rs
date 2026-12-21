@@ -5,15 +5,15 @@ use crate::power::supervision::LineObservation;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
 
-pub(super) struct FixtureShared {
-    pub(super) high: Cell<bool>,
-    pub(super) listening: Cell<bool>,
-    pub(super) sticky: Cell<u32>,
-    pub(super) first_cycles: Cell<u32>,
+pub(crate) struct FixtureShared {
+    pub(crate) high: Cell<bool>,
+    pub(crate) listening: Cell<bool>,
+    pub(crate) sticky: Cell<u32>,
+    pub(crate) first_cycles: Cell<u32>,
 }
 
 impl FixtureShared {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             high: Cell::new(true),
             listening: Cell::new(false),
@@ -37,7 +37,7 @@ impl FixtureShared {
     }
 }
 
-pub(super) struct FixtureLine<'a>(pub(super) &'a FixtureShared);
+pub(crate) struct FixtureLine<'a>(pub(crate) &'a FixtureShared);
 
 impl IrqLine for FixtureLine<'_> {
     fn arm(&mut self) {
@@ -64,7 +64,7 @@ impl IrqLine for FixtureLine<'_> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Event {
+pub(crate) enum Event {
     Idle,
     Scan,
     Stop,
@@ -95,35 +95,35 @@ impl ScanControl for TestScan<'_> {
 }
 
 #[allow(dead_code)]
-pub(super) struct Bus<'a> {
+pub(crate) struct Bus<'a> {
     event: &'a Cell<Option<Event>>,
-    pub(super) out: u8,
-    pub(super) pull_enable: u8,
-    pub(super) pull_select: u8,
-    pub(super) pull_enable1: u8,
-    pub(super) pull_select1: u8,
+    pub(crate) out: u8,
+    pub(crate) pull_enable: u8,
+    pub(crate) pull_select: u8,
+    pub(crate) pull_enable1: u8,
+    pub(crate) pull_select1: u8,
     input1: u8,
     fixture: Option<&'a FixtureShared>,
     fail_read_on: Option<&'a Cell<bool>>,
     fail_output_write_on: Option<&'a Cell<bool>>,
-    pub(super) gate: u8,
-    pub(super) mask0: u8,
-    pub(super) mask1: u8,
-    pub(super) latch0: u8,
+    pub(crate) gate: u8,
+    pub(crate) mask0: u8,
+    pub(crate) mask1: u8,
+    pub(crate) latch0: u8,
     regs: [u8; 16],
     writes: usize,
     fail_read: bool,
     lose_pg: bool,
     force_pg_low: Option<&'a Cell<bool>>,
-    pub(super) forbid_bias: bool,
-    pub(super) forbid_oe: bool,
+    pub(crate) forbid_bias: bool,
+    pub(crate) forbid_oe: bool,
     fail_after_pwrup: bool,
     bias_requests: usize,
     vcom_requests: usize,
 }
 
 impl<'a> Bus<'a> {
-    pub(super) fn new(event: &'a Cell<Option<Event>>) -> Self {
+    pub(crate) fn new(event: &'a Cell<Option<Event>>) -> Self {
         Self {
             event,
             out: 0xc0,
@@ -156,15 +156,19 @@ impl<'a> Bus<'a> {
         self.out & 0x10 != 0 && !self.lose_pg && !self.force_pg_low.is_some_and(|flag| flag.get())
     }
 
-    pub(super) fn attach_fixture(&mut self, fixture: &'a FixtureShared) {
+    pub(crate) fn attach_fixture(&mut self, fixture: &'a FixtureShared) {
         self.fixture = Some(fixture);
     }
 
-    pub(super) fn fail_read_when(&mut self, flag: &'a Cell<bool>) {
+    pub(crate) fn fail_read_when(&mut self, flag: &'a Cell<bool>) {
         self.fail_read_on = Some(flag);
     }
 
-    pub(super) fn fail_output_write_when(&mut self, flag: &'a Cell<bool>) {
+    pub(crate) fn fail_all_reads(&mut self, fail: bool) {
+        self.fail_read = fail;
+    }
+
+    pub(crate) fn fail_output_write_when(&mut self, flag: &'a Cell<bool>) {
         self.fail_output_write_on = Some(flag);
     }
 
@@ -181,7 +185,7 @@ impl<'a> Bus<'a> {
         }
     }
 
-    pub(super) fn force_pg_low_on(&mut self, flag: &'a Cell<bool>) {
+    pub(crate) fn force_pg_low_on(&mut self, flag: &'a Cell<bool>) {
         self.force_pg_low = Some(flag);
     }
 }
@@ -341,7 +345,7 @@ impl I2c for Bus<'_> {
     }
 }
 
-pub(super) struct Delay<'a>(pub(super) &'a Cell<u64>);
+pub(crate) struct Delay<'a>(pub(crate) &'a Cell<u64>);
 
 impl DelayNs for Delay<'_> {
     fn delay_ns(&mut self, ns: u32) {

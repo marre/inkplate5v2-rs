@@ -73,6 +73,7 @@
   documented accepted deferral of expander-POR/mask-loss/stuck-high and
   missed non-PGOOD faults to final audit; no heartbeat or powered-panel fault
   injection authorized ([PGOOD supervision](pgood-supervision.md)).
+- Issue #88 step 3: added the runtime-independent allocation-free async display worker/client API with one transferred static framebuffer, bounded single-operation storage, explicit Busy/backpressure, operation identity, sticky fault, cancellation policy, `ScanComplete`/`Ready`/`Fault` separation and late completion service; the Embassy example supplies only a thin timer/clock adapter. Host tests cover fake-clock waits, dropped waiters, active cancel rejection, late wake, fault cleanup without a consumer, event overflow and recovery (171 library + 8 integration, 179 per feature run); scan and short startup waits remain synchronous. Blocking API and guard policy are unchanged; device evidence and exact-head CI/review gates are pending at the time of writing.
 - Issue #88 step 2: extracted shared allocation-free resumable state
   machines for shutdown/containment (1/1/5/500/50 ms waits, absolute
   2500 ms discharge deadline, fresh post-wait reverification, clock

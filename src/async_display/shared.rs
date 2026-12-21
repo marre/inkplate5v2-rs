@@ -1,0 +1,709 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runtime-independent bounded shared state for the async display API.
+
+#![allow(unsafe_code)]
+
+use core::{
+    cell::UnsafeCell,
+    future::poll_fn,
+    ops::{Deref, DerefMut},
+    sync::atomic::{AtomicBool, Ordering},
+    task::{Poll, Waker},
+};
+
+use crate::Framebuffer;
+
+pub const EVENT_CAPACITY: usize = 4;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct OperationId(u32);
+
+impl OperationId {
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisplayPhase {
+    Queued,
+    PowerUp,
+    BiasRamp,
+    Scan,
+    ScanComplete,
+    Shutdown,
+    FaultCleanup,
+    Recover,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisplayStatus {
+    Idle,
+    Busy {
+        id: OperationId,
+        phase: DisplayPhase,
+    },
+    Faulted {
+        containment_verified: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OperationOutcome {
+    Ready,
+    Fault { containment_verified: bool },
+    Cancelled,
+    Recovered { containment_verified: bool },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisplayEvent {
+    ScanComplete {
+        id: OperationId,
+    },
+    Ready {
+        id: OperationId,
+    },
+    Fault {
+        id: OperationId,
+        containment_verified: bool,
+    },
+    Cancelled {
+        id: OperationId,
+    },
+    Recovered {
+        id: OperationId,
+        containment_verified: bool,
+    },
+}
+
+pub enum RefreshRequestError {
+    Busy(Framebuffer<'static>),
+    Faulted(Framebuffer<'static>),
+}
+
+impl core::fmt::Debug for RefreshRequestError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("RefreshRequestError")
+            .field(&self.reason())
+            .finish()
+    }
+}
+
+impl RefreshRequestError {
+    pub fn reason(&self) -> RequestErrorReason {
+        match self {
+            Self::Busy(_) => RequestErrorReason::Busy,
+            Self::Faulted(_) => RequestErrorReason::Faulted,
+        }
+    }
+
+    pub fn into_frame(self) -> Framebuffer<'static> {
+        match self {
+            Self::Busy(frame) | Self::Faulted(frame) => frame,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RequestErrorReason {
+    Busy,
+    Faulted,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecoverRequestError {
+    Busy,
+    NotFaulted,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AbortError {
+    UnknownOperation,
+    AlreadyCompleted,
+    UnsupportedPhase(DisplayPhase),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WaitError {
+    Expired,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct RefreshSummary {
+    pub total_us: u64,
+    pub power_up_us: u64,
+    pub scan_us: u64,
+    pub shutdown_us: u64,
+    pub cycle_elapsed_us: u64,
+    pub frames: usize,
+    pub blocks: usize,
+    pub max_refill_us: u64,
+    pub max_late_us: u64,
+    pub min_margin_us: u64,
+    pub max_handoff_us: u64,
+    pub transactions_total: u32,
+    pub transactions_power_up: u32,
+    pub transactions_arm: u32,
+    pub transactions_arm_us: u64,
+    pub transactions_setup: u32,
+    pub transactions_spv: u32,
+    pub transactions_rows: u32,
+    pub transactions_settle: u32,
+    pub transactions_rail_after: u32,
+    pub transactions_disarm: u32,
+    pub transactions_disarm_us: u64,
+    pub transactions_shutdown: u32,
+}
+
+pub struct Completion {
+    id: OperationId,
+    outcome: OperationOutcome,
+    frame: Option<Framebuffer<'static>>,
+    summary: Option<RefreshSummary>,
+}
+
+impl Completion {
+    pub fn id(&self) -> OperationId {
+        self.id
+    }
+
+    pub fn outcome(&self) -> OperationOutcome {
+        self.outcome
+    }
+
+    pub fn frame(&self) -> Option<&Framebuffer<'static>> {
+        self.frame.as_ref()
+    }
+
+    pub fn summary(&self) -> Option<RefreshSummary> {
+        self.summary
+    }
+
+    pub fn into_parts(self) -> (OperationId, OperationOutcome, Option<Framebuffer<'static>>) {
+        (self.id, self.outcome, self.frame)
+    }
+}
+
+impl core::fmt::Debug for Completion {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Completion")
+            .field("id", &self.id)
+            .field("outcome", &self.outcome)
+            .field("frame", &self.frame.is_some())
+            .field("summary", &self.summary)
+            .finish()
+    }
+}
+
+pub(super) enum Command {
+    Refresh {
+        id: OperationId,
+        frame: Framebuffer<'static>,
+    },
+    Recover {
+        id: OperationId,
+    },
+}
+
+impl Command {
+    pub(super) fn id(&self) -> OperationId {
+        match self {
+            Self::Refresh { id, .. } | Self::Recover { id } => *id,
+        }
+    }
+}
+
+struct WakeSet {
+    worker: Option<Waker>,
+    completion: Option<Waker>,
+    event: Option<Waker>,
+}
+
+impl WakeSet {
+    const fn none() -> Self {
+        Self {
+            worker: None,
+            completion: None,
+            event: None,
+        }
+    }
+
+    fn wake(self) {
+        if let Some(waker) = self.worker {
+            waker.wake();
+        }
+        if let Some(waker) = self.completion {
+            waker.wake();
+        }
+        if let Some(waker) = self.event {
+            waker.wake();
+        }
+    }
+}
+
+struct SharedState {
+    command: Option<Command>,
+    completion: Option<Completion>,
+    events: [Option<DisplayEvent>; EVENT_CAPACITY],
+    event_head: usize,
+    event_len: usize,
+    next_id: u32,
+    active: Option<(OperationId, DisplayPhase)>,
+    sticky_fault: Option<bool>,
+    worker_waker: Option<Waker>,
+    completion_waker: Option<Waker>,
+    event_waker: Option<Waker>,
+    dropped_events: u32,
+    busy_rejects: u32,
+}
+
+impl SharedState {
+    const fn new() -> Self {
+        Self {
+            command: None,
+            completion: None,
+            events: [None; EVENT_CAPACITY],
+            event_head: 0,
+            event_len: 0,
+            next_id: 0,
+            active: None,
+            sticky_fault: None,
+            worker_waker: None,
+            completion_waker: None,
+            event_waker: None,
+            dropped_events: 0,
+            busy_rejects: 0,
+        }
+    }
+
+    fn occupied(&self) -> bool {
+        self.command.is_some() || self.active.is_some() || self.completion.is_some()
+    }
+
+    fn allocate_id(&mut self) -> OperationId {
+        self.next_id = self.next_id.wrapping_add(1);
+        if self.next_id == 0 {
+            self.next_id = 1;
+        }
+        OperationId(self.next_id)
+    }
+
+    fn push_event(&mut self, event: DisplayEvent) {
+        if self.event_len == EVENT_CAPACITY {
+            self.event_head = (self.event_head + 1) % EVENT_CAPACITY;
+            self.event_len -= 1;
+            self.dropped_events = self.dropped_events.saturating_add(1);
+        }
+        let index = (self.event_head + self.event_len) % EVENT_CAPACITY;
+        self.events[index] = Some(event);
+        self.event_len += 1;
+    }
+
+    fn pop_event(&mut self) -> Option<DisplayEvent> {
+        if self.event_len == 0 {
+            return None;
+        }
+        let event = self.events[self.event_head].take();
+        self.event_head = (self.event_head + 1) % EVENT_CAPACITY;
+        self.event_len -= 1;
+        event
+    }
+
+    fn pending_id(&self, id: OperationId) -> bool {
+        self.command.as_ref().is_some_and(|cmd| cmd.id() == id)
+            || self.active.is_some_and(|(active, _)| active == id)
+    }
+}
+
+/// Short-held spin lock. The lock is never held across a wait point, bus
+/// transaction or user callback, and no interrupt handler accesses it.
+struct SpinLock<T> {
+    locked: AtomicBool,
+    value: UnsafeCell<T>,
+}
+
+// SAFETY: access to `value` is serialized by `locked`, which is acquired with
+// Acquire and released with Release. `T: Send` makes the protected value
+// sound to share between threads; no references escape the guard.
+unsafe impl<T: Send> Sync for SpinLock<T> {}
+
+impl<T> SpinLock<T> {
+    const fn new(value: T) -> Self {
+        Self {
+            locked: AtomicBool::new(false),
+            value: UnsafeCell::new(value),
+        }
+    }
+
+    fn lock(&self) -> SpinGuard<'_, T> {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+        SpinGuard { lock: self }
+    }
+}
+
+struct SpinGuard<'a, T> {
+    lock: &'a SpinLock<T>,
+}
+
+impl<T> Deref for SpinGuard<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: the guard holds the lock exclusively.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T> DerefMut for SpinGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the guard holds the lock exclusively.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T> Drop for SpinGuard<'_, T> {
+    fn drop(&mut self) {
+        self.lock.locked.store(false, Ordering::Release);
+    }
+}
+
+/// Bounded single-operation command/completion and event storage.
+///
+/// A caller can have at most one operation queued, active or awaiting
+/// completion consumption; new requests receive explicit Busy backpressure
+/// and return their framebuffer. The event ring has `EVENT_CAPACITY` entries;
+/// when full, the oldest event is dropped (with a counter), never blocking
+/// worker progress. Terminal completions and returned frames stay in the
+/// completion slot until consumed by a waiter or `take_completion`, so a late
+/// consumer still observes the result and no accepted operation can lose its
+/// frame.
+pub struct DisplayShared {
+    inner: SpinLock<SharedState>,
+}
+
+impl DisplayShared {
+    pub const fn new() -> Self {
+        Self {
+            inner: SpinLock::new(SharedState::new()),
+        }
+    }
+
+    fn wake_all(&self, wakers: WakeSet) {
+        wakers.wake();
+    }
+
+    fn take_wake(&self, state: &mut SharedState) -> WakeSet {
+        WakeSet {
+            worker: state.worker_waker.take(),
+            completion: state.completion_waker.take(),
+            event: state.event_waker.take(),
+        }
+    }
+
+    pub(super) fn take_command(&self) -> Option<Command> {
+        let mut state = self.inner.lock();
+        let command = state.command.take()?;
+        let phase = match command {
+            Command::Refresh { .. } => DisplayPhase::PowerUp,
+            Command::Recover { .. } => DisplayPhase::Recover,
+        };
+        state.active = Some((command.id(), phase));
+        Some(command)
+    }
+
+    pub(super) fn update_phase(&self, id: OperationId, phase: DisplayPhase) {
+        let (wake, _) = {
+            let mut state = self.inner.lock();
+            if state.active.is_some_and(|(active, _)| active == id) {
+                state.active = Some((id, phase));
+                let wake = self.take_wake(&mut state);
+                (wake, ())
+            } else {
+                (WakeSet::none(), ())
+            }
+        };
+        self.wake_all(wake);
+    }
+
+    pub(super) fn publish_scan_complete(&self, id: OperationId) {
+        let wake = {
+            let mut state = self.inner.lock();
+            state.push_event(DisplayEvent::ScanComplete { id });
+            WakeSet {
+                worker: None,
+                completion: None,
+                event: state.event_waker.take(),
+            }
+        };
+        self.wake_all(wake);
+    }
+
+    pub(super) fn finish_refresh(
+        &self,
+        id: OperationId,
+        outcome: OperationOutcome,
+        frame: Framebuffer<'static>,
+        summary: Option<RefreshSummary>,
+    ) {
+        let wake = {
+            let mut state = self.inner.lock();
+            state.active = None;
+            let event = match outcome {
+                OperationOutcome::Ready => DisplayEvent::Ready { id },
+                OperationOutcome::Fault {
+                    containment_verified,
+                } => {
+                    state.sticky_fault = Some(containment_verified);
+                    DisplayEvent::Fault {
+                        id,
+                        containment_verified,
+                    }
+                }
+                OperationOutcome::Cancelled | OperationOutcome::Recovered { .. } => {
+                    DisplayEvent::Ready { id }
+                }
+            };
+            state.push_event(event);
+            state.completion = Some(Completion {
+                id,
+                outcome,
+                frame: Some(frame),
+                summary,
+            });
+            self.take_wake(&mut state)
+        };
+        self.wake_all(wake);
+    }
+
+    pub(super) fn finish_recover(&self, id: OperationId, containment_verified: bool) {
+        let wake = {
+            let mut state = self.inner.lock();
+            state.active = None;
+            let previous = state.sticky_fault.unwrap_or(false);
+            state.sticky_fault = Some(previous || containment_verified);
+            state.push_event(DisplayEvent::Recovered {
+                id,
+                containment_verified,
+            });
+            state.completion = Some(Completion {
+                id,
+                outcome: OperationOutcome::Recovered {
+                    containment_verified,
+                },
+                frame: None,
+                summary: None,
+            });
+            self.take_wake(&mut state)
+        };
+        self.wake_all(wake);
+    }
+
+    fn poll_work(&self, waker: &Waker) -> Poll<()> {
+        let mut state = self.inner.lock();
+        if state.command.is_some() {
+            Poll::Ready(())
+        } else {
+            state.worker_waker = Some(waker.clone());
+            Poll::Pending
+        }
+    }
+
+    pub(super) async fn wait_for_work(&self) {
+        poll_fn(|cx| self.poll_work(cx.waker())).await;
+    }
+
+    fn poll_completion(
+        &self,
+        id: OperationId,
+        waker: &Waker,
+    ) -> Poll<Result<Completion, WaitError>> {
+        let mut state = self.inner.lock();
+        if state.completion.as_ref().is_some_and(|c| c.id == id) {
+            let completion = state.completion.take();
+            return Poll::Ready(match completion {
+                Some(completion) => Ok(completion),
+                None => Err(WaitError::Expired),
+            });
+        }
+        if state.pending_id(id) {
+            state.completion_waker = Some(waker.clone());
+            Poll::Pending
+        } else {
+            Poll::Ready(Err(WaitError::Expired))
+        }
+    }
+
+    fn poll_event(&self, waker: &Waker) -> Poll<DisplayEvent> {
+        let mut state = self.inner.lock();
+        if let Some(event) = state.pop_event() {
+            Poll::Ready(event)
+        } else {
+            state.event_waker = Some(waker.clone());
+            Poll::Pending
+        }
+    }
+}
+
+impl Default for DisplayShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Client handle for submitting, cancelling and observing operations.
+/// Does not own hardware; dropping it never cancels an accepted operation.
+pub struct DisplayClient<'s> {
+    shared: &'s DisplayShared,
+}
+
+impl<'s> DisplayClient<'s> {
+    pub fn new(shared: &'s DisplayShared) -> Self {
+        Self { shared }
+    }
+
+    pub fn submit_refresh(
+        &self,
+        frame: Framebuffer<'static>,
+    ) -> Result<OperationId, RefreshRequestError> {
+        let (result, wake) = {
+            let mut state = self.shared.inner.lock();
+            if state.sticky_fault.is_some() {
+                (Err(RefreshRequestError::Faulted(frame)), WakeSet::none())
+            } else if state.occupied() {
+                state.busy_rejects = state.busy_rejects.saturating_add(1);
+                (Err(RefreshRequestError::Busy(frame)), WakeSet::none())
+            } else {
+                let id = state.allocate_id();
+                state.command = Some(Command::Refresh { id, frame });
+                let wake = WakeSet {
+                    worker: state.worker_waker.take(),
+                    completion: None,
+                    event: None,
+                };
+                (Ok(id), wake)
+            }
+        };
+        self.shared.wake_all(wake);
+        result
+    }
+
+    pub fn submit_recover(&self) -> Result<OperationId, RecoverRequestError> {
+        let (result, wake) = {
+            let mut state = self.shared.inner.lock();
+            if state.sticky_fault.is_none() {
+                (Err(RecoverRequestError::NotFaulted), WakeSet::none())
+            } else if state.occupied() {
+                state.busy_rejects = state.busy_rejects.saturating_add(1);
+                (Err(RecoverRequestError::Busy), WakeSet::none())
+            } else {
+                let id = state.allocate_id();
+                state.command = Some(Command::Recover { id });
+                let wake = WakeSet {
+                    worker: state.worker_waker.take(),
+                    completion: None,
+                    event: None,
+                };
+                (Ok(id), wake)
+            }
+        };
+        self.shared.wake_all(wake);
+        result
+    }
+
+    pub fn cancel(&self, id: OperationId) -> Result<Option<Framebuffer<'static>>, AbortError> {
+        let (result, wake) = {
+            let mut state = self.shared.inner.lock();
+            if state.completion.as_ref().is_some_and(|c| c.id == id) {
+                (Err(AbortError::AlreadyCompleted), WakeSet::none())
+            } else if let Some((active, phase)) = state.active {
+                if active == id {
+                    (Err(AbortError::UnsupportedPhase(phase)), WakeSet::none())
+                } else {
+                    (Err(AbortError::UnknownOperation), WakeSet::none())
+                }
+            } else if let Some(command) = state.command.take() {
+                if command.id() != id {
+                    state.command = Some(command);
+                    (Err(AbortError::UnknownOperation), WakeSet::none())
+                } else {
+                    let frame = match command {
+                        Command::Refresh { frame, .. } => Some(frame),
+                        Command::Recover { .. } => None,
+                    };
+                    state.push_event(DisplayEvent::Cancelled { id });
+                    state.completion = Some(Completion {
+                        id,
+                        outcome: OperationOutcome::Cancelled,
+                        frame: None,
+                        summary: None,
+                    });
+                    let wake = WakeSet {
+                        worker: None,
+                        completion: state.completion_waker.take(),
+                        event: state.event_waker.take(),
+                    };
+                    (Ok(frame), wake)
+                }
+            } else {
+                (Err(AbortError::UnknownOperation), WakeSet::none())
+            }
+        };
+        self.shared.wake_all(wake);
+        result
+    }
+
+    pub fn status(&self) -> DisplayStatus {
+        let state = self.shared.inner.lock();
+        if let Some((id, phase)) = state.active {
+            DisplayStatus::Busy { id, phase }
+        } else if let Some(command) = &state.command {
+            DisplayStatus::Busy {
+                id: command.id(),
+                phase: DisplayPhase::Queued,
+            }
+        } else if let Some(containment_verified) = state.sticky_fault {
+            DisplayStatus::Faulted {
+                containment_verified,
+            }
+        } else {
+            DisplayStatus::Idle
+        }
+    }
+
+    pub fn try_next_event(&self) -> Option<DisplayEvent> {
+        self.shared.inner.lock().pop_event()
+    }
+
+    pub fn try_take_completion(&self, id: OperationId) -> Option<Completion> {
+        let mut state = self.shared.inner.lock();
+        if state.completion.as_ref().is_some_and(|c| c.id == id) {
+            state.completion.take()
+        } else {
+            None
+        }
+    }
+
+    pub async fn wait_completion(&self, id: OperationId) -> Result<Completion, WaitError> {
+        poll_fn(|cx| self.shared.poll_completion(id, cx.waker())).await
+    }
+
+    pub async fn wait_event(&self) -> DisplayEvent {
+        poll_fn(|cx| self.shared.poll_event(cx.waker())).await
+    }
+
+    pub fn dropped_events(&self) -> u32 {
+        self.shared.inner.lock().dropped_events
+    }
+
+    pub fn busy_rejects(&self) -> u32 {
+        self.shared.inner.lock().busy_rejects
+    }
+}

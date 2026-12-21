@@ -9,7 +9,7 @@
 //! checks. No bus transaction is held across a wait point.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum WaitPhase {
+pub enum WaitPhase {
     ContainmentPanelGap,
     ContainmentVcomGap,
     RampPoll,
@@ -21,9 +21,9 @@ pub(crate) enum WaitPhase {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct WaitRequest {
-    pub(crate) phase: WaitPhase,
-    pub(crate) milliseconds: u32,
+pub struct WaitRequest {
+    pub phase: WaitPhase,
+    pub milliseconds: u32,
 }
 
 #[derive(Debug, Eq, PartialEq)]

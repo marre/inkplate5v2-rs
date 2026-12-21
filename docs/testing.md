@@ -34,6 +34,7 @@ cargo build --release --example demo --features demo --target xtensa-esp32-none-
 cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 Host coverage includes exhaustive waveform/encoder mapping, independent
@@ -54,10 +55,11 @@ the exact healthy 116-SPV-write/24-final-audit phase shape and repeatability,
 SPV line-event abort and plan invalidation, SPV write-error retention,
 bounded transport abort and final-audit late-fault cleanup, plus regression
 coverage that the default board selection uses simple IRQ with tokens and
-retains polling without them. Current host count: 153 library + 8 integration
-tests (161 per feature run) on the issue #88 step-1 tree; the step-2
-resumable lifecycle adds 11 host tests, for 164 library + 8 integration (172
-per feature run). See [resumable lifecycle](resumable-lifecycle.md).
+retains polling without them. The issue #88 step-1 tree had 153 library + 8 integration tests (161 per
+feature run); the step-2 resumable lifecycle adds 11, and step-3 async
+worker/client tests add 7, for 171 library + 8 integration (179 per feature
+run). See [resumable lifecycle](resumable-lifecycle.md) and
+[async display](async-display.md).
 
 ## esp-hal 1.3.0 migration gate (issue #89 stage 1)
 
@@ -299,3 +301,18 @@ not prove panel power-down.
 Temperature range, endurance, repeated boots, Wi-Fi/interrupt coexistence and
 deep-sleep behavior remain open. Do not claim release or electrical
 qualification from these checks.
+
+## Cancellation-safe async display (issue #88 step 3)
+
+The runtime-independent worker/client API shares the resumable refresh,
+ramp and shutdown machines; see [async display](async-display.md). Host
+tests with a fake clock/wait driver cover successful refresh and wait
+sequence, `Busy` backpressure with returned frames, event-ring overflow
+without blocking cleanup, cancel only while queued plus explicit rejection
+in active phases, waiter drop before and at each shutdown wait, late
+discharge wake failing closed without `Ready`, fault cleanup and unverified
+containment with no consumer, sticky fault and recovery, and late
+completion service. The scan engine remains synchronous; initialization and
+the short logic-enable delays remain synchronous `DelayNs` waits, while
+ramp and shutdown waits yield to the supplied async timer (about 559 ms on
+the validation path). The blocking API and all prior tests remain unchanged.

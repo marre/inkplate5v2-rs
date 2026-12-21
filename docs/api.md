@@ -13,7 +13,7 @@ waveform controls are not exposed.
 | `esp32` | Target board API, explicit 16-bit DMA refresh and power lifecycle |
 | `demo` | Adds `esp-bootloader-esp-idf` for the ordinary serial example |
 | `diagnostics` | Enables profiled refresh and routed logic-only diagnostics (`demo` implied) |
-| `embassy` | Adds pinned esp-rtos/Embassy runtime crates for the opt-in async compatibility example (`demo` implied); the core BSP remains runtime-independent |
+| `embassy` | Adds pinned esp-rtos/Embassy runtime crates plus the opt-in compatibility and async display examples (`demo` implied); the core BSP and async display API remain runtime-independent |
 
 The retired experiment features (`encoded-demo`, `explicit-frame-demo`,
 `explicit-input-controls`, `explicit-normal-control`, `explicit-optical-demo`,
@@ -192,3 +192,7 @@ final audit without a heartbeat; that maintainer-accepted coverage trade-off
 is not an analog or hardware-safety claim. Temperature, endurance,
 watchdog/reset-under-bias, Wi-Fi/interrupt coexistence and deep-sleep behavior
 remain unverified.
+
+## Async display API (target, runtime-independent)
+
+The target build also exports an allocation-free worker/client API with no executor, allocator or runtime crate dependency; see [async-display.md](async-display.md). Applications supply a `DisplayWait` async timer (extending `embedded_hal::delay::DelayNs` for the remaining short blocking waits) and a `DisplayClock`; the opt-in Embassy example provides a thin adapter. `DisplayWorker` owns the exclusive controller and transferred static framebuffer from accepted submission through terminal `Ready` or fault cleanup; `DisplayClient` uses bounded single-operation storage and a four-entry event ring with explicit `Busy`/frame return. `Ready` is never reported from `ScanComplete`, timer expiry or reset alone; `Fault` records whether containment was digitally verified, latches sticky fault, and requires explicit `submit_recover` (which never rearms). Dropping a waiter, timeout/select future, client or consumer never cancels the operation; cancellation is accepted only while queued and explicitly rejected with the active phase otherwise. The blocking API is unchanged.

@@ -71,8 +71,18 @@ mod dma_poll;
 mod explicit_frame;
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
-#[allow(dead_code)]
 mod transport;
+
+#[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
+mod async_display;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use async_display::{
+    AbortError, Completion, DisplayClient, DisplayClock, DisplayEvent, DisplayPhase, DisplayShared,
+    DisplayStatus, DisplayWait, DisplayWorker, EVENT_CAPACITY, OperationId, OperationOutcome,
+    RecoverRequestError, RefreshRequestError, RefreshSummary, RequestErrorReason, SystemClock,
+    WaitError, WaitPhase, WaitRequest, WorkerError,
+};
 
 #[cfg(test)]
 extern crate self as inkplate5v2;

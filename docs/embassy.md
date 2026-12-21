@@ -1,9 +1,10 @@
 # Embassy compatibility example (issue #88, step 1)
 
 Date: 2026-12-21. This is an opt-in demonstration that esp-hal 1.3.0 and the
-existing synchronous BSP driver work under a supported Embassy runtime. It
-does not add an async display API (later #88 steps) and does not use Embassy in
-the default BSP, blocking demo or host tests.
+existing synchronous BSP driver work under a supported Embassy runtime. The
+later step-3 async display API is runtime-independent and uses Embassy only
+through the thin example adapter; see [async-display.md](async-display.md).
+The BSP core, blocking demo and host tests do not depend on Embassy.
 
 ## Pinned compatibility stack
 
@@ -156,12 +157,18 @@ Embassy example configurations on the exact pinned stack.
    and limitations in the evidence record. Device evidence for the current
    commit is in [Embassy compatibility evidence](evidence/embassy-compat/README.md).
 
+## Async display example
+
+`examples/embassy_async_demo.rs` uses the runtime-independent async display API on the same esp-rtos runtime, with a thin `DisplayWait` implementation over `embassy_time::Timer` (plus synchronous `Delay` for the short logic-enable waits) and `SystemClock`. It keeps inert startup and explicit `ARM REFRESH` commands, transfers framebuffer ownership through the worker, awaits `Ready`/`Fault`, and reports per-phase wait counts/requested CPU-wait milliseconds/maximum lateness plus heartbeat progress. See [async-display.md](async-display.md).
+
 ## Limits
 
-This step demonstrates single-core runtime compatibility with the unchanged
-synchronous scan engine. It does not provide an async display API, power
-lifecycle await points, cancellation safety or background scan execution
-(those are later #88 steps / #90), and does not qualify multicore, Wi-Fi,
-interrupt coexistence, analog rails or optical output. A heartbeat task on
-the same executor cannot run during a synchronous refresh; the measured
-blocking interval is expected to be visible in its lateness.
+This example demonstrates single-core runtime compatibility with the unchanged
+synchronous scan engine; the separate [async display API](async-display.md)
+and resumable lifecycle cover qualified ramp/shutdown awaits and cancellation,
+while background scan execution remains #90 and is not provided. It does not
+qualify multicore, Wi-Fi, interrupt coexistence, analog rails or optical
+output. A heartbeat task on the same executor cannot run during a synchronous
+scan; the measured blocking interval is expected to be visible in its lateness.
+Initialization and short logic-enable waits remain synchronous in the async
+example as well.

@@ -48,6 +48,33 @@ pub(crate) enum RefreshError<I, T> {
     Finish(OperationError<I, T>),
 }
 
+impl<I, T> RefreshError<I, T> {
+    /// Whether the terminal cleanup report contains verified digital shutdown
+    /// evidence. A scan completion or reset alone is not evidence.
+    pub(crate) fn containment_verified(&self) -> bool {
+        fn operation_verified<I, T>(error: &OperationError<I, T>) -> bool {
+            match error {
+                OperationError::Shutdown(cleanup)
+                | OperationError::Transport { cleanup, .. }
+                | OperationError::Bias { cleanup, .. }
+                | OperationError::Supervision { cleanup, .. } => cleanup.verified(),
+                OperationError::Logic(super::super::logic::EnableError::AfterWake {
+                    cleanup,
+                    ..
+                }) => cleanup
+                    .as_ref()
+                    .is_ok_and(super::super::recovery::RecoveryReport::digital_shutdown_verified),
+                OperationError::Logic(_) | OperationError::InvalidState(_) => false,
+            }
+        }
+        match self {
+            Self::Start(error) | Self::Finish(error) => operation_verified(error),
+            Self::Frame { primary, .. } => operation_verified(primary),
+            Self::Deadline { cleanup, .. } => cleanup.verified(),
+        }
+    }
+}
+
 pub(super) fn check(start: u64, now: u64) -> Result<(), DeadlineReason> {
     match now.checked_sub(start) {
         None => Err(DeadlineReason::ClockRegressed),
