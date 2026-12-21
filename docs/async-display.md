@@ -186,17 +186,21 @@ progress; queued cancel/frame reuse; active abort rejection at waits; waiter
 drop before start and at each shutdown wait; late discharge wake failing
 closed without `Ready`; fault cleanup without a consumer, unverified
 containment with fault injection, sticky fault/recovery; and late completion
-service; overlapping waiter/drop/saturation behavior; and late completion
-service. All 172 library + 8 integration host tests pass in both feature
+service; and overlapping waiter/drop/saturation behavior. All 172 library + 8 integration host tests pass in both feature
 configurations.
 
 Limits: single-core only; no multicore/APP-core/Wi-Fi qualification; no
 background scan concurrency; initialization and short startup waits remain
 synchronous; no partial refresh; no new waveform/timing/guard changes; no
-claim of optical or analog behavior. Physical electrical/fault-response gates
+claim of measured optical or analog behavior. Physical electrical/fault-response gates
 remain #85/#86 and powered device runs require the staged exact-ELF procedure
 and operator authorization. Device evidence for this step is recorded in the
 [evidence record](evidence/async-display/README.md): exact ELFs from source
-`3bd08f2` passed panel-off and powered normal/invert/repeat with verified
-shutdown/Idle, 1,590 us max refill, 258 us min margin and 654 ms wait
-availability; no new optical/analog/multicore claim.
+`53484bc` passed panel-off blocking diagnostics and powered async
+normal/invert/repeat with verified shutdown/Idle, 1,592 us max refill,
+250 us min margin and 654 ms wait availability. PR #105 merged at
+`b0e7d27` with final-head and post-merge CI green. On 2026-12-21 the
+operator reported that the device still looks good; no new ELF hash or
+separate optical measurement accompanied that report. A powered regression
+of the final refactored blocking ELF remains unrecorded; track with #86.
+Multicore qualification is #103; background scan concurrency is #90.

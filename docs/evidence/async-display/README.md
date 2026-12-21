@@ -171,20 +171,35 @@ and executor layout, not to any guard, dwell, waveform or check change. The
 exact blocking diagnostics ELF above remains at #100 margins (1,589 us /
 252 us / 189 us). All timing guards remain positive; no regression is hidden.
 
+## Merge and operator acceptance
+
+PR #105 merged into main at `b0e7d27` on 2026-12-21. Final head
+`1299dffdcbcef0817e2fd6f76b76014d8bcb88ef` retained the same tree as
+`31efc3e`, including the tested implementation `53484bc`. Final-head
+[CI](https://github.com/marre/inkplate5v2-rs/actions/runs/50847754383),
+[Codex review](https://github.com/marre/inkplate5v2-rs/pull/105#issuecomment-7919423687)
+and [post-merge CI](https://github.com/marre/inkplate5v2-rs/actions/runs/50849202389)
+passed, with no unresolved findings. On 2026-12-21 the operator reported:
+"The device still looks good." This is qualitative visual acceptance of
+the current device output, not a separately hash-identified optical test.
+The final blocking diagnostics ELF has panel-off evidence only; a powered
+regression of that ELF remains unrecorded and is follow-up validation (#86),
+not evidence of a blocking failure. All three #88 implementation stages
+(#102, #104, #105) are delivered.
+
 ## Limitations and remaining gates
 
 Single-core only; no multicore/APP-core or Wi-Fi/IRQ coexistence claim.
 Scan and final audit remain synchronous (heartbeat blocked ~1.5 s); startup
 initialization and short logic-enable waits remain synchronous in this step
 (#90 owns scan concurrency; #86 endurance/Wi-Fi). No panel-power fault
-injection or automatic powered-test authorization; no new visual, optical,
+injection or automatic powered-test authorization; no quantitative optical,
 analog or under-bias claim. Worker `run` must be kept polled by a live
 task/future; dropping the worker/task/executor cannot await shutdown or make
 progress. Async frames require `'static` PSRAM ownership and one outstanding
 operation slot; at most four concurrent completion/event waiters per registry
 with explicit `TooManyWaiters` saturation; events can be dropped on ring
 overflow while completions, frames and bounded diagnostic reports are
-retained. Exact-head CI and an independent Codex review on the final PR head
-(docs-only evidence commit follows tested source `53484bc`) remain merge
-gates; any implementation change requires rebuilding and re-running staged
+retained. Final-head CI and independent Codex review have passed as recorded
+above. Any implementation change requires rebuilding and re-running staged
 verification.

@@ -31,7 +31,7 @@
   promoted. Simplified hybrid policy proposed for separate review
   ([PGOOD supervision](pgood-supervision.md),
   [evidence](evidence/pgood-fixture-ab/README.md)).
-- Issue #89 stage 1 (in progress): migrated to esp-hal 1.3.0 /
+- Issue #89 (completed by #100/#101): migrated to esp-hal 1.3.0 /
   esp-bootloader-esp-idf 0.7.0, enabling the classic-ESP32 WDT-3.15
   cache-livelock workaround through `esp-hal/rt`; moved the demo from the
   TIMG1 watchdog to the independent 30 s RTC WDT, and explicitly selected
@@ -40,22 +40,34 @@
   `2dd21be1…`, the panel-off P1.7/GPIO34 fixture, logic NORMAL/INVERT under
   IRQ, logic NORMAL under POLLED, the powered POLLED/IRQ A/B (three refreshes
   each) and ordinary normal/invert/repeat all passed, and the operator
-  visually confirmed the normal/inverted output. Exact-head CI, Codex review
-  and the separate multicore stage remain
+  visually confirmed the normal/inverted output. Exact-head CI and Codex review
+  passed; multicore qualification remains #103
   ([migration evidence](evidence/esp-hal-1.3-migration/README.md)).
+
+- Issue #88 completed in #102, #104 and #105: opt-in Embassy integration,
+  one shared resumable power lifecycle, and a runtime-independent,
+  allocation-free cancellation-safe worker/client API. Final implementation
+  `53484bc`: 180 host tests per configuration, powered async normal/invert/
+  repeat at 2,296,718–2,296,793 us, scan 1,493,264–1,493,274 us,
+  max refill 1,592 us, min margin 250 us, 1,071 I2C transactions and 654 ms
+  wait availability. Final-head and post-merge CI and Codex review passed;
+  operator reported the device still looks good on 2026-12-21. Scan remains
+  synchronous; no new measured optical, analog or multicore claim.
+  See [async API](async-display.md), [Embassy](embassy.md),
+  [resumable lifecycle](resumable-lifecycle.md) and
+  [final evidence](evidence/async-display/README.md).
 
 ## Open validation (not new feature scope)
 
-- Issue #89 stage 1: the panel-off fixture, logic NORMAL/INVERT plus polling
-  control, powered same-ELF POLLED/IRQ A/B and ordinary normal/invert/repeat
-  all passed on exact esp-hal 1.3.0 ELFs `2dd21be1`/`d4d71723`, and the
-  operator visually confirmed the normal/inverted output. Exact-head CI and a
-  completed Codex review remain merge gates.
-- Issue #89 stage 2 (separate follow-up): shared-PSRAM/APP-core startup,
-  detached dual-core cache-contention stress, verification that the
-  workaround is active on both cores, measured periodic ISR/livelock latency
-  against the 1,911 us producer window and 255 us minimum margin, and a
+- Issue #103: shared-PSRAM/APP-core startup, detached dual-core
+  cache-contention stress, actual workaround activation, coexistence of the
+  TIMG1 timer0 runtime alarm and HAL WDT, periodic ISR/livelock latency
+  against the 1,911 us producer window and 250 us final async margin, and a
   supported-resource/go-no-go decision. No default multicore promotion.
+- Issue #90: background execution during the synchronous ~1.5 s scan;
+  reuse the #88 worker API. Issue #86: powered regression of the final
+  refactored blocking path (only panel-off evidence recorded for that ELF),
+  endurance and realistic application/Wi-Fi coexistence.
 - ED052TC4 XSTL hold upper bound conflict: requires scope measurement or
   vendor clarification; see [panel-timing.md](panel-timing.md).
 - Analog rail voltages, physical CL/SPH/LE/CKV/SPV pulse widths, setup/hold
@@ -73,38 +85,7 @@
   documented accepted deferral of expander-POR/mask-loss/stuck-high and
   missed non-PGOOD faults to final audit; no heartbeat or powered-panel fault
   injection authorized ([PGOOD supervision](pgood-supervision.md)).
-- Issue #88 step 3: added the runtime-independent allocation-free async display worker/client API with one transferred static framebuffer, bounded single-operation storage, explicit Busy/backpressure, operation identity, sticky fault, cancellation policy, `ScanComplete`/`Ready`/`Fault` separation and late completion service; the Embassy example supplies only a thin timer/clock adapter. Host tests cover fake-clock waits, dropped waiters, active cancel rejection, late wake, fault cleanup without a consumer, event overflow and recovery (171 library + 8 integration, 179 per feature run); scan and short startup waits remain synchronous. Blocking API and guard policy are unchanged. Review fixes added bounded FailureReport retention, latest-attempt containment evidence invalidation, WorkerRejected board return and bounded multi-waiter registries with TooManyWaiters saturation (172 library + 8 integration, 180 per feature run). Device verification on exact diagnostics/async ELFs `71f87e53…`/`c2072ef6…` passed panel-off boot/logic/fixture and powered NORMAL/INVERT/NORMAL repeat: all Ready/verified shutdown/Idle at 2,296,793/2,296,718/2,296,733 us (scan 1,493,264-1,493,274 us, max refill 1,592 us, min margin 250 us, max late 0 us, handoff 171 us, 1,071 transactions, 654 ms CPU wait available, heartbeat +7 ticks; scan still blocks ~1.52 s). Retained error formatting grew async flash ~64 KiB and shifted scan/layout (+~5.7 ms, positive 250 us margin, guards unchanged); see [async evidence](evidence/async-display/README.md). Exact-head CI and Codex review remain merge gates.
-- Issue #88 step 2: extracted shared allocation-free resumable state
-  machines for shutdown/containment (1/1/5/500/50 ms waits, absolute
-  2500 ms discharge deadline, fresh post-wait reverification, clock
-  regression/rollover fail-closed) and bias ramp (1 ms polls with absolute
-  500 ms deadline). Existing blocking functions drive the same machines;
-  scan engine, public API, guards and 500 ms dwell are unchanged. Host
-  coverage is 164 library + 8 integration (172 per feature run) with
-  blocking-vs-event equivalence across lifecycle outcomes and late/stalled
-  clock tests. Device verification on exact ELFs `cdfb4c9b…`/`c5b4f55a…`
-  passed panel-off boot/logic NORMAL/INVERT/P1.7 fixture and powered
-  diagnostics/ordinary normal/invert/repeat with verified shutdown/Idle,
-  unchanged 500 ms dwell/transaction shapes and zero events; diagnostics
-  powered 2,282,036–2,289,236 us (scan 1,489,097–1,489,120, max refill
-  1,588 us, min margin 254 us) and ordinary 2,282,471–2,282,538 us.
-  Remaining #88 step: cancellation-safe async API and Embassy adapter
-  ([evidence](evidence/resumable-lifecycle/README.md)).
-- Issue #88 step 1: added the opt-in `embassy` feature/example pinned to
-  esp-rtos 0.5.0 / embassy-executor 0.10.0 / embassy-time 0.5.2 on esp-hal
-  1.3.0, using single-core thread-mode execution with TIMG1 timer0 as the
-  scheduler alarm while preserving TIMG0 LACT, the TIMG1 WDT/HAL workaround
-  boundary and the RTC WDT supervisor. On exact ELFs `e6991523…`/`b6ebb9a8…`,
-  inert boot, panel-off logic NORMAL/INVERT, P1.7/GPIO34 fixture and
-  powered diagnostics/ordinary normal/invert/repeat all passed; the
-  independent 100 ms heartbeat measured 100,025–100,026 us idle intervals
-  and a ~2.28–2.31 s refresh blocking gap, with unchanged guards/checks and
-  equal-or-slightly-better powered margins than #100
-  ([Embassy docs](embassy.md),
-  [evidence](evidence/embassy-compat/README.md)). Remaining #88 steps:
-  shared resumable power lifecycle, cancellation-safe async API/Embassy
-  adapter; multicore remains #89 stage 2.
-- Issue #89 stage 1 preflight follow-up (#100): the 30 s RTC watchdog was
+- Issue #89 watchdog follow-up (#101): the 30 s RTC watchdog was
   verified panel-off on exact probe ELF `cf00d2a6…` (35 s fed without reset;
   `rst:0x10 (RTCWDT_RTC_RESET)` 30.066 s after feeding stopped; normal reboot;
   no board resource touched). Under-bias reset remains unverified and not
@@ -123,8 +104,8 @@
 
 ## Explicit non-goals
 
-No partial/async refresh, other panels/boards, heap allocator, raw power/
-transport API, arbitrary waveform upload, or further encoder/transport
-experiments in this merge. Any future performance work starts from the
-measured consolidated baseline (`a7e70e3`) and must preserve fault handling,
-timing guards and power checks.
+No partial refresh, other panels/boards, mandatory heap allocator, raw
+power/transport API, arbitrary waveform upload or default multicore mode.
+Async full refresh is delivered; background scan concurrency is #90. Future
+performance work starts from current main and the latest measured baseline
+and must preserve fault handling, timing guards and power checks.

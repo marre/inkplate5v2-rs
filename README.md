@@ -16,7 +16,12 @@ panel-off fixture, logic-only checks, powered POLLED/IRQ A/B and ordinary
 normal/invert/repeat pass on exact ELFs `2dd21be1`/`d4d71723`; the operator
 visually confirmed the powered normal and inverted output. The separate
 multicore qualification remains pending, so no multicore mode is supported.
-This is not a release-qualified or electrically qualified driver.
+The async worker (#105, source `53484bc`) also passed powered normal/invert/
+repeat at about 2.297 s with 654 ms of async wait availability; the operator
+reported that the device still looks good on 2026-12-21. This is qualitative
+visual acceptance, not an additional hash-identified optical test. See
+[async evidence](docs/evidence/async-display/README.md). This is not a
+release-qualified or electrically qualified driver.
 History and results are recorded in [HISTORY.md](HISTORY.md),
 [simple-IRQ evidence](docs/evidence/simple-irq-scan/README.md),
 [integration evidence](docs/evidence/integration/README.md) and the
