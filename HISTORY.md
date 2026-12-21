@@ -9,7 +9,7 @@ from [docs/archive.md](docs/archive.md).
 
 ## Current endpoint
 
-The consolidated tree at `main` source `e0bc78f` (PR #99, 2026-12-20)
+The consolidated baseline `e0bc78f` (PR #99, 2026-12-20)
 promotes the validated explicit 16-bit I2S1 DMA engine to the only supported
 full-grayscale refresh path. The ordinary API is
 `Inkplate5V2::initialize()` -> `Framebuffer` -> `Display::refresh(Frame)`,
@@ -19,17 +19,25 @@ uniform-logic, detached-cycle and benchmark experiment surfaces were removed
 from the production crate and CI; their evidence and provenance remain in
 this repository and the superseded PR branches.
 
-Issue #89 stage 1 is migrating the optional Xtensa dependency to esp-hal
+Issue #89 completed the migration of the optional Xtensa dependency to esp-hal
 1.3.0, which links the WDT-3.15 cache-livelock workaround, and moves the
 demo's reset supervision from TIMG1 to the RTC WDT. Host, target and ELF
 checks pass; on exact ELF `2dd21be1` the panel-off fixture, logic-only
 single-core checks (IRQ and POLLED selection), powered POLLED/IRQ A/B and
 ordinary normal/invert/repeat all pass, and the operator visually confirmed
 the powered normal/inverted output. The separate multicore stress remains
-pending. The a7e70e3/3e5b475 results below remain the previous optically
+pending in #103. The a7e70e3/3e5b475 results below remain the previous optically
 accepted record.
 
-Final verification on the exact source/ELF: two routed logic-only commands
+Current endpoint: #88 delivered through #102, #104 and #105, merged at
+`b0e7d27` with green final and post-merge CI and clean Codex review. The
+operator reported on 2026-12-21 that the device still looks good. Final
+async evidence (`53484bc`) records 654 ms of resumable waits, 2.297 s full
+refresh and 250 us minimum producer margin; scan still blocks ~1.52 s.
+Powered regression of the final blocking ELF remains unrecorded (#86).
+See [async evidence](docs/evidence/async-display/README.md).
+
+Historical integration verification on the exact source/ELF: two routed logic-only commands
 (fresh boots, Ok/Faulted, all pad masks, 30 blocks, max refill 1,609 us,
 251/252 us margin), then three powered refreshes (normal, inverted, normal)
 on one boot without reset, all `Ok` / verified digital shutdown / Idle in

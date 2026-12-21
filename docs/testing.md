@@ -150,7 +150,7 @@ cleanup verified) and powered diagnostics NORMAL/INVERT/NORMAL repeat
 2,282,471/2,282,538/2,282,534 us, all Ok/verified shutdown/Idle with
 unchanged 500 ms dwell/sleep guard and transaction shapes; see
 [resumable lifecycle evidence](evidence/resumable-lifecycle/README.md).
-The cancellation-safe async API/Embassy adapter remains the next step.
+The cancellation-safe async API/Embassy adapter was delivered in #105; see below.
 
 ## Device procedure (exact ELF)
 
@@ -332,3 +332,9 @@ prevent overlapping waiters losing wakes and return TooManyWaiters on
 saturation. The async ELF grew ~64 KiB flash from retained error formatting
 and shifted scan/layout (+~5.7 ms scan, positive 250 us margin, no guard
 change); see [async display evidence](evidence/async-display/README.md).
+
+Operator acceptance (2026-12-21): the device still looks good. Final-head
+`1299dff` and post-merge `b0e7d27` CI passed, with clean final Codex review.
+This observation is qualitative, without a new ELF hash or separate optical
+measurement. The final refactored blocking ELF has panel-off evidence only;
+its powered regression remains a #86 follow-up. See the final async evidence.
