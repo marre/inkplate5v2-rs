@@ -51,6 +51,28 @@ New Apache-2.0 implementation from the documented image contract in docs/api.md,
 
 New Apache-2.0 resource inventory and capacity check, derived from the documented board wiring and public esp-hal peripheral/buffer interfaces. Uses esp-hal 1.3.0 (crates.io, exact pin; release commit `7d67ff7`) as an optional Xtensa dependency. No EPDPi transport, power controller or vendor implementation imported. The dependency and notices require release audit; no target or hardware validation claimed until checks run.
 
+## Embassy runtime dependencies (issue #88 step 1)
+
+Original Apache-2.0 dependency and example integration, not imported source.
+The opt-in `embassy` feature adds exact crates.io pins on the esp-hal 1.3.0
+release line: esp-rtos 0.5.0 (`esp32`, `embassy`; MIT OR Apache-2.0,
+checksum `80b5f193…7d59`), embassy-executor 0.10.0 (MIT OR Apache-2.0,
+checksum `5d0d3b15…2f1e`), and embassy-time 0.5.2 with
+`tick-hz-1_000_000` (MIT OR Apache-2.0, checksum `1652ffc1…2595`), plus
+their transitive crates (embassy-executor-macros 0.8.0, embassy-time-driver
+0.2.3, embassy-time-queue-utils 0.3.2; see
+[the archived lock](evidence/embassy-compat/Cargo.lock) and
+[cargo tree](evidence/embassy-compat/cargo-tree-features.txt)). esp-rtos
+provides the single-core scheduler, context-switch integration with the
+pinned HAL IPC reservation and the 1 MHz embassy-time driver; the example
+uses `esp_rtos::embassy::Executor`, `embassy-executor` task macros and
+`embassy-time` timers through those documented dependency interfaces. No
+local HAL/runtime patch and no restricted or vendor source is imported. The
+heartbeat task, serial commands, ownership documentation and BSP-facing
+example code are original Apache-2.0 code. Dependency/transitive license and
+artifact audit remains a release gate; single-core device evidence is in
+[Embassy compatibility evidence](evidence/embassy-compat/README.md).
+
 ## esp-hal 1.3.0 dependency and WDT-3.15 workaround
 
 Original Apache-2.0 dependency migration and ownership documentation (issue #89 stage 1), not imported source. The optional Xtensa dependency moves from the reviewed git revision `7d89def` to the published esp-hal 1.3.0 and esp-bootloader-esp-idf 0.7.0 crates (MIT OR Apache-2.0). The BSP enables `esp-hal/rt` so the upstream classic-ESP32 cache-livelock workaround handler is linked; it adds no HAL patch and copies no HAL code. The upstream workaround (`esp-hal/src/soc/esp32/cache_livelock.rs`, `esp_config.yml`, PR #6821) is used through its documented dependency interface and is attributed to esp-hal. It owns TIMG1 watchdog stage 0 and level-4 CPU interrupt 24 only while PSRAM is mapped and the APP core runs; the demo therefore uses the independent RTC WDT for reset supervision. The workaround restores CPU progress but does not guarantee DMA deadlines, and a watchdog reset is not proof of panel power-down. Source/feature/ELF audit is local; runtime multicore and powered validation are separate gates. Exact checksums and hashes are in [the migration evidence](evidence/esp-hal-1.3-migration/README.md).

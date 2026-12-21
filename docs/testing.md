@@ -32,6 +32,8 @@ cargo test --lib --tests --features diagnostics
 cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 Host coverage includes exhaustive waveform/encoder mapping, independent
@@ -88,6 +90,38 @@ visually confirmed the normal/inverted output (visual acceptance only, not an
 optical or analog measurement). The workaround is linked but dormant
 without an APP core; runtime multicore activation, stress and latency
 measurement are the separate stage-2 qualification and are not claimed.
+
+## Embassy compatibility example (issue #88 step 1)
+
+The opt-in `embassy` feature pins esp-rtos 0.5.0 (`esp32`, `embassy`),
+embassy-executor 0.10.0 and embassy-time 0.5.2 (`tick-hz-1_000_000`) with
+esp-hal 1.3.0; see [Embassy compatibility](embassy.md) and the
+[evidence record](evidence/embassy-compat/README.md). CI additionally builds
+`embassy_demo` for `embassy` and `embassy,diagnostics`. The example uses
+only the single-core thread-mode executor, TIMG1 timer0 for the esp-rtos
+alarm, leaves TIMG0 LACT for the HAL `Instant`, keeps the RTC WDT as reset
+supervisor and drives the unchanged synchronous BSP APIs with an
+independent 100 ms heartbeat/latency task. On exact diagnostics ELF
+`e6991523…` (app 215,872 B) and ordinary ELF `b6ebb9a8…` (app 176,240 B),
+fresh-boot panel-off checks passed: inert boot/Idle + 4 MiB PSRAM Normal +
+heartbeat (`100,025–100,026 us` interval, `max_late 32 us`), logic
+NORMAL/INVERT (masks `2/2/10/10/2/2`, 30 blocks, max refill
+1,628–1,629 us, min margin 209–210 us, late 1 us, handoff 182–184 us,
+680,134–680,136 us, terminal Faulted) and the P1.7/GPIO34 fixture
+(618,073 us, select-to-ACK 892/823 us, transport abort/cleanup verified).
+The logic margin reduction versus #100 is attributed to the periodic
+TIMG1 heartbeat tick preempting one producer block; guards and sequence
+are unchanged. Separately authorized powered runs passed with verified
+shutdown/Idle: diagnostics NORMAL/INVERT/NORMAL repeat at
+2,284,262/2,284,355/2,284,374 us (scan 1,491,520–1,491,540, max refill
+1,588 us, min margin 251 us, max late 1 us, handoff 183 us, I2C 1,071,
+zero events/checkpoints 9, shutdown 395) and ordinary
+2,279,758/2,286,993/2,279,840 us. Heartbeat `last_interval_us` after each
+refresh was 2,299.7–2,306.9 ms (diagnostics 2,304.2–2,304.3 ms),
+demonstrating the ~2.28 s synchronous refresh blocking interval and that
+an `async fn` alone adds no scan concurrency; no CPU time is made available
+during scan in this step. No new visual/optical/analog claim and no
+multicore qualification are made.
 
 ## Device procedure (exact ELF)
 

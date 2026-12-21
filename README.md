@@ -29,9 +29,9 @@ History and results are recorded in [HISTORY.md](HISTORY.md),
 - Automatic checked logic/bias ramp, verified vertical CKV/SPV sequence, ordered shutdown and explicit recovery. Supplying optional IRQ resources selects the supported normal path: cached one-write SPV transitions with bounded IRQ checkpoints, one final full audit and verified shutdown. Omitting them retains the validated polled path with full frame-boundary checks and six-transaction SPV; the recorded IRQ shadow is diagnostics-only. Deferred expander-POR/non-PGOOD detection bounds are documented in [PGOOD supervision](docs/pgood-supervision.md); no in-scan heartbeat and no hardware-interlock claim.
 - `PgoodInterruptResources` explicitly transfers `IO_MUX` + `GPIO34` (JP6/INT) and one shared GPIO interrupt handler with a bounded IRAM sticky ISR, armed before OE and disarmed before shutdown; omitting the tokens leaves GPIO34 and the dispatcher with the application. The 500 ms dwell remains.
 - Repeatable refreshes on the same board instance: each verified refresh returns Idle and reuses persistent internal DMA storage; any fault is latched Faulted and never retried.
-- A safe ordinary example (`demo`) and optional `diagnostics` mode for routed logic-only checks and timing profiles.
+- A safe ordinary example (`demo`), optional `diagnostics` mode for routed logic-only checks and timing profiles, and an opt-in `embassy` compatibility example (`embassy_demo`) using the pinned esp-rtos/Embassy runtime around the unchanged synchronous driver.
 
-Battery, SD, RTC, expansion GPIO, partial/async refresh, other panels and other boards are out of scope. Networking, scheduling, PSRAM allocation and watchdog supervision stay with the application.
+Battery, SD, RTC, expansion GPIO, partial refresh, the async scan/power API, other panels and other boards are out of scope. The opt-in `embassy` feature only demonstrates a single-core runtime around the unchanged blocking driver. Networking, scheduling, PSRAM allocation and watchdog supervision stay with the application.
 
 ## Quick start
 
@@ -73,6 +73,7 @@ Target library and examples (requires the Xtensa Rust toolchain; see [developmen
 cargo +esp check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 The example boots inert (no panel refresh), performs checked standby and a PSRAM probe, and accepts explicit serial commands. Confirm flash backup/ROM recovery and obtain separate hardware authorization before any powered stage. See [demo](docs/demo.md) and [testing](docs/testing.md) for the staged procedure, commands and evidence.
@@ -82,6 +83,7 @@ The example boots inert (no panel refresh), performs checked standby and a PSRAM
 - [Engineering history and performance progression](HISTORY.md)
 - [API contract](docs/api.md) and [architecture](docs/architecture.md)
 - [Demo firmware and serial commands](docs/demo.md)
+- [Embassy compatibility example and runtime ownership](docs/embassy.md)
 - [Testing, hardware gates and evidence](docs/testing.md)
 - [Performance measurements](docs/performance.md)
 - [Board resources and electrical constraints](docs/board-resources.md)

@@ -10,7 +10,11 @@ Read [AGENTS.md](../AGENTS.md), [architecture](architecture.md),
 ## Environment and checks
 
 Target dependencies are pinned to `esp-hal = "=1.3.0"` and
-`esp-bootloader-esp-idf = "=0.7.0"` (crates.io). esp-hal 1.3.0 includes the
+`esp-bootloader-esp-idf = "=0.7.0"` (crates.io). The opt-in `embassy` feature
+also pins `esp-rtos = "=0.5.0"` (`esp32`, `embassy`), `embassy-executor =
+"=0.10.0"` and `embassy-time = "=0.5.2"` (`tick-hz-1_000_000`) for the
+single-core compatibility example; see [Embassy compatibility](embassy.md).
+esp-hal 1.3.0 includes the
 classic-ESP32 WDT-3.15 cache-livelock workaround; the BSP enables
 `esp-hal/rt` so its handler is linked. Record the resolved PAC/toolchain and
 archive the exact `Cargo.lock` with any hardware evidence. Do not use the
@@ -35,6 +39,8 @@ Target requires the Xtensa Rust toolchain via `espup` (currently
 cargo +esp check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo +esp build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 ```
 
 CI (`.github/workflows/ci.yml`) is authoritative. Pin/record actual

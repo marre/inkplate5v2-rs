@@ -1,0 +1,635 @@
+inkplate5v2 v0.1.0 (/home/marre/github/marre/inkplate5v2-rs)
+├── embedded-graphics-core v0.4.1
+│   ├── byteorder v1.5.1
+│   └── az feature "default"
+│       └── az v1.2.1
+├── embassy-executor feature "default"
+│   └── embassy-executor v0.10.0
+│       ├── cordyceps feature "default"
+│       │   └── cordyceps v0.3.5
+│       ├── cordyceps feature "no-cache-pad"
+│       │   └── cordyceps v0.3.5
+│       ├── critical-section feature "default"
+│       │   └── critical-section v1.2.0
+│       ├── document-features feature "default"
+│       │   └── document-features v0.2.12 (proc-macro)
+│       │       └── litrs feature "default"
+│       │           └── litrs v1.1.0
+│       ├── embassy-executor-macros feature "default"
+│       │   └── embassy-executor-macros v0.8.0 (proc-macro)
+│       │       ├── darling feature "default"
+│       │       │   ├── darling v0.20.11
+│       │       │   │   ├── darling_core feature "default"
+│       │       │   │   │   └── darling_core v0.20.11
+│       │       │   │   │       ├── fnv feature "default"
+│       │       │   │   │       │   ├── fnv v1.0.7
+│       │       │   │   │       │   └── fnv feature "std"
+│       │       │   │   │       │       └── fnv v1.0.7
+│       │       │   │   │       ├── ident_case feature "default"
+│       │       │   │   │       │   └── ident_case v1.0.1
+│       │       │   │   │       ├── proc-macro2 feature "default"
+│       │       │   │   │       │   ├── proc-macro2 v1.0.107
+│       │       │   │   │       │   │   └── unicode-ident feature "default"
+│       │       │   │   │       │   │       └── unicode-ident v1.0.27
+│       │       │   │   │       │   └── proc-macro2 feature "proc-macro"
+│       │       │   │   │       │       └── proc-macro2 v1.0.107 (*)
+│       │       │   │   │       ├── quote feature "default"
+│       │       │   │   │       │   ├── quote v1.0.47
+│       │       │   │   │       │   │   └── proc-macro2 v1.0.107 (*)
+│       │       │   │   │       │   └── quote feature "proc-macro"
+│       │       │   │   │       │       ├── quote v1.0.47 (*)
+│       │       │   │   │       │       └── proc-macro2 feature "proc-macro" (*)
+│       │       │   │   │       ├── strsim feature "default"
+│       │       │   │   │       │   └── strsim v0.11.1
+│       │       │   │   │       ├── syn feature "default"
+│       │       │   │   │       │   ├── syn v2.0.119
+│       │       │   │   │       │   │   ├── proc-macro2 v1.0.107 (*)
+│       │       │   │   │       │   │   ├── quote v1.0.47 (*)
+│       │       │   │   │       │   │   └── unicode-ident feature "default" (*)
+│       │       │   │   │       │   ├── syn feature "clone-impls"
+│       │       │   │   │       │   │   └── syn v2.0.119 (*)
+│       │       │   │   │       │   ├── syn feature "derive"
+│       │       │   │   │       │   │   └── syn v2.0.119 (*)
+│       │       │   │   │       │   ├── syn feature "parsing"
+│       │       │   │   │       │   │   └── syn v2.0.119 (*)
+│       │       │   │   │       │   ├── syn feature "printing"
+│       │       │   │   │       │   │   └── syn v2.0.119 (*)
+│       │       │   │   │       │   └── syn feature "proc-macro"
+│       │       │   │   │       │       ├── syn v2.0.119 (*)
+│       │       │   │   │       │       ├── proc-macro2 feature "proc-macro" (*)
+│       │       │   │   │       │       └── quote feature "proc-macro" (*)
+│       │       │   │   │       ├── syn feature "extra-traits"
+│       │       │   │   │       │   └── syn v2.0.119 (*)
+│       │       │   │   │       └── syn feature "full"
+│       │       │   │   │           └── syn v2.0.119 (*)
+│       │       │   │   └── darling_macro feature "default"
+│       │       │   │       └── darling_macro v0.20.11 (proc-macro)
+│       │       │   │           ├── darling_core feature "default" (*)
+│       │       │   │           ├── quote feature "default" (*)
+│       │       │   │           └── syn feature "default" (*)
+│       │       │   └── darling feature "suggestions"
+│       │       │       ├── darling v0.20.11 (*)
+│       │       │       └── darling_core feature "suggestions"
+│       │       │           ├── darling_core v0.20.11 (*)
+│       │       │           └── darling_core feature "strsim"
+│       │       │               └── darling_core v0.20.11 (*)
+│       │       ├── proc-macro2 feature "default" (*)
+│       │       ├── quote feature "default" (*)
+│       │       ├── syn feature "default" (*)
+│       │       ├── syn feature "full" (*)
+│       │       └── syn feature "visit"
+│       │           └── syn v2.0.119 (*)
+│       └── embassy-executor-timer-queue feature "default"
+│           └── embassy-executor-timer-queue v0.1.0
+├── embassy-time feature "default"
+│   └── embassy-time v0.5.2
+│       ├── futures-core v0.3.34
+│       ├── critical-section feature "default" (*)
+│       ├── document-features feature "default" (*)
+│       ├── embassy-time-driver feature "default"
+│       │   └── embassy-time-driver v0.2.3
+│       │       └── document-features feature "default" (*)
+│       ├── embedded-hal feature "default"
+│       │   └── embedded-hal v0.2.7
+│       │       ├── void v1.0.2
+│       │       └── nb feature "default"
+│       │           └── nb v0.1.3
+│       │               └── nb feature "default"
+│       │                   └── nb v1.1.0
+│       ├── embedded-hal feature "default"
+│       │   └── embedded-hal v1.0.0
+│       └── embedded-hal-async feature "default"
+│           └── embedded-hal-async v1.0.0
+│               └── embedded-hal feature "default" (*)
+├── embassy-time feature "tick-hz-1_000_000"
+│   ├── embassy-time v0.5.2 (*)
+│   └── embassy-time-driver feature "tick-hz-1_000_000"
+│       └── embassy-time-driver v0.2.3 (*)
+├── embedded-hal feature "default" (*)
+├── esp-bootloader-esp-idf feature "default"
+│   ├── esp-bootloader-esp-idf v0.7.0
+│   │   ├── esp-hal v1.3.0
+│   │   │   ├── portable-atomic v1.15.0
+│   │   │   ├── sha1 v0.11.0
+│   │   │   │   ├── digest feature "default"
+│   │   │   │   │   ├── digest v0.11.3
+│   │   │   │   │   │   ├── block-buffer feature "default"
+│   │   │   │   │   │   │   └── block-buffer v0.12.2
+│   │   │   │   │   │   │       └── hybrid-array feature "default"
+│   │   │   │   │   │   │           └── hybrid-array v0.4.16
+│   │   │   │   │   │   │               ├── typenum feature "const-generics"
+│   │   │   │   │   │   │               │   └── typenum v1.20.1
+│   │   │   │   │   │   │               └── typenum feature "default"
+│   │   │   │   │   │   │                   └── typenum v1.20.1
+│   │   │   │   │   │   └── crypto-common feature "default"
+│   │   │   │   │   │       └── crypto-common v0.2.2
+│   │   │   │   │   │           └── hybrid-array feature "default" (*)
+│   │   │   │   │   └── digest feature "block-api"
+│   │   │   │   │       └── digest v0.11.3 (*)
+│   │   │   │   └── cfg-if feature "default"
+│   │   │   │       └── cfg-if v1.0.5
+│   │   │   ├── sha2 v0.11.3
+│   │   │   │   ├── digest feature "default" (*)
+│   │   │   │   └── cfg-if feature "default" (*)
+│   │   │   ├── critical-section feature "default" (*)
+│   │   │   ├── critical-section feature "restore-state-u32"
+│   │   │   │   └── critical-section v1.2.0
+│   │   │   ├── document-features feature "default" (*)
+│   │   │   ├── nb feature "default" (*)
+│   │   │   ├── embedded-hal feature "default" (*)
+│   │   │   ├── embedded-hal-async feature "default" (*)
+│   │   │   ├── esp-config feature "default"
+│   │   │   │   └── esp-config v0.9.0
+│   │   │   │       └── document-features feature "default" (*)
+│   │   │   ├── bitfield feature "default"
+│   │   │   │   └── bitfield v0.19.5
+│   │   │   │       └── bitfield-macros feature "default"
+│   │   │   │           └── bitfield-macros v0.19.5 (proc-macro)
+│   │   │   │               ├── proc-macro2 feature "default" (*)
+│   │   │   │               ├── quote feature "default" (*)
+│   │   │   │               └── syn feature "default"
+│   │   │   │                   ├── syn v3.0.10
+│   │   │   │                   │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   │                   │   ├── quote v1.0.47 (*)
+│   │   │   │                   │   └── unicode-ident feature "default" (*)
+│   │   │   │                   ├── syn feature "clone-impls"
+│   │   │   │                   │   └── syn v3.0.10 (*)
+│   │   │   │                   ├── syn feature "derive"
+│   │   │   │                   │   └── syn v3.0.10 (*)
+│   │   │   │                   ├── syn feature "parsing"
+│   │   │   │                   │   └── syn v3.0.10 (*)
+│   │   │   │                   ├── syn feature "printing"
+│   │   │   │                   │   └── syn v3.0.10 (*)
+│   │   │   │                   └── syn feature "proc-macro"
+│   │   │   │                       ├── syn v3.0.10 (*)
+│   │   │   │                       ├── proc-macro2 feature "proc-macro" (*)
+│   │   │   │                       └── quote feature "proc-macro" (*)
+│   │   │   ├── bytemuck feature "default"
+│   │   │   │   └── bytemuck v1.25.2
+│   │   │   ├── bytemuck feature "min_const_generics"
+│   │   │   │   └── bytemuck v1.25.2
+│   │   │   ├── bytemuck feature "zeroable_atomics"
+│   │   │   │   └── bytemuck v1.25.2
+│   │   │   ├── bytemuck feature "zeroable_maybe_uninit"
+│   │   │   │   └── bytemuck v1.25.2
+│   │   │   ├── delegate feature "default"
+│   │   │   │   └── delegate v0.13.5 (proc-macro)
+│   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │       ├── quote feature "default" (*)
+│   │   │   │       ├── syn feature "default" (*)
+│   │   │   │       ├── syn feature "full" (*)
+│   │   │   │       └── syn feature "visit-mut"
+│   │   │   │           └── syn v2.0.119 (*)
+│   │   │   ├── digest feature "core-api"
+│   │   │   │   ├── digest v0.10.7
+│   │   │   │   │   ├── block-buffer feature "default"
+│   │   │   │   │   │   └── block-buffer v0.10.4
+│   │   │   │   │   │       └── generic-array feature "default"
+│   │   │   │   │   │           └── generic-array v0.14.7
+│   │   │   │   │   │               └── typenum feature "default" (*)
+│   │   │   │   │   │               [build-dependencies]
+│   │   │   │   │   │               └── version_check feature "default"
+│   │   │   │   │   │                   └── version_check v0.9.5
+│   │   │   │   │   └── crypto-common feature "default"
+│   │   │   │   │       └── crypto-common v0.1.7
+│   │   │   │   │           ├── generic-array feature "default" (*)
+│   │   │   │   │           ├── generic-array feature "more_lengths"
+│   │   │   │   │           │   └── generic-array v0.14.7 (*)
+│   │   │   │   │           └── typenum feature "default" (*)
+│   │   │   │   └── digest feature "block-buffer"
+│   │   │   │       └── digest v0.10.7 (*)
+│   │   │   ├── digest feature "block-api" (*)
+│   │   │   ├── embassy-embedded-hal feature "default"
+│   │   │   │   └── embassy-embedded-hal v0.6.0
+│   │   │   │       ├── embedded-hal feature "default" (*)
+│   │   │   │       ├── embedded-hal feature "unproven"
+│   │   │   │       │   ├── embedded-hal v0.2.7 (*)
+│   │   │   │       │   └── nb feature "unstable"
+│   │   │   │       │       └── nb v0.1.3 (*)
+│   │   │   │       ├── nb feature "default" (*)
+│   │   │   │       ├── embedded-hal feature "default" (*)
+│   │   │   │       ├── embedded-hal-async feature "default" (*)
+│   │   │   │       ├── embassy-futures feature "default"
+│   │   │   │       │   └── embassy-futures v0.1.2
+│   │   │   │       ├── embassy-hal-internal feature "default"
+│   │   │   │       │   └── embassy-hal-internal v0.4.0
+│   │   │   │       │       └── num-traits v0.2.19
+│   │   │   │       │           [build-dependencies]
+│   │   │   │       │           └── autocfg feature "default"
+│   │   │   │       │               └── autocfg v1.5.2
+│   │   │   │       ├── embassy-sync feature "default"
+│   │   │   │       │   └── embassy-sync v0.8.0
+│   │   │   │       │       ├── futures-core v0.3.34
+│   │   │   │       │       ├── futures-sink v0.3.34
+│   │   │   │       │       ├── critical-section feature "default" (*)
+│   │   │   │       │       ├── cfg-if feature "default" (*)
+│   │   │   │       │       ├── embedded-io-async feature "default"
+│   │   │   │       │       │   └── embedded-io-async v0.7.0
+│   │   │   │       │       │       └── embedded-io feature "default"
+│   │   │   │       │       │           └── embedded-io v0.7.1
+│   │   │   │       │       └── heapless feature "default"
+│   │   │   │       │           └── heapless v0.9.4
+│   │   │   │       │               ├── stable_deref_trait v1.2.1
+│   │   │   │       │               └── hash32 feature "default"
+│   │   │   │       │                   └── hash32 v0.3.1
+│   │   │   │       │                       └── byteorder v1.5.1
+│   │   │   │       ├── embedded-storage feature "default"
+│   │   │   │       │   └── embedded-storage v0.3.2
+│   │   │   │       └── embedded-storage-async feature "default"
+│   │   │   │           └── embedded-storage-async v0.4.2
+│   │   │   │               └── embedded-storage feature "default" (*)
+│   │   │   ├── embassy-futures feature "default" (*)
+│   │   │   ├── embassy-sync feature "default" (*)
+│   │   │   ├── embedded-io-async feature "default" (*)
+│   │   │   ├── embedded-io feature "default" (*)
+│   │   │   ├── embassy-net-driver feature "default"
+│   │   │   │   └── embassy-net-driver v0.2.0
+│   │   │   ├── embassy-sync feature "default"
+│   │   │   │   └── embassy-sync v0.9.0
+│   │   │   │       ├── futures-core v0.3.34
+│   │   │   │       ├── futures-sink v0.3.34
+│   │   │   │       ├── critical-section feature "default" (*)
+│   │   │   │       ├── embedded-io-async feature "default" (*)
+│   │   │   │       ├── heapless feature "default" (*)
+│   │   │   │       └── mutex-traits feature "default"
+│   │   │   │           └── mutex-traits v1.0.1
+│   │   │   ├── mutex-traits feature "default" (*)
+│   │   │   ├── embedded-can feature "default"
+│   │   │   │   └── embedded-can v0.4.1
+│   │   │   │       └── nb feature "default" (*)
+│   │   │   ├── embedded-io feature "default"
+│   │   │   │   └── embedded-io v0.6.1
+│   │   │   ├── embedded-io-async feature "default"
+│   │   │   │   └── embedded-io-async v0.6.1
+│   │   │   │       └── embedded-io feature "default" (*)
+│   │   │   ├── enumset feature "default"
+│   │   │   │   └── enumset v1.1.15
+│   │   │   │       └── enumset_derive feature "default"
+│   │   │   │           └── enumset_derive v0.15.1 (proc-macro)
+│   │   │   │               ├── darling v0.21.3
+│   │   │   │               │   ├── darling_core feature "default"
+│   │   │   │               │   │   └── darling_core v0.21.3
+│   │   │   │               │   │       ├── fnv feature "default" (*)
+│   │   │   │               │   │       ├── ident_case feature "default" (*)
+│   │   │   │               │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │               │   │       ├── quote feature "default" (*)
+│   │   │   │               │   │       ├── syn feature "default" (*)
+│   │   │   │               │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │               │   │       └── syn feature "full" (*)
+│   │   │   │               │   └── darling_macro feature "default"
+│   │   │   │               │       └── darling_macro v0.21.3 (proc-macro)
+│   │   │   │               │           ├── quote feature "default" (*)
+│   │   │   │               │           ├── syn feature "default" (*)
+│   │   │   │               │           └── darling_core feature "default" (*)
+│   │   │   │               ├── proc-macro2 feature "default" (*)
+│   │   │   │               ├── quote feature "default" (*)
+│   │   │   │               └── syn feature "default" (*)
+│   │   │   ├── esp-hal-procmacros feature "default"
+│   │   │   │   └── esp-hal-procmacros v0.24.0 (proc-macro)
+│   │   │   │       ├── document-features feature "default" (*)
+│   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │       ├── quote feature "default" (*)
+│   │   │   │       ├── syn feature "default" (*)
+│   │   │   │       ├── syn feature "extra-traits" (*)
+│   │   │   │       ├── syn feature "full" (*)
+│   │   │   │       ├── proc-macro-crate feature "default"
+│   │   │   │       │   └── proc-macro-crate v3.5.0
+│   │   │   │       │       └── toml_edit feature "parse"
+│   │   │   │       │           └── toml_edit v0.25.21+spec-1.1.0
+│   │   │   │       │               ├── indexmap feature "default"
+│   │   │   │       │               │   ├── indexmap v2.15.0
+│   │   │   │       │               │   │   ├── equivalent v1.0.3
+│   │   │   │       │               │   │   └── hashbrown v0.17.2
+│   │   │   │       │               │   └── indexmap feature "std"
+│   │   │   │       │               │       └── indexmap v2.15.0 (*)
+│   │   │   │       │               ├── indexmap feature "std" (*)
+│   │   │   │       │               ├── toml_datetime feature "default"
+│   │   │   │       │               │   ├── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │       │               │   └── toml_datetime feature "std"
+│   │   │   │       │               │       ├── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │       │               │       └── toml_datetime feature "alloc"
+│   │   │   │       │               │           └── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │       │               ├── toml_parser feature "default"
+│   │   │   │       │               │   ├── toml_parser v1.1.7+spec-1.1.0
+│   │   │   │       │               │   │   └── winnow v1.0.5
+│   │   │   │       │               │   └── toml_parser feature "std"
+│   │   │   │       │               │       ├── toml_parser v1.1.7+spec-1.1.0 (*)
+│   │   │   │       │               │       └── toml_parser feature "alloc"
+│   │   │   │       │               │           └── toml_parser v1.1.7+spec-1.1.0 (*)
+│   │   │   │       │               └── winnow feature "default"
+│   │   │   │       │                   ├── winnow v1.0.5
+│   │   │   │       │                   ├── winnow feature "ascii"
+│   │   │   │       │                   │   ├── winnow v1.0.5
+│   │   │   │       │                   │   └── winnow feature "parser"
+│   │   │   │       │                   │       └── winnow v1.0.5
+│   │   │   │       │                   ├── winnow feature "binary"
+│   │   │   │       │                   │   ├── winnow v1.0.5
+│   │   │   │       │                   │   └── winnow feature "parser" (*)
+│   │   │   │       │                   └── winnow feature "std"
+│   │   │   │       │                       ├── winnow v1.0.5
+│   │   │   │       │                       └── winnow feature "alloc"
+│   │   │   │       │                           └── winnow v1.0.5
+│   │   │   │       └── termcolor feature "default"
+│   │   │   │           └── termcolor v1.4.1
+│   │   │   ├── esp-metadata-generated feature "default"
+│   │   │   │   └── esp-metadata-generated v0.7.0
+│   │   │   ├── esp-rom-sys feature "default"
+│   │   │   │   └── esp-rom-sys v0.1.6
+│   │   │   │       ├── document-features feature "default" (*)
+│   │   │   │       ├── esp32 feature "critical-section"
+│   │   │   │       │   └── esp32 v0.43.0
+│   │   │   │       │       └── vcell feature "default"
+│   │   │   │       │           └── vcell v0.1.3
+│   │   │   │       └── esp32 feature "default"
+│   │   │   │           └── esp32 v0.43.0 (*)
+│   │   │   │       [build-dependencies]
+│   │   │   │       ├── esp-metadata-generated feature "build-script"
+│   │   │   │       │   └── esp-metadata-generated v0.7.0
+│   │   │   │       │       └── somni-template feature "default"
+│   │   │   │       │           └── somni-template v0.3.2
+│   │   │   │       │               ├── somni-expr feature "default"
+│   │   │   │       │               │   └── somni-expr v0.3.2
+│   │   │   │       │               │       ├── indexmap feature "default" (*)
+│   │   │   │       │               │       └── somni-parser feature "default"
+│   │   │   │       │               │           └── somni-parser v0.3.1
+│   │   │   │       │               └── somni-parser feature "default" (*)
+│   │   │   │       └── esp-metadata-generated feature "default"
+│   │   │   │           └── esp-metadata-generated v0.7.0 (*)
+│   │   │   ├── esp32 feature "critical-section" (*)
+│   │   │   ├── esp32 feature "default" (*)
+│   │   │   ├── esp-sync feature "default"
+│   │   │   │   └── esp-sync v0.4.0
+│   │   │   │       ├── document-features feature "default" (*)
+│   │   │   │       ├── embassy-sync feature "default" (*)
+│   │   │   │       ├── mutex-traits feature "default" (*)
+│   │   │   │       ├── esp-hal-procmacros feature "default" (*)
+│   │   │   │       └── xtensa-lx feature "default"
+│   │   │   │           └── xtensa-lx v0.13.0
+│   │   │   │               └── critical-section feature "default" (*)
+│   │   │   │       [build-dependencies]
+│   │   │   │       ├── esp-metadata-generated feature "build-script" (*)
+│   │   │   │       └── esp-metadata-generated feature "default" (*)
+│   │   │   ├── xtensa-lx feature "default" (*)
+│   │   │   ├── fugit feature "default"
+│   │   │   │   └── fugit v0.5.0
+│   │   │   │       └── gcd feature "default"
+│   │   │   │           └── gcd v2.3.0
+│   │   │   ├── ghash feature "zeroize"
+│   │   │   │   ├── ghash v0.6.0
+│   │   │   │   │   ├── zeroize v1.9.2
+│   │   │   │   │   ├── polyval feature "default"
+│   │   │   │   │   │   └── polyval v0.7.3
+│   │   │   │   │   │       ├── zeroize v1.9.2
+│   │   │   │   │   │       ├── cpubits feature "default"
+│   │   │   │   │   │       │   └── cpubits v0.1.1
+│   │   │   │   │   │       └── universal-hash feature "default"
+│   │   │   │   │   │           └── universal-hash v0.6.1
+│   │   │   │   │   │               ├── crypto-common feature "default" (*)
+│   │   │   │   │   │               └── ctutils feature "default"
+│   │   │   │   │   │                   └── ctutils v0.4.9
+│   │   │   │   │   │                       └── cmov feature "default"
+│   │   │   │   │   │                           └── cmov v0.5.4
+│   │   │   │   │   └── polyval feature "hazmat"
+│   │   │   │   │       └── polyval v0.7.3 (*)
+│   │   │   │   └── polyval feature "zeroize"
+│   │   │   │       └── polyval v0.7.3 (*)
+│   │   │   ├── instability feature "default"
+│   │   │   │   └── instability v0.3.14 (proc-macro)
+│   │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │       ├── quote feature "default" (*)
+│   │   │   │       ├── syn feature "default" (*)
+│   │   │   │       ├── syn feature "derive" (*)
+│   │   │   │       ├── syn feature "full"
+│   │   │   │       │   └── syn v3.0.10 (*)
+│   │   │   │       ├── darling feature "default"
+│   │   │   │       │   ├── darling v0.24.1
+│   │   │   │       │   │   ├── darling_core feature "default"
+│   │   │   │       │   │   │   └── darling_core v0.24.1
+│   │   │   │       │   │   │       ├── ident_case feature "default" (*)
+│   │   │   │       │   │   │       ├── proc-macro2 feature "default" (*)
+│   │   │   │       │   │   │       ├── quote feature "default" (*)
+│   │   │   │       │   │   │       ├── strsim feature "default" (*)
+│   │   │   │       │   │   │       ├── syn feature "default" (*)
+│   │   │   │       │   │   │       ├── syn feature "extra-traits"
+│   │   │   │       │   │   │       │   └── syn v3.0.10 (*)
+│   │   │   │       │   │   │       └── syn feature "full" (*)
+│   │   │   │       │   │   └── darling_macro feature "default"
+│   │   │   │       │   │       └── darling_macro v0.24.1 (proc-macro)
+│   │   │   │       │   │           ├── quote feature "default" (*)
+│   │   │   │       │   │           ├── syn feature "default" (*)
+│   │   │   │       │   │           └── darling_core feature "default" (*)
+│   │   │   │       │   └── darling feature "suggestions"
+│   │   │   │       │       ├── darling v0.24.1 (*)
+│   │   │   │       │       └── darling_core feature "suggestions"
+│   │   │   │       │           ├── darling_core v0.24.1 (*)
+│   │   │   │       │           └── darling_core feature "strsim"
+│   │   │   │       │               └── darling_core v0.24.1 (*)
+│   │   │   │       └── indoc feature "default"
+│   │   │   │           └── indoc v2.0.8 (proc-macro)
+│   │   │   │               [build-dependencies]
+│   │   │   │               └── rustversion feature "default"
+│   │   │   │                   └── rustversion v1.0.23 (proc-macro)
+│   │   │   ├── paste feature "default"
+│   │   │   │   └── paste v1.0.15 (proc-macro)
+│   │   │   ├── rand_core feature "default"
+│   │   │   │   └── rand_core v0.6.4
+│   │   │   ├── rand_core feature "default"
+│   │   │   │   └── rand_core v0.9.5
+│   │   │   ├── rand_core feature "default"
+│   │   │   │   └── rand_core v0.10.1
+│   │   │   ├── sdio feature "default"
+│   │   │   │   └── sdio v0.5.4
+│   │   │   │       ├── embedded-hal feature "default" (*)
+│   │   │   │       ├── embedded-hal-async feature "default" (*)
+│   │   │   │       ├── aligned feature "default"
+│   │   │   │       │   └── aligned v0.4.3
+│   │   │   │       │       └── as-slice feature "default"
+│   │   │   │       │           └── as-slice v0.2.1
+│   │   │   │       │               └── stable_deref_trait v1.2.1
+│   │   │   │       └── block-device-driver feature "default"
+│   │   │   │           └── block-device-driver v0.2.0
+│   │   │   │               └── aligned feature "default" (*)
+│   │   │   ├── static_cell feature "default"
+│   │   │   │   └── static_cell v2.1.1
+│   │   │   │       └── portable-atomic feature "default"
+│   │   │   │           ├── portable-atomic v1.15.0
+│   │   │   │           └── portable-atomic feature "fallback"
+│   │   │   │               └── portable-atomic v1.15.0
+│   │   │   ├── strum feature "derive"
+│   │   │   │   ├── strum v0.27.2
+│   │   │   │   │   └── strum_macros feature "default"
+│   │   │   │   │       └── strum_macros v0.27.2 (proc-macro)
+│   │   │   │   │           ├── proc-macro2 feature "default" (*)
+│   │   │   │   │           ├── quote feature "default" (*)
+│   │   │   │   │           ├── syn feature "default" (*)
+│   │   │   │   │           ├── syn feature "parsing" (*)
+│   │   │   │   │           └── heck feature "default"
+│   │   │   │   │               └── heck v0.5.0
+│   │   │   │   └── strum feature "strum_macros"
+│   │   │   │       └── strum v0.27.2 (*)
+│   │   │   ├── ufmt-write feature "default"
+│   │   │   │   └── ufmt-write v0.1.0
+│   │   │   ├── xarxa-driver feature "async"
+│   │   │   │   └── xarxa-driver v0.2.0
+│   │   │   │       └── document-features feature "default" (*)
+│   │   │   ├── xarxa-driver feature "default"
+│   │   │   │   └── xarxa-driver v0.2.0 (*)
+│   │   │   └── xtensa-lx-rt feature "default"
+│   │   │       └── xtensa-lx-rt v0.24.0
+│   │   │           ├── document-features feature "default" (*)
+│   │   │           ├── xtensa-lx feature "default" (*)
+│   │   │           └── xtensa-lx-rt-proc-macros feature "default"
+│   │   │               └── xtensa-lx-rt-proc-macros v0.5.0 (proc-macro)
+│   │   │                   ├── proc-macro2 feature "default" (*)
+│   │   │                   ├── quote feature "default" (*)
+│   │   │                   ├── syn feature "clone-impls" (*)
+│   │   │                   ├── syn feature "full" (*)
+│   │   │                   ├── syn feature "parsing" (*)
+│   │   │                   ├── syn feature "printing" (*)
+│   │   │                   └── syn feature "proc-macro" (*)
+│   │   │   [build-dependencies]
+│   │   │   ├── esp-config feature "build"
+│   │   │   │   └── esp-config v0.9.0
+│   │   │   │       ├── document-features feature "default" (*)
+│   │   │   │       ├── esp-metadata-generated feature "build-script" (*)
+│   │   │   │       ├── esp-metadata-generated feature "default" (*)
+│   │   │   │       ├── somni-expr feature "default" (*)
+│   │   │   │       ├── serde feature "derive"
+│   │   │   │       │   ├── serde v1.0.230
+│   │   │   │       │   │   ├── serde_core feature "result"
+│   │   │   │       │   │   │   └── serde_core v1.0.230
+│   │   │   │       │   │   └── serde_derive feature "default"
+│   │   │   │       │   │       └── serde_derive v1.0.230 (proc-macro)
+│   │   │   │       │   │           ├── proc-macro2 feature "proc-macro" (*)
+│   │   │   │       │   │           ├── quote feature "proc-macro" (*)
+│   │   │   │       │   │           ├── syn feature "clone-impls" (*)
+│   │   │   │       │   │           ├── syn feature "derive" (*)
+│   │   │   │       │   │           ├── syn feature "parsing" (*)
+│   │   │   │       │   │           ├── syn feature "printing" (*)
+│   │   │   │       │   │           └── syn feature "proc-macro" (*)
+│   │   │   │       │   └── serde feature "serde_derive"
+│   │   │   │       │       └── serde v1.0.230 (*)
+│   │   │   │       └── serde_yaml feature "default"
+│   │   │   │           └── serde_yaml v0.9.34+deprecated
+│   │   │   │               ├── indexmap feature "default" (*)
+│   │   │   │               ├── serde feature "default"
+│   │   │   │               │   ├── serde v1.0.230 (*)
+│   │   │   │               │   └── serde feature "std"
+│   │   │   │               │       ├── serde v1.0.230 (*)
+│   │   │   │               │       └── serde_core feature "std"
+│   │   │   │               │           └── serde_core v1.0.230
+│   │   │   │               ├── itoa feature "default"
+│   │   │   │               │   └── itoa v1.0.19
+│   │   │   │               ├── ryu feature "default"
+│   │   │   │               │   └── ryu v1.0.23
+│   │   │   │               └── unsafe-libyaml feature "default"
+│   │   │   │                   └── unsafe-libyaml v0.2.11
+│   │   │   ├── esp-config feature "default"
+│   │   │   │   └── esp-config v0.9.0 (*)
+│   │   │   ├── esp-metadata-generated feature "build-script" (*)
+│   │   │   └── esp-metadata-generated feature "default" (*)
+│   │   ├── sha2 v0.11.3 (*)
+│   │   ├── document-features feature "default" (*)
+│   │   ├── esp-config feature "default" (*)
+│   │   ├── esp-hal-procmacros feature "__esp_idf_bootloader"
+│   │   │   └── esp-hal-procmacros v0.24.0 (proc-macro) (*)
+│   │   ├── esp-hal-procmacros feature "default" (*)
+│   │   ├── esp-metadata-generated feature "default" (*)
+│   │   ├── esp-rom-sys feature "default" (*)
+│   │   └── strum feature "derive" (*)
+│   │   [build-dependencies]
+│   │   ├── esp-config feature "build" (*)
+│   │   ├── esp-config feature "default" (*)
+│   │   ├── esp-metadata-generated feature "build-script" (*)
+│   │   ├── esp-metadata-generated feature "default" (*)
+│   │   └── jiff feature "std"
+│   │       ├── jiff v0.2.46
+│   │       │   └── jiff-core v0.1.8
+│   │       ├── jiff feature "alloc"
+│   │       │   ├── jiff v0.2.46 (*)
+│   │       │   └── jiff-core feature "alloc"
+│   │       │       └── jiff-core v0.1.8
+│   │       └── jiff-core feature "std"
+│   │           ├── jiff-core v0.1.8
+│   │           └── jiff-core feature "alloc" (*)
+│   └── esp-bootloader-esp-idf feature "validation"
+│       └── esp-bootloader-esp-idf v0.7.0 (*)
+├── esp-bootloader-esp-idf feature "esp32"
+│   ├── esp-bootloader-esp-idf v0.7.0 (*)
+│   ├── esp-bootloader-esp-idf feature "esp-rom-sys"
+│   │   └── esp-bootloader-esp-idf v0.7.0 (*)
+│   ├── esp-metadata-generated feature "esp32"
+│   │   ├── esp-metadata-generated v0.7.0 (*)
+│   │   └── esp-metadata-generated feature "_device-selected"
+│   │       └── esp-metadata-generated v0.7.0 (*)
+│   ├── esp-hal feature "esp32"
+│   │   ├── esp-hal v1.3.0 (*)
+│   │   ├── esp-metadata-generated feature "esp32" (*)
+│   │   ├── esp-hal feature "__ethernet"
+│   │   │   └── esp-hal v1.3.0 (*)
+│   │   ├── esp-hal feature "__sdmmc"
+│   │   │   └── esp-hal v1.3.0 (*)
+│   │   ├── esp-hal-procmacros feature "rtc-fast"
+│   │   │   └── esp-hal-procmacros v0.24.0 (proc-macro) (*)
+│   │   ├── esp-hal-procmacros feature "rtc-slow"
+│   │   │   └── esp-hal-procmacros v0.24.0 (proc-macro) (*)
+│   │   ├── esp-metadata-generated feature "esp32"
+│   │   │   ├── esp-metadata-generated v0.7.0
+│   │   │   └── esp-metadata-generated feature "_device-selected"
+│   │   │       └── esp-metadata-generated v0.7.0
+│   │   ├── esp-rom-sys feature "esp32"
+│   │   │   └── esp-rom-sys v0.1.6 (*)
+│   │   └── esp-sync feature "esp32"
+│   │       └── esp-sync v0.4.0 (*)
+│   ├── esp-metadata-generated feature "esp32" (*)
+│   └── esp-rom-sys feature "esp32" (*)
+├── esp-hal feature "default"
+│   ├── esp-hal v1.3.0 (*)
+│   ├── esp-hal feature "exception-handler"
+│   │   └── esp-hal v1.3.0 (*)
+│   ├── esp-hal feature "float-save-restore"
+│   │   ├── esp-hal v1.3.0 (*)
+│   │   └── xtensa-lx-rt feature "float-save-restore"
+│   │       └── xtensa-lx-rt v0.24.0 (*)
+│   └── esp-hal feature "rt"
+│       ├── esp-hal v1.3.0 (*)
+│       ├── esp-hal feature "critical-section"
+│       │   └── esp-hal v1.3.0 (*)
+│       └── esp32 feature "rt"
+│           └── esp32 v0.43.0 (*)
+├── esp-hal feature "esp32" (*)
+├── esp-hal feature "unstable"
+│   └── esp-hal v1.3.0 (*)
+├── esp-rtos feature "default"
+│   └── esp-rtos v0.5.0
+│       ├── portable-atomic v1.15.0
+│       ├── embassy-executor feature "default" (*)
+│       ├── document-features feature "default" (*)
+│       ├── embassy-time-driver feature "default" (*)
+│       ├── embassy-time-driver feature "tick-hz-1_000_000" (*)
+│       ├── esp-config feature "default" (*)
+│       ├── esp-hal feature "requires-unstable"
+│       │   └── esp-hal v1.3.0 (*)
+│       ├── esp-hal feature "rt" (*)
+│       ├── esp-hal-procmacros feature "default" (*)
+│       ├── esp-rom-sys feature "default" (*)
+│       ├── esp-sync feature "default" (*)
+│       ├── xtensa-lx feature "default" (*)
+│       └── embassy-time-queue-utils feature "default"
+│           └── embassy-time-queue-utils v0.3.2
+│               ├── embassy-executor-timer-queue feature "default" (*)
+│               ├── embassy-executor-timer-queue feature "timer-item-size-6-words"
+│               │   └── embassy-executor-timer-queue v0.1.0
+│               └── heapless feature "default" (*)
+│       [build-dependencies]
+│       ├── esp-config feature "build" (*)
+│       ├── esp-config feature "default" (*)
+│       ├── esp-metadata-generated feature "build-script" (*)
+│       └── esp-metadata-generated feature "default" (*)
+├── esp-rtos feature "embassy"
+│   └── esp-rtos v0.5.0 (*)
+└── esp-rtos feature "esp32"
+    ├── esp-rtos v0.5.0 (*)
+    ├── esp-metadata-generated feature "esp32" (*)
+    ├── esp-hal feature "esp32" (*)
+    └── esp-rom-sys feature "esp32" (*)

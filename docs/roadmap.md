@@ -73,6 +73,20 @@
   documented accepted deferral of expander-POR/mask-loss/stuck-high and
   missed non-PGOOD faults to final audit; no heartbeat or powered-panel fault
   injection authorized ([PGOOD supervision](pgood-supervision.md)).
+- Issue #88 step 1: added the opt-in `embassy` feature/example pinned to
+  esp-rtos 0.5.0 / embassy-executor 0.10.0 / embassy-time 0.5.2 on esp-hal
+  1.3.0, using single-core thread-mode execution with TIMG1 timer0 as the
+  scheduler alarm while preserving TIMG0 LACT, the TIMG1 WDT/HAL workaround
+  boundary and the RTC WDT supervisor. On exact ELFs `e6991523…`/`b6ebb9a8…`,
+  inert boot, panel-off logic NORMAL/INVERT, P1.7/GPIO34 fixture and
+  powered diagnostics/ordinary normal/invert/repeat all passed; the
+  independent 100 ms heartbeat measured 100,025–100,026 us idle intervals
+  and a ~2.28–2.31 s refresh blocking gap, with unchanged guards/checks and
+  equal-or-slightly-better powered margins than #100
+  ([Embassy docs](embassy.md),
+  [evidence](evidence/embassy-compat/README.md)). Remaining #88 steps:
+  shared resumable power lifecycle, cancellation-safe async API/Embassy
+  adapter; multicore remains #89 stage 2.
 - Issue #89 stage 1 preflight follow-up (#100): the 30 s RTC watchdog was
   verified panel-off on exact probe ELF `cf00d2a6…` (35 s fed without reset;
   `rst:0x10 (RTCWDT_RTC_RESET)` 30.066 s after feeding stopped; normal reboot;

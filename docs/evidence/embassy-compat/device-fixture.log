@@ -1,0 +1,42 @@
+[   7.414] --- reset issued (host timestamps) ---
+[   7.415] ets Jul 29 2019 12:21:46
+[   7.415] 
+[   7.420] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   7.422] configsip: 0, SPIWP:0xee
+[   7.428] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   7.431] mode:DIO, clock div:2
+[   7.434] load:0x3fff0040,len:6072
+[   7.436] load:0x40078000,len:15776
+[   7.437] load:0x40080400,len:3920
+[   7.441] entry 0x40080638
+[   7.447] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   7.449] I (28) boot: chip revision: v3.1
+[   7.452] I (28) boot.esp32: SPI Speed      : 40MHz
+[   7.457] I (29) boot.esp32: SPI Mode       : DIO
+[   7.461] I (33) boot.esp32: SPI Flash Size : 4MB
+[   7.463] I (37) boot: Partition Table:
+[   7.469] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   7.477] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   7.483] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   7.488] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   7.496] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=034dch ( 13532) map
+[   7.505] I (77) esp_image: segment 1: paddr=00013504 vaddr=3ffb0000 size=00ddch (  3548) load
+[   7.511] I (81) esp_image: segment 2: paddr=000142e8 vaddr=40080000 size=03b00h ( 15104) load
+[   7.519] I (94) esp_image: segment 3: paddr=00017df0 vaddr=00000000 size=08228h ( 33320) 
+[   7.529] I (106) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=24af4h (150260) map
+[   7.581] I (162) boot: Loaded app from partition at offset 0x10000
+[   7.597] Inkplate 5 Gen 2 Embassy compatibility demo: no automatic panel refresh
+[   7.605] Runtime: esp-rtos 0.5.0 single-core ProCpu thread-mode executor; TIMG1 timer0 alarm; TIMG0 LACT untouched
+[   7.613] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround
+[   7.674] Initialize: Ok(()); state=Idle
+[   7.698] PSRAM capacity: 4194304 bytes
+[   7.705] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   7.819] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   7.935] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   7.944] Heartbeat task: independent Embassy task, 100 ms period, max scheduling latency measured
+[   7.960] Commands: STATUS | STATS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
+[   8.316] >>> ARM PGOOD FIXTURE
+[  10.232] Pgood fixture: Ok(PgoodFixtureReport { low_status_before: [0, 128], low_input: [0, 4], low_status_after: [0, 0], low_sticky_retained: 1, low_edge_to_observe_cycles: Some(41665), low_select_to_ack_us: 892, high_status_before: [0, 128], high_input: [0, 132], high_status_after: [0, 0], high_sticky_retained: 1, high_edge_to_observe_cycles: Some(32665), high_select_to_ack_us: 823, disarm_active_high: true, disarm_active_sticky: 1, disarm_post_high: true, disarm_post_sticky: 1, line_arm_us: 79, line_disarm_us: 26, transport_aborted: true, transport_event_observed: true, cleanup_verified: true }); 618073 us; state=Faulted
+[  10.241] Heartbeat after pgood fixture: delta=1 last_interval_us=637969 max_late_us=1041562
+[  10.243] Pgood fixture is terminal; reset required
+[  10.249] HEARTBEAT count=6 last_interval_us=637969 max_late_us=1041562

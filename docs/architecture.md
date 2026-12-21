@@ -25,18 +25,23 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
   fixture and A/B surfaces remain diagnostics/archived comparisons, not the
   normal shipping default.
 - `Framebuffer`/`Frame` are portable borrowed image views with no allocator.
-- Blocking full refresh only: no partial refresh, async engine, other panels
-  or generic transport abstraction. `diagnostics` is an opt-in build surface,
-  not a second driver.
+- Blocking full refresh only: no partial refresh, async scan engine, other panels
+  or generic transport abstraction. The opt-in `embassy` feature/example
+  demonstrates a single-core Embassy runtime around the unchanged synchronous
+  driver; the default BSP, blocking demo and core refresh path remain
+  runtime-independent. `diagnostics` is an opt-in build surface, not a second
+  driver.
 
 ## Timer, watchdog and interrupt ownership
 
 | Resource | Owner | Notes |
 | --- | --- | --- |
-| TIMG0 / LACT | HAL monotonic timer | Backs `Instant`; not claimed by the BSP or demo. |
+| TIMG0 / LACT | HAL monotonic timer | Backs `Instant`; not claimed by the BSP, demo or Embassy example. |
+| TIMG1 timer0 | Embassy example (`embassy` feature) | Single-core esp-rtos scheduler/time-driver alarm, created once before PSRAM/APP-core start; timer1 and WDT unused; not claimed by the default BSP or blocking demo. |
 | TIMG1 WDT stage 0 + CPU interrupt 24 | esp-hal 1.3.0 cache-livelock workaround | Active only while PSRAM is mapped and the APP core runs; 20 ms level-4 interrupt. The application must not use the TIMG1 watchdog in that mode. |
 | RTC WDT | Application reset supervisor | Demo uses 30 s stage-0 `ResetSystem`, fed only at idle command boundaries. A reset is not proof of panel power-down. |
-| GPIO34 / IO_MUX | BSP only when optional IRQ tokens are supplied | One HAL GPIO dispatcher at default priority 1 (CPU interrupt 1), not level-4 interrupt 24; IRAM sticky ISR clears only the owned status bit. |
+| FROM_CPU_INTR0 / FROM_CPU_INTR1 | esp-hal IPC + esp-rtos context switching | Reserved on Xtensa by esp-hal 1.3.0; the Embassy example uses the thread-mode executor only and never constructs an interrupt-mode executor. |
+| GPIO34 / IO_MUX | BSP only when optional IRQ tokens are supplied | One HAL GPIO dispatcher at default priority 1 (CPU interrupt 1), not level-4 interrupt 24; IRAM sticky ISR clears only the owned status bit. The Embassy example's TIMG1 timer0 tick shares the HAL priority-1 dispatcher. |
 | CPU_CTRL / PSRAM | Application | The BSP never starts or parks a core and only borrows the framebuffer region. |
 | I2C0, expander, PMIC | BSP | One serialized owner and checked power lifecycle. |
 | I2S1 + DMA_I2S1 + display pads | BSP | HAL clock guards retained; register access isolated in the private transport. |
