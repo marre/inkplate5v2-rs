@@ -3,6 +3,7 @@
 use super::*;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+use std::{format, vec, vec::Vec};
 
 struct Bus {
     out0: u8,
@@ -285,4 +286,229 @@ fn partial_power_with_clear_enable_requires_supply_removal() {
     assert_eq!(bus.pmic_writes, 0);
     assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
     assert!(!report.digital_shutdown_verified());
+}
+
+fn run_blocking_result(
+    bus: &mut Bus,
+) -> (
+    Result<RecoveryReport<ErrorKind>, StartError<ErrorKind>>,
+    u64,
+) {
+    let clock = Cell::new(0);
+    let mut delay = Delay {
+        clock: &clock,
+        settled: false,
+    };
+    let result = recover(bus, &mut delay, || clock.get());
+    (result, clock.get())
+}
+
+fn event_run(
+    bus: &mut Bus,
+    clock: &Cell<u64>,
+    mut on_wait: impl FnMut(&WaitRequest, &mut Bus, &Cell<u64>),
+) -> (
+    Result<RecoveryReport<ErrorKind>, StartError<ErrorKind>>,
+    Vec<WaitRequest>,
+) {
+    let mut machine = RecoveryMachine::new();
+    let mut waits = Vec::new();
+    loop {
+        let mut now = || clock.get();
+        match machine.poll(bus, &mut now) {
+            Step::Wait(wait) => {
+                waits.push(wait);
+                on_wait(&wait, bus, clock);
+            }
+            Step::Done(result) => return (result, waits),
+        }
+    }
+}
+
+fn advance_wait(wait: &WaitRequest, _: &mut Bus, clock: &Cell<u64>) {
+    clock.set(clock.get() + u64::from(wait.milliseconds));
+}
+
+#[test]
+fn blocking_and_event_drivers_are_equivalent_across_lifecycle_outcomes() {
+    let scenarios: &[fn(&mut Bus)] = &[
+        |_| {},
+        |bus| bus.pg = 1,
+        |bus| bus.active_again = true,
+        |bus| bus.fail_logic_write = true,
+        |bus| bus.ignore_logic_write = true,
+        |bus| bus.fail_sleep = true,
+        |bus| bus.out0 &= !8,
+        |bus| {
+            bus.pg = 0xa0;
+            bus.enable = 0;
+        },
+    ];
+    for setup in scenarios {
+        let mut blocking_bus = Bus::active();
+        setup(&mut blocking_bus);
+        let (blocking_result, blocking_clock) = run_blocking_result(&mut blocking_bus);
+
+        let mut event_bus = Bus::active();
+        setup(&mut event_bus);
+        let clock = Cell::new(0);
+        let (event_result, waits) = event_run(&mut event_bus, &clock, advance_wait);
+
+        assert_eq!(format!("{blocking_result:?}"), format!("{event_result:?}"));
+        assert_eq!(blocking_bus.events(), event_bus.events());
+        assert_eq!(blocking_bus.out0, event_bus.out0);
+        assert_eq!(blocking_bus.out1, event_bus.out1);
+        assert_eq!(blocking_bus.enable, event_bus.enable);
+        assert_eq!(blocking_bus.pull_enable, event_bus.pull_enable);
+        assert_eq!(blocking_bus.pull_select, event_bus.pull_select);
+        assert_eq!(blocking_bus.samples, event_bus.samples);
+        assert_eq!(
+            blocking_clock,
+            waits
+                .iter()
+                .map(|wait| u64::from(wait.milliseconds))
+                .sum::<u64>()
+        );
+    }
+}
+
+#[test]
+fn event_wait_sequence_uses_only_qualified_shutdown_phases() {
+    let mut bus = Bus::active();
+    let clock = Cell::new(0);
+    let (result, waits) = event_run(&mut bus, &clock, advance_wait);
+    assert!(result.unwrap().digital_shutdown_verified());
+    assert_eq!(
+        waits,
+        vec![
+            WaitRequest {
+                phase: WaitPhase::ContainmentPanelGap,
+                milliseconds: 1,
+            },
+            WaitRequest {
+                phase: WaitPhase::ContainmentVcomGap,
+                milliseconds: 1,
+            },
+            WaitRequest {
+                phase: WaitPhase::DischargePoll,
+                milliseconds: discharge::POLL_MS,
+            },
+            WaitRequest {
+                phase: WaitPhase::DischargeSettle,
+                milliseconds: 500,
+            },
+            WaitRequest {
+                phase: WaitPhase::SleepGuard,
+                milliseconds: 50,
+            },
+        ]
+    );
+    assert_eq!(clock.get(), 557);
+}
+
+#[test]
+fn late_discharge_wake_past_deadline_is_not_accepted() {
+    let mut bus = Bus::active();
+    let clock = Cell::new(0);
+    let (result, waits) = event_run(&mut bus, &clock, |wait, _, clock| {
+        if wait.phase == WaitPhase::DischargePoll {
+            clock.set(clock.get() + discharge::BUDGET_MS);
+        } else {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        }
+    });
+    let report = result.unwrap();
+    assert_eq!(report.rails, Err(discharge::Error::Timeout { last: None }));
+    assert!(report.logic.is_none());
+    assert_eq!(bus.samples, 0);
+    assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
+    assert_eq!(
+        waits.iter().map(|wait| wait.phase).collect::<Vec<_>>(),
+        vec![
+            WaitPhase::ContainmentPanelGap,
+            WaitPhase::ContainmentVcomGap,
+            WaitPhase::DischargePoll,
+            WaitPhase::SleepGuard,
+        ]
+    );
+    assert!(!report.digital_shutdown_verified());
+}
+
+#[test]
+fn late_settling_wake_still_reverifies_before_enable_clear() {
+    let mut bus = Bus::active();
+    bus.active_again = true;
+    let clock = Cell::new(0);
+    let (result, _) = event_run(&mut bus, &clock, |wait, _, clock| {
+        if wait.phase == WaitPhase::DischargeSettle {
+            clock.set(clock.get() + 5_000);
+        } else {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        }
+    });
+    let report = result.unwrap();
+    assert!(matches!(
+        report.logic,
+        Some(Err(discharge::Error::RailsNotInactive(_)))
+    ));
+    assert_eq!(bus.pmic_writes, 0);
+    assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
+    assert_eq!(clock.get(), 5_057);
+    assert!(!report.digital_shutdown_verified());
+}
+
+#[test]
+fn stalled_event_clock_still_bounds_polling() {
+    let mut bus = Bus::active();
+    bus.enable = 0xff;
+    let clock = Cell::new(0);
+    let (result, waits) = event_run(&mut bus, &clock, |_, _, _| {});
+    let report = result.unwrap();
+    assert_eq!(
+        report.rails,
+        Err(discharge::Error::Timeout {
+            last: Some(discharge::RailStatus {
+                enable: 0xff,
+                pg: 0,
+                pin_high: false,
+            })
+        })
+    );
+    assert_eq!(bus.samples, 500);
+    assert_eq!(waits.len(), 503);
+    assert_eq!(waits[0].phase, WaitPhase::ContainmentPanelGap);
+    assert_eq!(waits[1].phase, WaitPhase::ContainmentVcomGap);
+    assert!(
+        waits[2..502]
+            .iter()
+            .all(|wait| wait.phase == WaitPhase::DischargePoll && wait.milliseconds == 5)
+    );
+    assert_eq!(waits[502].phase, WaitPhase::SleepGuard);
+    assert!(!report.digital_shutdown_verified());
+}
+
+#[test]
+fn clock_regression_and_rollover_fail_closed_with_cleanup() {
+    for start in [100u64, u64::MAX - 3] {
+        let mut bus = Bus::active();
+        let clock = Cell::new(start);
+        let (result, _) = event_run(&mut bus, &clock, |wait, _, clock| {
+            if wait.phase == WaitPhase::DischargePoll {
+                if start == 100 {
+                    clock.set(clock.get() - 3);
+                } else {
+                    clock.set(clock.get().wrapping_add(u64::from(wait.milliseconds)));
+                }
+            } else {
+                clock.set(clock.get().wrapping_add(u64::from(wait.milliseconds)));
+            }
+        });
+        let report = result.unwrap();
+        assert_eq!(report.rails, Err(discharge::Error::ClockRegressed));
+        assert!(report.logic.is_none());
+        assert_eq!(bus.samples, 0);
+        assert_eq!(bus.events(), &[0xf8, 0xd8, 0xc8, 0xc0, 0x03]);
+        assert_eq!(report.clock, Ok(()));
+        assert!(!report.digital_shutdown_verified());
+    }
 }

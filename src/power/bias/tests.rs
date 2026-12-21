@@ -3,6 +3,7 @@
 use super::*;
 use core::cell::Cell;
 use embedded_hal::i2c::{ErrorKind, ErrorType, Operation};
+use std::{vec, vec::Vec};
 
 struct Bus {
     out: u8,
@@ -479,5 +480,205 @@ fn scan_spv_transition_propagates_bus_failure_without_retry() {
             Err(Error::Bus(ErrorKind::Other))
         );
         assert_eq!(bus.transactions, fail_at + 1);
+    }
+}
+
+fn blocking_ramp_with_clock(bus: &mut Bus) -> (Result<(), Error<ErrorKind>>, u64) {
+    let time = Cell::new(0);
+    let mut delay = Delay(&time);
+    let result = ramp(bus, &mut delay, || time.get());
+    (result, time.get())
+}
+
+fn event_ramp(
+    bus: &mut Bus,
+    clock: &Cell<u64>,
+    mut on_wait: impl FnMut(&WaitRequest, &mut Bus, &Cell<u64>),
+) -> (Result<(), Error<ErrorKind>>, Vec<WaitRequest>) {
+    let mut machine = RampMachine::new();
+    let mut waits = Vec::new();
+    loop {
+        let mut now = || clock.get();
+        match machine.poll(bus, &mut now) {
+            Step::Wait(wait) => {
+                waits.push(wait);
+                on_wait(&wait, bus, clock);
+            }
+            Step::Done(result) => return (result, waits),
+        }
+    }
+}
+
+#[test]
+fn blocking_and_event_ramp_are_equivalent_across_outcomes() {
+    let scenarios: &[fn(&mut Bus)] = &[
+        |_| {},
+        |bus| bus.gate = 0xfe,
+        |bus| {
+            bus.pin_ready = false;
+            bus.pg_ready = true;
+        },
+        |bus| {
+            bus.pin_ready = true;
+            bus.pg_ready = false;
+        },
+        |bus| bus.fault = 0x04,
+        |bus| bus.lose_on_vcom = true,
+        |bus| bus.fail_request = true,
+        |bus| bus.missing_enable = 0x20,
+        |bus| bus.pull_enable = 0,
+    ];
+    for setup in scenarios {
+        let mut blocking_bus = Bus::new();
+        setup(&mut blocking_bus);
+        let (blocking_result, blocking_clock) = blocking_ramp_with_clock(&mut blocking_bus);
+
+        let mut event_bus = Bus::new();
+        setup(&mut event_bus);
+        let clock = Cell::new(0);
+        let (event_result, waits) = event_ramp(&mut event_bus, &clock, |wait, _, clock| {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        });
+
+        assert_eq!(blocking_result, event_result);
+        assert_eq!(blocking_bus.writes, event_bus.writes);
+        assert_eq!(blocking_bus.count, event_bus.count);
+        assert_eq!(blocking_bus.out, event_bus.out);
+        assert_eq!(
+            blocking_clock,
+            waits
+                .iter()
+                .map(|wait| u64::from(wait.milliseconds))
+                .sum::<u64>()
+        );
+    }
+}
+
+#[test]
+fn event_ramp_wait_sequence_and_late_deadline_rejection() {
+    let mut bus = Bus::new();
+    let clock = Cell::new(0);
+    let (result, waits) = event_ramp(&mut bus, &clock, |wait, _, clock| {
+        clock.set(clock.get() + u64::from(wait.milliseconds));
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        waits,
+        vec![
+            WaitRequest {
+                phase: WaitPhase::RampSettle,
+                milliseconds: 1,
+            },
+            WaitRequest {
+                phase: WaitPhase::BiasVerify,
+                milliseconds: 1,
+            },
+        ]
+    );
+
+    let mut poll_timeout = Bus::new();
+    poll_timeout.pg_ready = false;
+    let clock = Cell::new(0);
+    let (result, waits) = event_ramp(&mut poll_timeout, &clock, |wait, _, clock| {
+        if wait.phase == WaitPhase::RampPoll {
+            clock.set(clock.get() + STARTUP_MS);
+        } else {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        }
+    });
+    assert_eq!(result, Err(Error::Timeout { last_pg: Some(0) }));
+    assert_eq!(poll_timeout.count, 2);
+    assert_eq!(
+        waits,
+        vec![WaitRequest {
+            phase: WaitPhase::RampPoll,
+            milliseconds: 1,
+        }]
+    );
+
+    let mut settle_timeout = Bus::new();
+    let clock = Cell::new(0);
+    let (result, waits) = event_ramp(&mut settle_timeout, &clock, |wait, _, clock| {
+        if wait.phase == WaitPhase::RampSettle {
+            clock.set(clock.get() + STARTUP_MS);
+        } else {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        }
+    });
+    assert_eq!(
+        result,
+        Err(Error::Timeout {
+            last_pg: Some(READY_PG)
+        })
+    );
+    assert_eq!(settle_timeout.count, 2);
+    assert_eq!(settle_timeout.out & VCOM, 0);
+    assert_eq!(
+        waits,
+        vec![WaitRequest {
+            phase: WaitPhase::RampSettle,
+            milliseconds: 1,
+        }]
+    );
+}
+
+#[test]
+fn event_ramp_late_within_deadline_still_verifies() {
+    let mut bus = Bus::new();
+    let clock = Cell::new(0);
+    let (result, _) = event_ramp(&mut bus, &clock, |wait, _, clock| {
+        if wait.phase == WaitPhase::RampSettle {
+            clock.set(100);
+        } else {
+            clock.set(clock.get() + u64::from(wait.milliseconds));
+        }
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(clock.get(), 101);
+    assert_eq!(bus.writes, [0xce, 0xde, 0xfe, 0]);
+}
+
+#[test]
+fn stalled_event_ramp_clock_still_bounds_polling() {
+    let mut bus = Bus::new();
+    bus.pg_ready = false;
+    let clock = Cell::new(0);
+    let (result, waits) = event_ramp(&mut bus, &clock, |_, _, _| {});
+    assert_eq!(result, Err(Error::Timeout { last_pg: Some(0) }));
+    assert_eq!(bus.count, 2);
+    assert_eq!(waits.len(), STARTUP_MS as usize);
+    assert!(
+        waits
+            .iter()
+            .all(|wait| wait.phase == WaitPhase::RampPoll && wait.milliseconds == 1)
+    );
+}
+
+#[test]
+fn event_ramp_clock_regression_and_rollover_fail_closed() {
+    for start in [100u64, u64::MAX - 2] {
+        let mut bus = Bus::new();
+        let clock = Cell::new(start);
+        let (result, waits) = event_ramp(&mut bus, &clock, |wait, _, clock| {
+            if wait.phase == WaitPhase::RampSettle {
+                if start == 100 {
+                    clock.set(clock.get() - 5);
+                } else {
+                    clock.set(clock.get().wrapping_add(5));
+                }
+            } else {
+                clock.set(clock.get().wrapping_add(u64::from(wait.milliseconds)));
+            }
+        });
+        assert_eq!(result, Err(Error::ClockRegressed));
+        assert_eq!(bus.count, 2);
+        assert_eq!(bus.out & VCOM, 0);
+        assert_eq!(
+            waits,
+            vec![WaitRequest {
+                phase: WaitPhase::RampSettle,
+                milliseconds: 1,
+            }]
+        );
     }
 }

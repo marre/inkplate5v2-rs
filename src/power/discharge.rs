@@ -5,7 +5,11 @@
 //! TI TPS65186 SLVSB04A, sections 8.3.2, 8.6.2 and 8.6.13.
 //! This is not a measurement of rail voltage or a permission to rearm.
 
-use super::{DISPLAY0, Observation, PGOOD, Snapshot, inspect, pgood};
+use super::{
+    DISPLAY0, Observation, PGOOD, Snapshot, inspect, pgood,
+    resume::{Step, WaitPhase, WaitRequest},
+};
+use core::mem;
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -17,8 +21,8 @@ const WAKEUP: u8 = 0x08;
 // Maximum programmed strobe delay: 6 + 3 * 48 * 16 = 2310 ms.
 // Add the 50 ms VN interval and margin. Do not rely on cached factory
 // settings following a processor reset.
-const BUDGET_MS: u64 = 2500;
-const POLL_MS: u32 = 5;
+pub(super) const BUDGET_MS: u64 = 2500;
+pub(super) const POLL_MS: u32 = 5;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct RailStatus {
@@ -86,6 +90,97 @@ fn elapsed<E>(start: u64, now: u64) -> Result<u64, Error<E>> {
     now.checked_sub(start).ok_or(Error::ClockRegressed)
 }
 
+enum DischargeWaitStage {
+    Begin,
+    Polling {
+        start: u64,
+        polls_left: u32,
+        last: Option<RailStatus>,
+    },
+    Finished,
+}
+
+/// Resumable bounded discharge polling. `Begin` captures the absolute
+/// monotonic start time and requests the first poll wait; each resume checks
+/// the absolute budget before and after the I2C sample, preserving the finite
+/// iteration cap when the clock stalls and rejecting a late wake past the
+/// deadline without accepting its sample. A regressing clock fails closed.
+pub(crate) struct DischargeWaitMachine {
+    stage: DischargeWaitStage,
+}
+
+impl DischargeWaitMachine {
+    pub(crate) fn new() -> Self {
+        Self {
+            stage: DischargeWaitStage::Begin,
+        }
+    }
+
+    pub(crate) fn poll<I: I2c>(
+        &mut self,
+        bus: &mut I,
+        now_ms: &mut impl FnMut() -> u64,
+    ) -> Step<Result<RailStatus, Error<I::Error>>> {
+        match mem::replace(&mut self.stage, DischargeWaitStage::Finished) {
+            DischargeWaitStage::Begin => {
+                let start = now_ms();
+                self.stage = DischargeWaitStage::Polling {
+                    start,
+                    polls_left: (BUDGET_MS / u64::from(POLL_MS)) as u32,
+                    last: None,
+                };
+                Step::Wait(WaitRequest {
+                    phase: WaitPhase::DischargePoll,
+                    milliseconds: POLL_MS,
+                })
+            }
+            DischargeWaitStage::Polling {
+                start,
+                polls_left,
+                last,
+            } => {
+                // Also provides the minimum wake-to-I2C guard on the first sample.
+                let elapsed_before = match elapsed::<I::Error>(start, now_ms()) {
+                    Ok(ms) => ms,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                if elapsed_before >= BUDGET_MS {
+                    return Step::Done(Err(Error::Timeout { last }));
+                }
+                let status = match sample(bus) {
+                    Ok(status) => status,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                let last = Some(status);
+                let elapsed_after = match elapsed::<I::Error>(start, now_ms()) {
+                    Ok(ms) => ms,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                if elapsed_after >= BUDGET_MS {
+                    return Step::Done(Err(Error::Timeout { last }));
+                }
+                if status.inactive_candidate() {
+                    return Step::Done(Ok(status));
+                }
+                let polls_left = polls_left - 1;
+                if polls_left == 0 {
+                    return Step::Done(Err(Error::Timeout { last }));
+                }
+                self.stage = DischargeWaitStage::Polling {
+                    start,
+                    polls_left,
+                    last,
+                };
+                Step::Wait(WaitRequest {
+                    phase: WaitPhase::DischargePoll,
+                    milliseconds: POLL_MS,
+                })
+            }
+            DischargeWaitStage::Finished => Step::Done(Err(Error::UntrustedControl)),
+        }
+    }
+}
+
 /// Poll after the shutdown request, with a monotonic millisecond clock.
 ///
 /// The finite iteration limit also prevents endless polling if the clock
@@ -98,55 +193,74 @@ pub(crate) fn wait<I: I2c, D: DelayNs>(
     delay: &mut D,
     mut now_ms: impl FnMut() -> u64,
 ) -> Result<RailStatus, Error<I::Error>> {
-    let start = now_ms();
-    let mut last = None;
-    for _ in 0..(BUDGET_MS / u64::from(POLL_MS)) {
-        // Also provides the minimum wake-to-I2C guard on the first sample.
-        delay.delay_ms(POLL_MS);
-        if elapsed(start, now_ms())? >= BUDGET_MS {
-            return Err(Error::Timeout { last });
-        }
-        let status = sample(bus)?;
-        last = Some(status);
-        if elapsed(start, now_ms())? >= BUDGET_MS {
-            return Err(Error::Timeout { last });
-        }
-        if status.inactive_candidate() {
-            return Ok(status);
+    let mut machine = DischargeWaitMachine::new();
+    loop {
+        match machine.poll(bus, &mut now_ms) {
+            Step::Wait(wait) => delay.delay_ms(wait.milliseconds),
+            Step::Done(result) => return result,
         }
     }
-    Err(Error::Timeout { last })
 }
 
-/// Keep the panel logic supply present for the validated baseline's
-/// 500 ms settling interval, and recheck all digital indicators before
-/// clearing ENABLE. `before` is the fresh inactive sample that ended `wait`;
-/// there are no bus writes between that sample and the settle delay, so it
-/// is reused instead of taking an identical back-to-back sample. Never clear
-/// individual HV bits or wake the PMIC. The caller must still attempt the
-/// final sleep and gate-off steps.
-pub(crate) fn settle_and_disable_logic<I: I2c, D: DelayNs>(
-    bus: &mut I,
-    delay: &mut D,
-    before: RailStatus,
-) -> Result<(), Error<I::Error>> {
-    if !before.inactive_candidate() {
-        return Err(Error::RailsNotInactive(before));
+enum SettleLogicStage {
+    Begin(RailStatus),
+    Waiting,
+    Finished,
+}
+
+/// Resumable settling wait and logic-supply removal. The 500 ms wait is
+/// requested only after the candidate check; the fresh sample and full
+/// enable/readback verification run after the wait, so a late wake cannot
+/// skip the reverification before the ENABLE clear.
+pub(crate) struct SettleLogicMachine {
+    stage: SettleLogicStage,
+}
+
+impl SettleLogicMachine {
+    pub(crate) fn new(before: RailStatus) -> Self {
+        Self {
+            stage: SettleLogicStage::Begin(before),
+        }
     }
-    delay.delay_ms(500);
-    let settled = sample(bus)?;
-    if !settled.inactive_candidate() {
-        return Err(Error::RailsNotInactive(settled));
+
+    pub(crate) fn poll<I: I2c>(&mut self, bus: &mut I) -> Step<Result<(), Error<I::Error>>> {
+        let stage = mem::replace(&mut self.stage, SettleLogicStage::Finished);
+        match stage {
+            SettleLogicStage::Begin(before) => {
+                if !before.inactive_candidate() {
+                    return Step::Done(Err(Error::RailsNotInactive(before)));
+                }
+                self.stage = SettleLogicStage::Waiting;
+                Step::Wait(WaitRequest {
+                    phase: WaitPhase::DischargeSettle,
+                    milliseconds: 500,
+                })
+            }
+            SettleLogicStage::Waiting => {
+                let settled = match sample(bus) {
+                    Ok(status) => status,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                if !settled.inactive_candidate() {
+                    return Step::Done(Err(Error::RailsNotInactive(settled)));
+                }
+                if settled.enable == V3P3
+                    && let Err(error) = bus.write(ADDRESS, &[ENABLE, 0])
+                {
+                    return Step::Done(Err(Error::LogicWrite(error)));
+                }
+                let off = match sample(bus) {
+                    Ok(status) => status,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                if off.enable != 0 || !off.inactive_candidate() {
+                    return Step::Done(Err(Error::LogicOffUnverified(off)));
+                }
+                Step::Done(Ok(()))
+            }
+            SettleLogicStage::Finished => Step::Done(Err(Error::UntrustedControl)),
+        }
     }
-    if settled.enable == V3P3 {
-        bus.write(ADDRESS, &[ENABLE, 0])
-            .map_err(Error::LogicWrite)?;
-    }
-    let off = sample(bus)?;
-    if off.enable != 0 || !off.inactive_candidate() {
-        return Err(Error::LogicOffUnverified(off));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -55,7 +55,9 @@ SPV line-event abort and plan invalidation, SPV write-error retention,
 bounded transport abort and final-audit late-fault cleanup, plus regression
 coverage that the default board selection uses simple IRQ with tokens and
 retains polling without them. Current host count: 153 library + 8 integration
-tests (161 per feature run).
+tests (161 per feature run) on the issue #88 step-1 tree; the step-2
+resumable lifecycle adds 11 host tests, for 164 library + 8 integration (172
+per feature run). See [resumable lifecycle](resumable-lifecycle.md).
 
 ## esp-hal 1.3.0 migration gate (issue #89 stage 1)
 
@@ -122,6 +124,22 @@ demonstrating the ~2.28 s synchronous refresh blocking interval and that
 an `async fn` alone adds no scan concurrency; no CPU time is made available
 during scan in this step. No new visual/optical/analog claim and no
 multicore qualification are made.
+
+## Resumable power lifecycle (issue #88 step 2)
+
+The shutdown/containment and bias-ramp paths are now shared allocation-free
+state machines returning qualified wait requests (`resume.rs`); the existing
+blocking functions drive the same machines with `DelayNs`. Wait phases and
+late-service semantics are documented in [resumable lifecycle](resumable-lifecycle.md).
+Host tests cover blocking-vs-event equivalence across shutdown and ramp
+outcomes, exact wait sequences (shutdown 1+1+5+500+50 ms; ramp settle/verify
+1 ms), late deadline rejection, post-wait reverification, stalled-clock
+bounds, clock regression/rollover and cleanup retention (164 library + 8
+integration, 172 per feature run). Scan engine, public blocking API,
+waveform/timing guards, 500 ms dwell and supervision policy are unchanged.
+Device evidence for the exact blocking-path ELFs is in
+[resumable lifecycle evidence](evidence/resumable-lifecycle/README.md).
+The cancellation-safe async API/Embassy adapter remains the next step.
 
 ## Device procedure (exact ELF)
 

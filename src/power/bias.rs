@@ -9,8 +9,10 @@
 use super::{
     CLOCK_GATE, DISPLAY0, EXPANDER_ADDRESS, Observation, PGOOD, Snapshot, inspect, logic, pgood,
     read_pair,
+    resume::{Step, WaitPhase, WaitRequest},
     supervision::{IrqLine, MonitorFault, MonitorPhase, PgoodSupervisor, SupervisionError},
 };
+use core::mem;
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const ADDRESS: u8 = 0x48;
@@ -350,6 +352,172 @@ pub(crate) fn set_scan_spv_armed<I: I2c, L: IrqLine>(
     scan_spv_transition_armed(bus, supervisor, from, to)
 }
 
+enum RampStage {
+    Begin,
+    AwaitPoll {
+        start: u64,
+        done: u32,
+        last_pg: Option<u8>,
+    },
+    AwaitSettle {
+        start: u64,
+        last_pg: Option<u8>,
+    },
+    AwaitVerify {
+        start: u64,
+        last_pg: Option<u8>,
+    },
+    Finished,
+}
+
+/// Resumable checked bias ramp. Poll waits only at the existing 1 ms poll,
+/// settle and final verify intervals; the absolute 500 ms startup deadline is
+/// checked before and after sampling and again before VCOM and completion, so
+/// a late wake cannot extend the energized deadline unnoticed. The blocking
+/// driver and event/async drivers share this implementation.
+pub(crate) struct RampMachine {
+    stage: RampStage,
+}
+
+impl RampMachine {
+    pub(crate) fn new() -> Self {
+        Self {
+            stage: RampStage::Begin,
+        }
+    }
+
+    fn run_iteration<I: I2c>(
+        bus: &mut I,
+        requested: u8,
+        start: u64,
+        last_pg: &mut Option<u8>,
+        now_ms: &mut impl FnMut() -> u64,
+    ) -> Result<bool, Error<I::Error>> {
+        check_deadline(start, now_ms(), *last_pg)?;
+        let before = snapshot(bus, requested)?;
+        let pg = read(bus, PG)?;
+        *last_pg = Some(pg);
+        faults(bus)?;
+        let after = snapshot(bus, requested)?;
+        check_deadline(start, now_ms(), *last_pg)?;
+        Ok(pg == READY_PG && (before.port0.input & after.port0.input & PGOOD != 0))
+    }
+
+    pub(crate) fn poll<I: I2c>(
+        &mut self,
+        bus: &mut I,
+        now_ms: &mut impl FnMut() -> u64,
+    ) -> Step<Result<(), Error<I::Error>>> {
+        let requested = WAKE | SCAN_MODE | REQUEST;
+        match mem::replace(&mut self.stage, RampStage::Finished) {
+            RampStage::Begin => {
+                let prelude = (|| -> Result<u64, Error<I::Error>> {
+                    logic::verify_refresh_logic(bus).map_err(Error::Logic)?;
+                    faults(bus)?;
+                    let mode = WAKE | SCAN_MODE;
+                    transition(bus, WAKE, mode, false)?;
+                    let start = now_ms();
+                    transition(bus, mode, requested, false)?;
+                    Ok(start)
+                })();
+                let start = match prelude {
+                    Ok(start) => start,
+                    Err(error) => return Step::Done(Err(error)),
+                };
+                let mut last_pg = None;
+                match Self::run_iteration(bus, requested, start, &mut last_pg, now_ms) {
+                    Ok(true) => {
+                        self.stage = RampStage::AwaitSettle { start, last_pg };
+                        Step::Wait(WaitRequest {
+                            phase: WaitPhase::RampSettle,
+                            milliseconds: 1,
+                        })
+                    }
+                    Ok(false) => {
+                        self.stage = RampStage::AwaitPoll {
+                            start,
+                            done: 1,
+                            last_pg,
+                        };
+                        Step::Wait(WaitRequest {
+                            phase: WaitPhase::RampPoll,
+                            milliseconds: 1,
+                        })
+                    }
+                    Err(error) => Step::Done(Err(error)),
+                }
+            }
+            RampStage::AwaitPoll {
+                start,
+                done,
+                mut last_pg,
+            } => {
+                if done >= STARTUP_MS as u32 {
+                    return Step::Done(Err(Error::Timeout { last_pg }));
+                }
+                match Self::run_iteration(bus, requested, start, &mut last_pg, now_ms) {
+                    Ok(true) => {
+                        self.stage = RampStage::AwaitSettle { start, last_pg };
+                        Step::Wait(WaitRequest {
+                            phase: WaitPhase::RampSettle,
+                            milliseconds: 1,
+                        })
+                    }
+                    Ok(false) => {
+                        self.stage = RampStage::AwaitPoll {
+                            start,
+                            done: done + 1,
+                            last_pg,
+                        };
+                        Step::Wait(WaitRequest {
+                            phase: WaitPhase::RampPoll,
+                            milliseconds: 1,
+                        })
+                    }
+                    Err(error) => Step::Done(Err(error)),
+                }
+            }
+            RampStage::AwaitSettle { start, last_pg } => {
+                let result = (|| -> Result<(), Error<I::Error>> {
+                    let settled = snapshot(bus, requested)?;
+                    if settled.port0.input & PGOOD == 0 || read(bus, PG)? != READY_PG {
+                        return Err(Error::ControlMismatch);
+                    }
+                    let enable = read(bus, ENABLE)?;
+                    if enable & PRE_VCOM_ENABLES != PRE_VCOM_ENABLES {
+                        return Err(Error::RailsLost {
+                            pg: READY_PG,
+                            enable,
+                        });
+                    }
+                    faults(bus)?;
+                    check_deadline(start, now_ms(), last_pg)?;
+                    transition(bus, requested, requested | VCOM, true)
+                })();
+                match result {
+                    Ok(()) => {
+                        self.stage = RampStage::AwaitVerify { start, last_pg };
+                        Step::Wait(WaitRequest {
+                            phase: WaitPhase::BiasVerify,
+                            milliseconds: 1,
+                        })
+                    }
+                    Err(error) => Step::Done(Err(error)),
+                }
+            }
+            RampStage::AwaitVerify { start, last_pg } => {
+                let result = (|| -> Result<(), Error<I::Error>> {
+                    verify_bias(bus)?;
+                    check_deadline(start, now_ms(), last_pg)?;
+                    Ok(())
+                })();
+                Step::Done(result)
+            }
+            RampStage::Finished => Step::Done(Err(Error::ControlMismatch)),
+        }
+    }
+}
+
 /// Request bias only after verified refresh logic and direct-pin idle
 /// establishment. The caller must handle *every* error as a possible live
 /// power state, retain resources, and run transport quiescence/recovery.
@@ -359,47 +527,13 @@ pub(crate) fn ramp<I: I2c, D: DelayNs>(
     delay: &mut D,
     mut now_ms: impl FnMut() -> u64,
 ) -> Result<(), Error<I::Error>> {
-    logic::verify_refresh_logic(bus).map_err(Error::Logic)?;
-    faults(bus)?;
-    let mode = WAKE | SCAN_MODE;
-    let requested = mode | REQUEST;
-    transition(bus, WAKE, mode, false)?;
-    let start = now_ms();
-    transition(bus, mode, requested, false)?;
-
-    let mut last_pg = None;
-    for _ in 0..STARTUP_MS {
-        check_deadline(start, now_ms(), last_pg)?;
-        let before = snapshot(bus, requested)?;
-        let pg = read(bus, PG)?;
-        last_pg = Some(pg);
-        faults(bus)?;
-        let after = snapshot(bus, requested)?;
-        check_deadline(start, now_ms(), last_pg)?;
-        if pg == READY_PG && (before.port0.input & after.port0.input & PGOOD != 0) {
-            delay.delay_ms(1);
-            let settled = snapshot(bus, requested)?;
-            if settled.port0.input & PGOOD == 0 || read(bus, PG)? != READY_PG {
-                return Err(Error::ControlMismatch);
-            }
-            let enable = read(bus, ENABLE)?;
-            if enable & PRE_VCOM_ENABLES != PRE_VCOM_ENABLES {
-                return Err(Error::RailsLost {
-                    pg: READY_PG,
-                    enable,
-                });
-            }
-            faults(bus)?;
-            check_deadline(start, now_ms(), last_pg)?;
-            transition(bus, requested, requested | VCOM, true)?;
-            delay.delay_ms(1);
-            verify_bias(bus)?;
-            check_deadline(start, now_ms(), last_pg)?;
-            return Ok(());
+    let mut machine = RampMachine::new();
+    loop {
+        match machine.poll(bus, &mut now_ms) {
+            Step::Wait(wait) => delay.delay_ms(wait.milliseconds),
+            Step::Done(result) => return result,
         }
-        delay.delay_ms(1);
     }
-    Err(Error::Timeout { last_pg })
 }
 
 #[cfg(test)]

@@ -403,6 +403,8 @@ mod pgood;
 
 mod expander;
 
+mod resume;
+
 #[cfg(any(test, feature = "diagnostics"))]
 pub(crate) mod fixture;
 

@@ -78,5 +78,8 @@ mod transport;
 extern crate self as inkplate5v2;
 
 #[cfg(test)]
+extern crate std;
+
+#[cfg(test)]
 #[path = "../examples/demo/pattern.rs"]
 mod cycle_pattern;

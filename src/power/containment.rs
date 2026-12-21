@@ -3,7 +3,10 @@
 //! First stage of retained-power containment: request rail shutdown without
 //! waking the PMIC or interrupting its discharge sequencer.
 
-use super::{Control, DISPLAY0, LatchError, Observation, PGOOD, Snapshot, deassert_latch, inspect};
+use super::{
+    Control, DISPLAY0, LatchError, Observation, PGOOD, Snapshot, deassert_latch, inspect,
+    resume::{Step, WaitPhase, WaitRequest},
+};
 use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 const SUPPRESSED: u8 = 0x37;
@@ -40,6 +43,75 @@ impl<E> RequestReport<E> {
     }
 }
 
+/// Resumable retained-power shutdown request. Each wait point is returned
+/// only after the preceding deassertion was attempted; callers must honor the
+/// requested duration before polling again. The machine fails closed if
+/// polled after completion.
+pub(crate) struct RequestMachine<E> {
+    stage: Option<RequestStage<E>>,
+}
+
+enum RequestStage<E> {
+    Begin,
+    PanelGap(Result<(), LatchError<E>>),
+    VcomGap {
+        panel: Result<(), LatchError<E>>,
+        vcom: Result<(), LatchError<E>>,
+    },
+}
+
+impl<E> RequestMachine<E> {
+    pub(crate) fn new() -> Self {
+        Self {
+            stage: Some(RequestStage::Begin),
+        }
+    }
+
+    pub(crate) fn poll<I: I2c<Error = E>>(
+        &mut self,
+        bus: &mut I,
+    ) -> Step<Result<RequestReport<E>, StartError<E>>> {
+        let Some(stage) = self.stage.take() else {
+            return Step::Done(Err(StartError::UntrustedConfiguration));
+        };
+        match stage {
+            RequestStage::Begin => {
+                let before = match inspect(bus) {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => return Step::Done(Err(StartError::Inspect(error))),
+                };
+                if !controlled(&before) {
+                    return Step::Done(Err(StartError::UntrustedConfiguration));
+                }
+                let panel = deassert_latch(bus, Control::PanelSignals);
+                self.stage = Some(RequestStage::PanelGap(panel));
+                Step::Wait(WaitRequest {
+                    phase: WaitPhase::ContainmentPanelGap,
+                    milliseconds: 1,
+                })
+            }
+            RequestStage::PanelGap(panel) => {
+                let vcom = deassert_latch(bus, Control::Vcom);
+                self.stage = Some(RequestStage::VcomGap { panel, vcom });
+                Step::Wait(WaitRequest {
+                    phase: WaitPhase::ContainmentVcomGap,
+                    milliseconds: 1,
+                })
+            }
+            RequestStage::VcomGap { panel, vcom } => {
+                let pwrup = deassert_latch(bus, Control::Pwrup);
+                let after = inspect(bus);
+                Step::Done(Ok(RequestReport {
+                    panel,
+                    vcom,
+                    pwrup,
+                    after,
+                }))
+            }
+        }
+    }
+}
+
 /// Requires exclusive bus ownership and stopped/detached scan transport.
 /// Refuse to change unknown pin directions or unreliable input settings.
 /// Attempt every deassertion even if an earlier I2C transaction fails, and
@@ -50,23 +122,13 @@ pub(crate) fn request_shutdown<I: I2c, D: DelayNs>(
     bus: &mut I,
     delay: &mut D,
 ) -> Result<RequestReport<I::Error>, StartError<I::Error>> {
-    let before = inspect(bus).map_err(StartError::Inspect)?;
-    if !controlled(&before) {
-        return Err(StartError::UntrustedConfiguration);
+    let mut machine = RequestMachine::new();
+    loop {
+        match machine.poll(bus) {
+            Step::Wait(wait) => delay.delay_ms(wait.milliseconds),
+            Step::Done(result) => return result,
+        }
     }
-
-    let panel = deassert_latch(bus, Control::PanelSignals);
-    delay.delay_ms(1);
-    let vcom = deassert_latch(bus, Control::Vcom);
-    delay.delay_ms(1);
-    let pwrup = deassert_latch(bus, Control::Pwrup);
-    let after = inspect(bus);
-    Ok(RequestReport {
-        panel,
-        vcom,
-        pwrup,
-        after,
-    })
 }
 
 #[cfg(test)]

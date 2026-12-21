@@ -84,6 +84,7 @@ The example boots inert (no panel refresh), performs checked standby and a PSRAM
 - [API contract](docs/api.md) and [architecture](docs/architecture.md)
 - [Demo firmware and serial commands](docs/demo.md)
 - [Embassy compatibility example and runtime ownership](docs/embassy.md)
+- [Shared resumable power lifecycle](docs/resumable-lifecycle.md)
 - [Testing, hardware gates and evidence](docs/testing.md)
 - [Performance measurements](docs/performance.md)
 - [Board resources and electrical constraints](docs/board-resources.md)
