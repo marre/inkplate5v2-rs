@@ -314,5 +314,14 @@ discharge wake failing closed without `Ready`, fault cleanup and unverified
 containment with no consumer, sticky fault and recovery, and late
 completion service. The scan engine remains synchronous; initialization and
 the short logic-enable delays remain synchronous `DelayNs` waits, while
-ramp and shutdown waits yield to the supplied async timer (about 559 ms on
-the validation path). The blocking API and all prior tests remain unchanged.
+ramp and shutdown waits yield to the supplied async timer (654 ms requested
+on the recorded path, including 550 ms explicit discharge settle + sleep
+guard). The blocking API and all prior tests remain unchanged. Exact ELFs
+from source `3bd08f2`: blocking diagnostics ELF `c3ec8196…` panel-off logic
+NORMAL/INVERT/P1.7 fixture passed at #100 margins (1,588 us / 252 us /
+handoff 190 us; fixture 618,221 us) and async ELF `111e411b…` inert boot +
+powered NORMAL/INVERT/NORMAL repeat all returned Ready/verified shutdown/
+Idle at 2,288,730/2,288,646/2,288,651 us (scan 1,489,952 us, max refill
+1,590 us, min margin 258 us, max late 1 us, handoff 181 us, 1,071 I2C
+transactions, shutdown 395, 654 ms CPU wait available, heartbeat +7 ticks
+while scan blocked ~1.51 s); see [async display evidence](evidence/async-display/README.md).

@@ -74,10 +74,11 @@ lock. Single-core cooperative operation is the supported contract.
 The worker yields to the supplied `DisplayWait` async timer only at the
 qualified resumable power-lifecycle waits: ramp poll/settle/bias verify,
 containment panel/VCOM gaps, discharge polling, the 500 ms discharge settle,
-and the 50 ms sleep guard. Successful refresh makes about 559 ms of explicit
-wait time available on the validated path (plus ramp poll waits), which is
-roughly 24% of the #99 full-refresh baseline; this is CPU time made available,
-not a promised wall-time speedup.
+and the 50 ms sleep guard. The essential 500+50 ms shutdown waits are 550 ms
+(about 24% of the #99 full-refresh baseline); the recorded validation path
+requested 654 ms including poll/containment/ramp waits (28.6%), and the
+independent heartbeat advanced 7 intervals while scanning still blocked
+~1.51 s. This is CPU time made available, not a promised wall-time speedup.
 
 The SPV/CKV scan, DMA refill, link handoff, frame loop and final audit remain
 synchronous and deterministic in one worker poll. Other cooperative tasks on
@@ -179,4 +180,7 @@ synchronous; no partial refresh; no new waveform/timing/guard changes; no
 claim of optical or analog behavior. Physical electrical/fault-response gates
 remain #85/#86 and powered device runs require the staged exact-ELF procedure
 and operator authorization. Device evidence for this step is recorded in the
-PR/evidence record once staged verification completes.
+[evidence record](evidence/async-display/README.md): exact ELFs from source
+`3bd08f2` passed panel-off and powered normal/invert/repeat with verified
+shutdown/Idle, 1,590 us max refill, 258 us min margin and 654 ms wait
+availability; no new optical/analog/multicore claim.

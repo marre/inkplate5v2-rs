@@ -1,0 +1,96 @@
+[   6.865] --- reset issued (host timestamps) ---
+[   6.866] ets Jul 29 2019 12:21:46
+[   6.866] 
+[   6.871] rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+[   6.873] configsip: 0, SPIWP:0xee
+[   6.879] clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+[   6.882] mode:DIO, clock div:2
+[   6.884] load:0x3fff0040,len:6072
+[   6.887] load:0x40078000,len:15776
+[   6.887] load:0x40080400,len:3920
+[   6.892] entry 0x40080638
+[   6.897] I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+[   6.900] I (28) boot: chip revision: v3.1
+[   6.903] I (28) boot.esp32: SPI Speed      : 40MHz
+[   6.908] I (29) boot.esp32: SPI Mode       : DIO
+[   6.911] I (33) boot.esp32: SPI Flash Size : 4MB
+[   6.914] I (37) boot: Partition Table:
+[   6.920] I (39) boot: ## Label            Usage          Type ST Offset   Length
+[   6.928] I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+[   6.933] I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+[   6.939] I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+[   6.947] I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=01d14h (  7444) map
+[   6.956] I (75) esp_image: segment 1: paddr=00011d3c vaddr=3ffb0000 size=00da4h (  3492) load
+[   6.961] I (81) esp_image: segment 2: paddr=00012ae8 vaddr=40080000 size=03b00h ( 15104) load
+[   6.970] I (94) esp_image: segment 3: paddr=000165f0 vaddr=00000000 size=09a28h ( 39464) 
+[   6.981] I (109) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=29e8ch (171660) map
+[   7.042] I (172) boot: Loaded app from partition at offset 0x10000
+[   7.058] Inkplate 5 Gen 2 Embassy async display demo: no automatic panel refresh
+[   7.066] Runtime: esp-rtos 0.5.0 single-core ProCpu thread-mode executor; TIMG1 timer0 alarm; TIMG0 LACT untouched
+[   7.074] Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround
+[   7.135] Initialize: Ok(()); state=Idle
+[   7.159] PSRAM capacity: 4194304 bytes
+[   7.166] PSRAM mode: Normal (single core only); HAL request F80mS40m
+[   7.283] PSRAM probe passed: 460800 bytes, mask 85, APP=false
+[   7.400] PSRAM probe passed: 460800 bytes, mask 170, APP=false
+[   7.408] Commands: STATUS | STATS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT
+[   7.967] >>> STATUS
+[   7.985] Status: Idle; heartbeat_count=5 last_interval_us=100025 max_late_us=32
+[   8.405] HEARTBEAT count=10 last_interval_us=100025 max_late_us=32
+[   8.668] >>> ARM REFRESH NORMAL
+[  12.164] Refresh: Ready; 2289056 us; status=Idle
+[  12.172] Heartbeat during refresh: delta=7 last_interval_us=100022 max_late_us=1513278 (previous_max_late=1053624)
+[  12.175] CPU wait available: 654 ms
+[  12.180] WAIT ContainmentPanelGap count=1 requested_ms=1 max_late_us=117
+[  12.186] WAIT ContainmentVcomGap count=1 requested_ms=1 max_late_us=44
+[  12.191] WAIT RampPoll count=10 requested_ms=10 max_late_us=62
+[  12.194] WAIT RampSettle count=1 requested_ms=1 max_late_us=23
+[  12.200] WAIT BiasVerify count=1 requested_ms=1 max_late_us=26
+[  12.205] WAIT DischargePoll count=18 requested_ms=90 max_late_us=58
+[  12.211] WAIT DischargeSettle count=1 requested_ms=500 max_late_us=51
+[  12.214] WAIT SleepGuard count=1 requested_ms=50 max_late_us=56
+[  12.216] Digital shutdown verified
+[  12.247] SUMMARY total_us=2288730 power_up_us=94288 scan_us=1489952 shutdown_us=704490 cycle_elapsed_us=1489946 frames=58 blocks=319 max_refill_us=1590 max_late_us=1 min_margin_us=258 max_handoff_us=181 tx_total=1071 tx_power_up=536 tx_arm=27 arm_us=4179 tx_setup=116 tx_spv=116 tx_rows=0 tx_settle=0 tx_rail_after=24 tx_disarm=15 disarm_us=2055 tx_shutdown=395
+[  12.253] Refresh complete; board Idle and ready for another refresh
+[  12.259] HEARTBEAT count=21 last_interval_us=100022 max_late_us=1513278
+[  12.775] >>> STATUS
+[  12.786] Status: Idle; heartbeat_count=27 last_interval_us=100025 max_late_us=1513278
+[  13.256] HEARTBEAT count=32 last_interval_us=100026 max_late_us=1513278
+[  13.476] >>> ARM REFRESH INVERT
+[  16.964] Refresh: Ready; 2288972 us; status=Idle
+[  16.973] Heartbeat during refresh: delta=7 last_interval_us=100022 max_late_us=1513278 (previous_max_late=1513278)
+[  16.975] CPU wait available: 654 ms
+[  16.981] WAIT ContainmentPanelGap count=1 requested_ms=1 max_late_us=117
+[  16.986] WAIT ContainmentVcomGap count=1 requested_ms=1 max_late_us=44
+[  16.991] WAIT RampPoll count=10 requested_ms=10 max_late_us=62
+[  16.994] WAIT RampSettle count=1 requested_ms=1 max_late_us=23
+[  17.000] WAIT BiasVerify count=1 requested_ms=1 max_late_us=26
+[  17.005] WAIT DischargePoll count=18 requested_ms=90 max_late_us=58
+[  17.011] WAIT DischargeSettle count=1 requested_ms=500 max_late_us=51
+[  17.014] WAIT SleepGuard count=1 requested_ms=50 max_late_us=56
+[  17.017] Digital shutdown verified
+[  17.048] SUMMARY total_us=2288646 power_up_us=94206 scan_us=1489952 shutdown_us=704488 cycle_elapsed_us=1489946 frames=58 blocks=319 max_refill_us=1590 max_late_us=1 min_margin_us=258 max_handoff_us=181 tx_total=1071 tx_power_up=536 tx_arm=27 arm_us=4179 tx_setup=116 tx_spv=116 tx_rows=0 tx_settle=0 tx_rail_after=24 tx_disarm=15 disarm_us=2055 tx_shutdown=395
+[  17.053] Refresh complete; board Idle and ready for another refresh
+[  17.059] HEARTBEAT count=43 last_interval_us=100022 max_late_us=1513278
+[  17.582] >>> STATUS
+[  17.596] Status: Idle; heartbeat_count=49 last_interval_us=100026 max_late_us=1513278
+[  18.056] HEARTBEAT count=54 last_interval_us=100026 max_late_us=1513278
+[  18.283] >>> ARM REFRESH NORMAL
+[  21.774] Refresh: Ready; 2288977 us; status=Idle
+[  21.782] Heartbeat during refresh: delta=7 last_interval_us=100023 max_late_us=1513278 (previous_max_late=1513278)
+[  21.785] CPU wait available: 654 ms
+[  21.791] WAIT ContainmentPanelGap count=1 requested_ms=1 max_late_us=117
+[  21.797] WAIT ContainmentVcomGap count=1 requested_ms=1 max_late_us=44
+[  21.802] WAIT RampPoll count=10 requested_ms=10 max_late_us=62
+[  21.805] WAIT RampSettle count=1 requested_ms=1 max_late_us=24
+[  21.811] WAIT BiasVerify count=1 requested_ms=1 max_late_us=26
+[  21.816] WAIT DischargePoll count=18 requested_ms=90 max_late_us=58
+[  21.821] WAIT DischargeSettle count=1 requested_ms=500 max_late_us=51
+[  21.824] WAIT SleepGuard count=1 requested_ms=50 max_late_us=56
+[  21.827] Digital shutdown verified
+[  21.857] SUMMARY total_us=2288651 power_up_us=94210 scan_us=1489952 shutdown_us=704489 cycle_elapsed_us=1489946 frames=58 blocks=319 max_refill_us=1590 max_late_us=1 min_margin_us=258 max_handoff_us=181 tx_total=1071 tx_power_up=536 tx_arm=27 arm_us=4182 tx_setup=116 tx_spv=116 tx_rows=0 tx_settle=0 tx_rail_after=24 tx_disarm=15 disarm_us=2055 tx_shutdown=395
+[  21.863] Refresh complete; board Idle and ready for another refresh
+[  21.869] HEARTBEAT count=65 last_interval_us=100023 max_late_us=1513278
+[  22.390] >>> STATUS
+[  22.406] Status: Idle; heartbeat_count=71 last_interval_us=100025 max_late_us=1513278
+[  22.866] HEARTBEAT count=76 last_interval_us=100025 max_late_us=1513278
