@@ -20,7 +20,8 @@ whole operation; application progress is measured on APP. There is one
 thread-mode DisplayShared caller per core, no IRQ or preemptive same-core
 callers, no flash/sleep/radio, and no competing timers. The shared lock
 is short-held, not proof of bounded acquisition if a peer stalls. Waker
-callbacks are outside it. Real RTOS/Embassy placement must be separately
+callbacks are outside it; phase publication uses a separate atomic and does
+not wait on a peer-held lock during scan entry. Real RTOS/Embassy placement must be separately
 audited, including scheduler preemption, IPC, wakers, timer ownership,
 and ISR timing; do not infer support from this example.
 

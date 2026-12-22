@@ -58,7 +58,6 @@ where
     fn start_command(&mut self, command: Command, clock: &impl DisplayClock) {
         match command {
             Command::Refresh { id, frame } => {
-                self.shared.update_phase(id, DisplayPhase::PowerUp);
                 self.active = Some(Active::Refresh {
                     id,
                     frame,
@@ -69,7 +68,6 @@ where
                 });
             }
             Command::Recover { id } => {
-                self.shared.update_phase(id, DisplayPhase::Recover);
                 let mut now_us = || clock.now_us();
                 match self.controller.begin_recover(&mut now_us) {
                     Ok((prelude, recovery)) => {
@@ -112,10 +110,7 @@ where
         if matches!(active, Some(Active::Refresh { .. })) {
             loop {
                 let (step, scan_complete, scan_started_now, scan_complete_now) = {
-                    let Some(Active::Refresh {
-                        id, frame, machine, ..
-                    }) = active.as_mut()
-                    else {
+                    let Some(Active::Refresh { frame, machine, .. }) = active.as_mut() else {
                         return;
                     };
                     let mut scan_complete = false;
@@ -136,11 +131,12 @@ where
                                 OperationPhase::Shutdown => DisplayPhase::Shutdown,
                                 OperationPhase::FaultCleanup => DisplayPhase::FaultCleanup,
                             };
-                            shared.update_phase(*id, next);
+                            shared.update_phase(next);
                         }
                         OperationNotice::ScanComplete => {
                             scan_complete = true;
                             scan_complete_now = Some(clock.now_us());
+                            shared.update_phase(DisplayPhase::ScanComplete);
                         }
                     };
                     let mut now_ms = || clock.now_ms();
@@ -176,10 +172,8 @@ where
                 }
                 match step {
                     Step::Wait(request) => {
-                        let Some(Active::Refresh { id, .. }) = active.as_ref() else {
-                            return;
-                        };
-                        shared.update_phase(*id, wait_phase_to_display(request.phase));
+                        // RefreshMachine notices already publish the phase.
+                        // Preserve FaultCleanup instead of relabeling it Shutdown.
                         wait.wait(request).await;
                     }
                     Step::Done(result) => {
@@ -260,9 +254,6 @@ where
                 };
                 match step {
                     Step::Wait(request) => {
-                        if let Some(Active::Recover { id, .. }) = active.as_ref() {
-                            shared.update_phase(*id, DisplayPhase::Recover);
-                        }
                         wait.wait(request).await;
                     }
                     Step::Done(power) => {
@@ -283,18 +274,6 @@ where
             }
         }
         *active = None;
-    }
-}
-
-fn wait_phase_to_display(phase: crate::power::resume::WaitPhase) -> DisplayPhase {
-    use crate::power::resume::WaitPhase as W;
-    match phase {
-        W::ContainmentPanelGap
-        | W::ContainmentVcomGap
-        | W::DischargePoll
-        | W::DischargeSettle
-        | W::SleepGuard => DisplayPhase::Shutdown,
-        W::RampPoll | W::RampSettle | W::BiasVerify => DisplayPhase::BiasRamp,
     }
 }
 

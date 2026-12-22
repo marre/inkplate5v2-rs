@@ -9,7 +9,7 @@ use core::{
     future::{Future, poll_fn},
     ops::{Deref, DerefMut},
     pin::Pin,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     task::{Context, Poll, Waker},
 };
 
@@ -28,15 +28,16 @@ impl OperationId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
 pub enum DisplayPhase {
-    Queued,
-    PowerUp,
-    BiasRamp,
-    Scan,
-    ScanComplete,
-    Shutdown,
-    FaultCleanup,
-    Recover,
+    Queued = 0,
+    PowerUp = 1,
+    BiasRamp = 2,
+    Scan = 3,
+    ScanComplete = 4,
+    Shutdown = 5,
+    FaultCleanup = 6,
+    Recover = 7,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -405,7 +406,7 @@ struct SharedState {
     event_head: usize,
     event_len: usize,
     next_id: u32,
-    active: Option<(OperationId, DisplayPhase)>,
+    active: Option<OperationId>,
     sticky_fault: Option<bool>,
     worker_waker: Option<Waker>,
     completion_waiters: WaitRegistry,
@@ -468,7 +469,7 @@ impl SharedState {
 
     fn pending_id(&self, id: OperationId) -> bool {
         self.command.as_ref().is_some_and(|cmd| cmd.id() == id)
-            || self.active.is_some_and(|(active, _)| active == id)
+            || self.active == Some(id)
     }
 }
 
@@ -542,12 +543,16 @@ impl<T> Drop for SpinGuard<'_, T> {
 /// frame.
 pub struct DisplayShared {
     inner: SpinLock<SharedState>,
+    // Only the exclusive worker publishes phase. Keeping this separate
+    // avoids a peer-held lock or executor callback at scan boundaries.
+    active_phase: AtomicU32,
 }
 
 impl DisplayShared {
     pub const fn new() -> Self {
         Self {
             inner: SpinLock::new(SharedState::new()),
+            active_phase: AtomicU32::new(DisplayPhase::Queued as u32),
         }
     }
 
@@ -570,16 +575,29 @@ impl DisplayShared {
             Command::Refresh { .. } => DisplayPhase::PowerUp,
             Command::Recover { .. } => DisplayPhase::Recover,
         };
-        state.active = Some((command.id(), phase));
+        self.update_phase(phase);
+        state.active = Some(command.id());
         Some(command)
     }
 
-    pub(super) fn update_phase(&self, id: OperationId, phase: DisplayPhase) {
-        // Status is a snapshot, not an event subscription. In particular,
-        // never call arbitrary executor wakers at the start of a scan.
-        let mut state = self.inner.lock();
-        if state.active.is_some_and(|(active, _)| active == id) {
-            state.active = Some((id, phase));
+    pub(super) fn update_phase(&self, phase: DisplayPhase) {
+        // Sole writer: the worker after taking a command. No lock, waker
+        // or external memory access at a synchronous scan phase boundary.
+        self.active_phase.store(phase as u32, Ordering::Release);
+    }
+
+    fn phase(&self) -> DisplayPhase {
+        match self.active_phase.load(Ordering::Acquire) {
+            0 => DisplayPhase::Queued,
+            1 => DisplayPhase::PowerUp,
+            2 => DisplayPhase::BiasRamp,
+            3 => DisplayPhase::Scan,
+            4 => DisplayPhase::ScanComplete,
+            5 => DisplayPhase::Shutdown,
+            6 => DisplayPhase::FaultCleanup,
+            7 => DisplayPhase::Recover,
+            // Only update_phase stores to the atomic, using the enum above.
+            _ => unreachable!("invalid internal display phase"),
         }
     }
 
@@ -835,9 +853,12 @@ impl<'s> DisplayClient<'s> {
             let mut state = self.shared.inner.lock();
             if state.completion.as_ref().is_some_and(|c| c.id == id) {
                 (Err(AbortError::AlreadyCompleted), WakeSet::none())
-            } else if let Some((active, phase)) = state.active {
+            } else if let Some(active) = state.active {
                 if active == id {
-                    (Err(AbortError::UnsupportedPhase(phase)), WakeSet::none())
+                    (
+                        Err(AbortError::UnsupportedPhase(self.shared.phase())),
+                        WakeSet::none(),
+                    )
                 } else {
                     (Err(AbortError::UnknownOperation), WakeSet::none())
                 }
@@ -875,8 +896,11 @@ impl<'s> DisplayClient<'s> {
 
     pub fn status(&self) -> DisplayStatus {
         let state = self.shared.inner.lock();
-        if let Some((id, phase)) = state.active {
-            DisplayStatus::Busy { id, phase }
+        if let Some(id) = state.active {
+            DisplayStatus::Busy {
+                id,
+                phase: self.shared.phase(),
+            }
         } else if let Some(command) = &state.command {
             DisplayStatus::Busy {
                 id: command.id(),
@@ -1059,7 +1083,7 @@ mod cross_core_tests {
                     };
                     assert_eq!(actual, id);
                     assert_eq!(frame.as_bytes().as_ptr() as usize, address);
-                    shared.update_phase(id, DisplayPhase::Scan);
+                    shared.update_phase(DisplayPhase::Scan);
                     assert!(frame.as_bytes().iter().all(|&byte| byte == value));
                     scanned.send(()).unwrap();
                     released.recv_timeout(timeout).unwrap();
@@ -1102,5 +1126,30 @@ mod cross_core_tests {
                 core::mem::swap(&mut first, &mut second);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+    use std::{sync::mpsc, thread, time::Duration};
+
+    #[test]
+    fn worker_can_publish_phase_while_peer_holds_state_lock() {
+        let shared = DisplayShared::new();
+        thread::scope(|scope| {
+            let held = shared.inner.lock();
+            let (send, receive) = mpsc::channel();
+            let shared = &shared;
+            scope.spawn(move || {
+                shared.update_phase(DisplayPhase::Scan);
+                send.send(()).unwrap();
+            });
+            let completed = receive.recv_timeout(Duration::from_secs(5)).is_ok();
+            // Always release the guard before joining, even on regression.
+            drop(held);
+            assert!(completed, "phase publication waited on the peer lock");
+        });
+        assert_eq!(shared.phase(), DisplayPhase::Scan);
     }
 }
