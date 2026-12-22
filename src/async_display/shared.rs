@@ -356,7 +356,7 @@ impl WaitRegistry {
         }
     }
 
-    fn register(&mut self, waker: &Waker) -> Option<WaiterHandle> {
+    fn register(&mut self, waker: &mut Option<Waker>) -> Option<WaiterHandle> {
         let slot = self.slots.iter().position(|slot| slot.token.is_none())?;
         self.next_token = self.next_token.wrapping_add(1);
         if self.next_token == 0 {
@@ -364,28 +364,29 @@ impl WaitRegistry {
         }
         let token = self.next_token;
         self.slots[slot].token = Some(token);
-        self.slots[slot].waker = Some(waker.clone());
+        core::mem::swap(&mut self.slots[slot].waker, waker);
         Some(WaiterHandle { slot, token })
     }
 
-    fn refresh(&mut self, handle: WaiterHandle, waker: &Waker) -> bool {
+    fn refresh(&mut self, handle: WaiterHandle, waker: &mut Option<Waker>) -> bool {
         let Some(slot) = self.slots.get_mut(handle.slot) else {
             return false;
         };
         if slot.token != Some(handle.token) {
             return false;
         }
-        slot.waker = Some(waker.clone());
+        core::mem::swap(&mut slot.waker, waker);
         true
     }
 
-    fn unregister(&mut self, handle: WaiterHandle) {
+    fn unregister(&mut self, handle: WaiterHandle) -> Option<Waker> {
         if let Some(slot) = self.slots.get_mut(handle.slot)
             && slot.token == Some(handle.token)
         {
             slot.token = None;
-            slot.waker = None;
+            return slot.waker.take();
         }
+        None
     }
 
     fn take_wakers(&mut self) -> [Option<Waker>; MAX_CONCURRENT_WAITERS] {
@@ -574,17 +575,12 @@ impl DisplayShared {
     }
 
     pub(super) fn update_phase(&self, id: OperationId, phase: DisplayPhase) {
-        let (wake, _) = {
-            let mut state = self.inner.lock();
-            if state.active.is_some_and(|(active, _)| active == id) {
-                state.active = Some((id, phase));
-                let wake = self.take_wake(&mut state);
-                (wake, ())
-            } else {
-                (WakeSet::none(), ())
-            }
-        };
-        self.wake_all(wake);
+        // Status is a snapshot, not an event subscription. In particular,
+        // never call arbitrary executor wakers at the start of a scan.
+        let mut state = self.inner.lock();
+        if state.active.is_some_and(|(active, _)| active == id) {
+            state.active = Some((id, phase));
+        }
     }
 
     pub(super) fn publish_scan_complete(&self, id: OperationId) {
@@ -668,11 +664,13 @@ impl DisplayShared {
     }
 
     fn poll_work(&self, waker: &Waker) -> Poll<()> {
+        // Clone before locking; the swapped-out waker drops after the guard.
+        let mut replacement = Some(waker.clone());
         let mut state = self.inner.lock();
         if state.command.is_some() {
             Poll::Ready(())
         } else {
-            state.worker_waker = Some(waker.clone());
+            core::mem::swap(&mut state.worker_waker, &mut replacement);
             Poll::Pending
         }
     }
@@ -687,12 +685,15 @@ impl DisplayShared {
         registration: &mut Option<WaiterHandle>,
         waker: &Waker,
     ) -> Poll<Result<Completion, WaitError>> {
+        let mut replacement = Some(waker.clone());
         let mut state = self.inner.lock();
         if state.completion.as_ref().is_some_and(|c| c.id == id) {
-            if let Some(handle) = registration.take() {
-                state.completion_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.completion_waiters.unregister(handle));
             let completion = state.completion.take();
+            drop(state);
+            drop(retired);
             return Poll::Ready(match completion {
                 Some(completion) => Ok(completion),
                 None => Err(WaitError::Expired),
@@ -700,8 +701,8 @@ impl DisplayShared {
         }
         if state.pending_id(id) {
             let registered = match *registration {
-                Some(handle) => state.completion_waiters.refresh(handle, waker),
-                None => match state.completion_waiters.register(waker) {
+                Some(handle) => state.completion_waiters.refresh(handle, &mut replacement),
+                None => match state.completion_waiters.register(&mut replacement) {
                     Some(handle) => {
                         *registration = Some(handle);
                         true
@@ -714,9 +715,11 @@ impl DisplayShared {
             }
             Poll::Pending
         } else {
-            if let Some(handle) = registration.take() {
-                state.completion_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.completion_waiters.unregister(handle));
+            drop(state);
+            drop(retired);
             Poll::Ready(Err(WaitError::Expired))
         }
     }
@@ -726,16 +729,19 @@ impl DisplayShared {
         registration: &mut Option<WaiterHandle>,
         waker: &Waker,
     ) -> Poll<Result<DisplayEvent, WaitError>> {
+        let mut replacement = Some(waker.clone());
         let mut state = self.inner.lock();
         if let Some(event) = state.pop_event() {
-            if let Some(handle) = registration.take() {
-                state.event_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.event_waiters.unregister(handle));
+            drop(state);
+            drop(retired);
             return Poll::Ready(Ok(event));
         }
         let registered = match *registration {
-            Some(handle) => state.event_waiters.refresh(handle, waker),
-            None => match state.event_waiters.register(waker) {
+            Some(handle) => state.event_waiters.refresh(handle, &mut replacement),
+            None => match state.event_waiters.register(&mut replacement) {
                 Some(handle) => {
                     *registration = Some(handle);
                     true
@@ -750,11 +756,13 @@ impl DisplayShared {
     }
 
     fn unregister_completion(&self, handle: WaiterHandle) {
-        self.inner.lock().completion_waiters.unregister(handle);
+        let retired = self.inner.lock().completion_waiters.unregister(handle);
+        drop(retired);
     }
 
     fn unregister_event(&self, handle: WaiterHandle) {
-        self.inner.lock().event_waiters.unregister(handle);
+        let retired = self.inner.lock().event_waiters.unregister(handle);
+        drop(retired);
     }
 }
 
@@ -973,5 +981,126 @@ impl Drop for EventWaiter<'_> {
         if let Some(handle) = self.registration.take() {
             self.shared.unregister_event(handle);
         }
+    }
+}
+
+#[cfg(test)]
+mod cross_core_tests {
+    use super::*;
+    use crate::FRAME_BYTES;
+    use core::task::{RawWaker, RawWakerVTable};
+    use std::{boxed::Box, sync::mpsc, thread, time::Duration, vec};
+
+    static SHARED: DisplayShared = DisplayShared::new();
+
+    fn check_unlocked(data: *const ()) {
+        assert_eq!(data, (&raw const SHARED).cast());
+        assert!(!SHARED.inner.locked.load(Ordering::Relaxed));
+    }
+
+    unsafe fn clone_waker(data: *const ()) -> RawWaker {
+        check_unlocked(data);
+        RawWaker::new(data, &VTABLE)
+    }
+
+    unsafe fn callback(data: *const ()) {
+        check_unlocked(data);
+    }
+
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone_waker, callback, callback, callback);
+
+    #[test]
+    fn waker_callbacks_are_outside_shared_lock() {
+        // SAFETY: data points to a static object; all vtable callbacks are
+        // thread-safe, own no resources and validate the same pointer.
+        let waker = unsafe { Waker::from_raw(RawWaker::new((&raw const SHARED).cast(), &VTABLE)) };
+        let client = DisplayClient::new(&SHARED);
+        let mut event = core::pin::pin!(client.wait_event());
+        let mut cx = Context::from_waker(&waker);
+        assert!(event.as_mut().poll(&mut cx).is_pending());
+        assert!(event.as_mut().poll(&mut cx).is_pending());
+        assert!(SHARED.poll_work(&waker).is_pending());
+        assert!(SHARED.poll_work(&waker).is_pending());
+        let frame = Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let id = client.submit_refresh(frame).unwrap();
+        let mut completion = core::pin::pin!(client.wait_completion(id));
+        assert!(completion.as_mut().poll(&mut cx).is_pending());
+        assert!(completion.as_mut().poll(&mut cx).is_pending());
+        assert!(client.cancel(id).unwrap().is_some());
+        assert!(completion.as_mut().poll(&mut cx).is_ready());
+        assert!(event.as_mut().poll(&mut cx).is_ready());
+        {
+            let mut waiter = core::pin::pin!(client.wait_event());
+            assert!(waiter.as_mut().poll(&mut cx).is_pending());
+        }
+    }
+
+    #[test]
+    fn two_threads_exchange_two_frames_without_copying() {
+        let shared = DisplayShared::new();
+        let client = DisplayClient::new(&shared);
+        let mut first =
+            Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let mut second =
+            Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let (send, receive) = mpsc::channel::<(OperationId, usize, u8)>();
+        let (scanned, scan_done) = mpsc::channel::<()>();
+        let (release, released) = mpsc::channel::<()>();
+        let (finished, finish) = mpsc::channel::<()>();
+        let timeout = Duration::from_secs(5);
+
+        thread::scope(|scope| {
+            let shared = &shared;
+            scope.spawn(move || {
+                for _ in 0..16 {
+                    let (id, address, value) = receive.recv_timeout(timeout).unwrap();
+                    let Some(Command::Refresh { id: actual, frame }) = shared.take_command() else {
+                        panic!("expected refresh command");
+                    };
+                    assert_eq!(actual, id);
+                    assert_eq!(frame.as_bytes().as_ptr() as usize, address);
+                    shared.update_phase(id, DisplayPhase::Scan);
+                    assert!(frame.as_bytes().iter().all(|&byte| byte == value));
+                    scanned.send(()).unwrap();
+                    released.recv_timeout(timeout).unwrap();
+                    assert!(frame.as_bytes().iter().all(|&byte| byte == value));
+                    shared.publish_scan_complete(id);
+                    shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None);
+                    finished.send(()).unwrap();
+                }
+            });
+
+            for value in 0..16u8 {
+                first.as_bytes_mut().fill(value);
+                let address = first.as_bytes().as_ptr() as usize;
+                let id = client.submit_refresh(first).unwrap();
+                send.send((id, address, value)).unwrap();
+                scan_done.recv_timeout(timeout).unwrap();
+                assert_eq!(
+                    client.status(),
+                    DisplayStatus::Busy {
+                        id,
+                        phase: DisplayPhase::Scan,
+                    }
+                );
+                assert!(matches!(
+                    client.cancel(id),
+                    Err(AbortError::UnsupportedPhase(DisplayPhase::Scan))
+                ));
+                assert!(client.try_take_completion(id).is_none());
+                second.as_bytes_mut().fill(!value);
+                let rejected = client.submit_refresh(second).unwrap_err();
+                assert_eq!(rejected.reason(), RequestErrorReason::Busy);
+                second = rejected.into_frame();
+                release.send(()).unwrap();
+                finish.recv_timeout(timeout).unwrap();
+                let completion = client.try_take_completion(id).unwrap();
+                assert_eq!(completion.outcome(), OperationOutcome::Ready);
+                first = completion.into_parts().2.unwrap();
+                assert_eq!(first.as_bytes().as_ptr() as usize, address);
+                assert!(first.as_bytes().iter().all(|&byte| byte == value));
+                core::mem::swap(&mut first, &mut second);
+            }
+        });
     }
 }

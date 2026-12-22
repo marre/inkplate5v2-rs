@@ -111,14 +111,16 @@ where
         } = self;
         if matches!(active, Some(Active::Refresh { .. })) {
             loop {
-                let (step, scan_complete, scan_started_now, scan_complete_now, phase) = {
-                    let Some(Active::Refresh { frame, machine, .. }) = active.as_mut() else {
+                let (step, scan_complete, scan_started_now, scan_complete_now) = {
+                    let Some(Active::Refresh {
+                        id, frame, machine, ..
+                    }) = active.as_mut()
+                    else {
                         return;
                     };
                     let mut scan_complete = false;
                     let mut scan_started_now = None;
                     let mut scan_complete_now = None;
-                    let mut phase = None;
                     let frame_view = frame.as_frame();
                     let mut observe = |_| {};
                     let mut notice = |notice: OperationNotice| match notice {
@@ -134,7 +136,7 @@ where
                                 OperationPhase::Shutdown => DisplayPhase::Shutdown,
                                 OperationPhase::FaultCleanup => DisplayPhase::FaultCleanup,
                             };
-                            phase = Some(next);
+                            shared.update_phase(*id, next);
                         }
                         OperationNotice::ScanComplete => {
                             scan_complete = true;
@@ -152,13 +154,7 @@ where
                         &mut observe,
                         &mut notice,
                     );
-                    (
-                        step,
-                        scan_complete,
-                        scan_started_now,
-                        scan_complete_now,
-                        phase,
-                    )
+                    (step, scan_complete, scan_started_now, scan_complete_now)
                 };
                 if let Some(Active::Refresh {
                     id,
@@ -176,9 +172,6 @@ where
                     }
                     if scan_complete {
                         shared.publish_scan_complete(id);
-                    }
-                    if let Some(phase) = phase {
-                        shared.update_phase(id, phase);
                     }
                 }
                 match step {

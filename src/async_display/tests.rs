@@ -727,3 +727,57 @@ fn fault_cleanup_runs_without_consumer_and_explicit_recovery_is_contained() {
     let rejected = client.submit_refresh(frame).unwrap_err();
     assert_eq!(rejected.reason(), super::RequestErrorReason::Faulted);
 }
+
+#[test]
+fn phase_is_visible_during_synchronous_scan() {
+    struct ObservingClock<'a> {
+        clock: FakeClock,
+        client: DisplayClient<'a>,
+        observed_scan: Cell<bool>,
+    }
+
+    impl DisplayClock for ObservingClock<'_> {
+        fn now_ms(&self) -> u64 {
+            if matches!(
+                self.client.status(),
+                DisplayStatus::Busy {
+                    phase: DisplayPhase::Scan,
+                    ..
+                }
+            ) {
+                self.observed_scan.set(true);
+            }
+            self.clock.now_ms()
+        }
+
+        fn now_us(&self) -> u64 {
+            self.clock.now_us()
+        }
+    }
+
+    let event = Cell::new(None);
+    let time = Rc::new(RefCell::new(TimeInner::default()));
+    let controller = new_controller(MockOptical::new(&event), Bus::new(&event), &time);
+    let shared = DisplayShared::new();
+    let client = DisplayClient::new(&shared);
+    let clock = ObservingClock {
+        clock: FakeClock {
+            inner: time.clone(),
+        },
+        client: DisplayClient::new(&shared),
+        observed_scan: Cell::new(false),
+    };
+    let mut core = WorkerCore::new(controller, &shared);
+    let mut wait = FakeWait {
+        inner: time.clone(),
+    };
+    let mut worker = Box::pin(core.run(&mut wait, &clock));
+    let (waker, _) = test_waker();
+    let id = client.submit_refresh(framebuffer(0x55)).unwrap();
+    drive_to_idle(&mut worker, &waker, &time, exact);
+    assert!(clock.observed_scan.get());
+    assert_eq!(
+        ready(client.wait_completion(id)).unwrap().outcome(),
+        OperationOutcome::Ready
+    );
+}

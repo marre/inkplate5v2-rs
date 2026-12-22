@@ -80,7 +80,15 @@ initialization was verified and no operation is active.
 No lock is held across hardware I/O, timers or `.await`. `DisplayShared` uses
 a short atomic spin lock so a static shared object can be referenced by the
 worker task and clients without an allocator; interrupts must not use this
-lock. Single-core cooperative operation is the supported contract.
+lock. Waker clone, replacement/drop and wake callbacks run outside the
+lock. Phase status is published at the actual synchronous phase boundary
+without waking arbitrary executor code during scan entry; terminal
+completion and event notifications retain their existing semantics.
+Single-core cooperative operation remains the supported contract. The
+#90 cross-thread tests are host-only and do not establish ESP32 cache
+visibility, scheduling or timing guarantees. In particular the spin
+lock is not suitable for preemptive same-core callers that can suspend
+the lock holder; a dedicated-core candidate must exclude those callers.
 
 ## What yields and what stays synchronous
 
