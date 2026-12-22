@@ -36,8 +36,12 @@ handshakes; does not establish hardware cache coherence in Normal mode.
 No allocation or full-frame copy. No DMA in PSRAM.
 
 The queue-only build never polls the actual DisplayWorker future: it
-tests early APP startup, ownership handshakes and queued cancel on APP,
-not cross-core worker execution or physical scan. Actual powered candidate
+tests early APP startup and two zero-copy ownership round trips via the
+real DisplayClient: APP queues a patterned frame, PRO cancels it, verifies
+its pointer and bytes, writes a new generation and resubmits; APP cancels
+and verifies the returned pointer and bytes. Both terminal outcomes are
+Cancelled, never Ready. This tests the real command/completion storage and
+cache visibility across cores without running the actual worker or scan. Actual powered candidate
 uses the same worker implementation and explicit arm commands only. Each
 successful operation exchanges the physical frame roles; render mode
 writes the other frame in four-row chunks using the native chart. Status
@@ -60,7 +64,7 @@ cargo +esp build --release --example background_demo --features background-exper
 
 Record exact source/lock/ELF hashes and serial logs. Select one per boot:
 INIT EVENODD SAME, INIT EVENODD SPLIT, INIT LOWHIGH SAME, INIT LOWHIGH SPLIT.
-Require preflight Idle, memory handoff pass and PANEL-OFF queue/cancel pass.
+Require preflight Idle, memory handoff pass and PANEL-OFF cross-core queue/cancel pass.
 Reset between selections. This does not substitute for #103 memory, IRQ,
 deadline, fixture and logic-only evidence; it does not arm bias.
 

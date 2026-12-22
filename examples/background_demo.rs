@@ -9,7 +9,7 @@ use core::{
     fmt::Write,
     future::Future,
     panic::PanicInfo,
-    sync::atomic::{AtomicBool, AtomicPtr, Ordering},
+    sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
     task::{Context, Poll, Waker},
 };
 use embedded_hal::delay::DelayNs;
@@ -44,6 +44,8 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static PEER_VERIFIED: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 static FAILED: AtomicBool = AtomicBool::new(false);
+static TEST_REQUEST: AtomicU32 = AtomicU32::new(0);
+static TEST_RETURNED: AtomicU32 = AtomicU32::new(0);
 
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
@@ -227,6 +229,22 @@ fn verify_chart(frame: &Framebuffer<'_>, inverted: bool) -> bool {
     })
 }
 
+fn take_queued(client: &DisplayClient<'_>) -> Framebuffer<'static> {
+    let DisplayStatus::Busy {
+        id,
+        phase: DisplayPhase::Queued,
+    } = client.status()
+    else {
+        panic!("expected queued frame");
+    };
+    let frame = client.cancel(id).unwrap().expect("queued frame");
+    let completion = client.try_take_completion(id).unwrap();
+    assert_eq!(completion.outcome(), OperationOutcome::Cancelled);
+    assert!(completion.frame().is_none());
+    while client.try_next_event().is_some() {}
+    frame
+}
+
 fn queued_roundtrip(
     client: &DisplayClient<'_>,
     mut frame: Framebuffer<'static>,
@@ -234,17 +252,42 @@ fn queued_roundtrip(
 ) -> Framebuffer<'static> {
     let address = frame.as_bytes().as_ptr() as usize;
     write_pattern(frame.as_bytes_mut(), slot, 0x69);
-    let id = client.submit_refresh(frame).expect("queue empty");
-    // PRO never polls a worker in the panel-off build. This test cannot
-    // race with an actual refresh; it exercises queued cancellation only.
-    let frame = client.cancel(id).unwrap().expect("queued frame");
-    let completion = client.try_take_completion(id).unwrap();
-    assert_eq!(completion.outcome(), OperationOutcome::Cancelled);
-    assert!(completion.frame().is_none());
+    client.submit_refresh(frame).expect("queue empty");
+    let generation = (slot + 1) as u32;
+    TEST_REQUEST.store(generation, Ordering::Release);
+    let start = cycles();
+    while TEST_RETURNED.load(Ordering::Acquire) != generation {
+        assert!(!FAILED.load(Ordering::Acquire));
+        assert!(cycles().wrapping_sub(start) < 2_400_000_000);
+        core::hint::spin_loop();
+    }
+    // PRO used the real public client API to cancel, inspect, mutate and
+    // resubmit this frame. Only APP cancels the returned queued command.
+    let frame = take_queued(client);
     assert_eq!(frame.as_bytes().as_ptr() as usize, address);
-    assert!(verify_pattern(frame.as_bytes(), slot, 0x69));
-    while client.try_next_event().is_some() {}
+    assert!(verify_pattern(frame.as_bytes(), slot, 0xc3));
     frame
+}
+
+fn panel_off_owner(base: usize, layout: Layout) {
+    let client = DisplayClient::new(&DISPLAY);
+    for slot in 0..2 {
+        let start = Instant::now();
+        while TEST_REQUEST.load(Ordering::Acquire) != (slot + 1) as u32 {
+            if start.elapsed().as_millis() >= 10_000 {
+                FAILED.store(true, Ordering::Release);
+                panic!("APP handoff timeout");
+            }
+            core::hint::spin_loop();
+        }
+        let mut frame = take_queued(&client);
+        let expected_address = base + if slot == 0 { 0 } else { layout.second };
+        assert_eq!(frame.as_bytes().as_ptr() as usize, expected_address);
+        assert!(verify_pattern(frame.as_bytes(), slot, 0x69));
+        write_pattern(frame.as_bytes_mut(), slot, 0xc3);
+        client.submit_refresh(frame).expect("queue empty");
+        TEST_RETURNED.store((slot + 1) as u32, Ordering::Release);
+    }
 }
 
 fn refresh(
@@ -338,7 +381,8 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
         // SAFETY: PRO initialized these exact disjoint ranges and published
         // exclusive ownership before REGION. All borrows end before the ACK.
         let first = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
-        let second = unsafe { core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES) };
+        let second =
+            unsafe { core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES) };
         if !verify_pattern(first, 0, 0x35) || !verify_pattern(second, 1, 0x35) {
             FAILED.store(true, Ordering::Release);
             let _ = writeln!(serial, "FAIL: APP initial memory verification");
@@ -358,8 +402,8 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
     // SAFETY: PRO completed its second exclusive verification and released
     // ownership permanently via READY. The regions are disjoint, initialized,
     // cache-line aligned, and never borrowed again through raw pointers.
-    let mut first = Framebuffer::new(unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) })
-        .unwrap();
+    let mut first =
+        Framebuffer::new(unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) }).unwrap();
     let mut second = Framebuffer::new(unsafe {
         core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES)
     })
@@ -374,7 +418,7 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
     if !POWERED_BUILD {
         first = queued_roundtrip(&client, first, 0);
         second = queued_roundtrip(&client, second, 1);
-        let _ = writeln!(serial, "PANEL-OFF queue/cancel passed; worker never polled");
+        let _ = writeln!(serial, "PANEL-OFF cross-core queue/cancel passed; worker never polled");
         // Keep both unique frame owners alive; no powered command in this ELF.
         core::hint::black_box((&first, &second));
         loop {
@@ -382,6 +426,11 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
         }
     }
 
+    // Do not accept serial input queued before the boot handoff completed.
+    while serial.read_ready() {
+        let mut byte = [0];
+        let _ = serial.read(&mut byte);
+    }
     let _ = writeln!(
         serial,
         "EXPERIMENTAL: #103 qualification + separate operator authorization required"
@@ -539,7 +588,8 @@ fn main() -> ! {
         // the two disjoint ranges are fully initialized before publication.
         // PSRAM is memory, not DMA storage.
         let first = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
-        let second = unsafe { core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES) };
+        let second =
+            unsafe { core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES) };
         write_pattern(first, 0, 0x35);
         write_pattern(second, 1, 0x35);
     }
@@ -559,6 +609,15 @@ fn main() -> ! {
         }
     }
     READY.store(true, Ordering::Release);
+    if !POWERED_BUILD {
+        // Real zero-copy handoff through DisplayClient, but no worker poll,
+        // no refresh, no bias. Only the two queued-cancel rounds are accepted.
+        panel_off_owner(ptr as usize, layout);
+        loop {
+            rtc.rwdt.feed();
+            delay.delay_millis(100);
+        }
+    }
     let mut wait = OwnerWait(Delay::new());
     let clock = SystemClock;
     let mut service = core::pin::pin!(worker.run(&mut wait, &clock));
@@ -567,9 +626,7 @@ fn main() -> ! {
         // Compile-time gate: in the panel-off build there is no poll of the
         // real worker, even if a command is queued. In the powered candidate
         // the sole owner drives all phases to completion independently of APP.
-        if POWERED_BUILD {
-            assert!(matches!(service.as_mut().poll(&mut cx), Poll::Pending));
-        }
+        assert!(matches!(service.as_mut().poll(&mut cx), Poll::Pending));
         // The blocking adapter never yields during an active operation.
         // Feed only after returning to the idle command wait, never from APP.
         rtc.rwdt.feed();
