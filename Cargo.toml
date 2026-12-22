@@ -18,6 +18,10 @@ default = []
 esp32 = ["dep:esp-hal", "esp-hal/rt"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 diagnostics = ["demo"]
+# Experimental #90 example only; never enabled by the ordinary demo.
+background-experimental = ["demo"]
+# Build gate for explicit, separately authorized powered validation after #103.
+background-powered-experimental = ["background-experimental"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",
@@ -45,6 +49,10 @@ embassy-time = { version = "=0.5.2", optional = true, features = ["tick-hz-1_000
 [[example]]
 name = "demo"
 required-features = ["demo"]
+
+[[example]]
+name = "background_demo"
+required-features = ["background-experimental"]
 
 [[example]]
 name = "embassy_demo"

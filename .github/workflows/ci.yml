@@ -45,3 +45,7 @@ jobs:
         run: cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build Embassy async display demo
         run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build panel-off background worker experiment
+        run: cargo build --release --example background_demo --features background-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build gated background refresh experiment (compile only)
+        run: cargo build --release --example background_demo --features background-powered-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
