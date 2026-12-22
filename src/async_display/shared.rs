@@ -468,8 +468,7 @@ impl SharedState {
     }
 
     fn pending_id(&self, id: OperationId) -> bool {
-        self.command.as_ref().is_some_and(|cmd| cmd.id() == id)
-            || self.active == Some(id)
+        self.command.as_ref().is_some_and(|cmd| cmd.id() == id) || self.active == Some(id)
     }
 }
 
