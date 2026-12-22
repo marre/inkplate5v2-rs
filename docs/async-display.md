@@ -83,8 +83,12 @@ worker task and clients without an allocator; interrupts must not use this
 lock. Waker clone, replacement/drop and wake callbacks run outside the
 lock. Phase status is published by a separate single-writer atomic at the
 actual synchronous phase boundary without acquiring the shared-state lock
-or waking arbitrary executor code during scan entry; terminal
-completion and event notifications retain their existing semantics.
+or waking arbitrary executor code during scan entry. ScanComplete event
+publication uses a nonblocking lock attempt; if the peer holds the lock,
+the worker retains the event and publishes it before the terminal event
+after cleanup, rather than delaying containment. Terminal completions
+remain retained as before. Early ScanComplete notification is best-effort
+under contention, never a safe-release signal.
 Single-core cooperative operation remains the supported contract. The
 #90 cross-thread tests are host-only and do not establish ESP32 cache
 visibility, scheduling or timing guarantees. In particular the spin

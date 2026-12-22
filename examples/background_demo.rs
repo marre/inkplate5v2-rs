@@ -304,11 +304,13 @@ fn refresh(
     let mut scan_ticks = 0u32;
     let mut scan_rows = 0u32;
     let mut scan_max_gap = 0u32;
+    let mut app_max_gap = 0u32;
     let mut row = 0;
     let mut previous = cycles();
     let mut previous_scan = false;
     loop {
         let now = cycles();
+        app_max_gap = app_max_gap.max(now.wrapping_sub(previous));
         let scanning = matches!(
             client.status(),
             DisplayStatus::Busy {
@@ -339,12 +341,13 @@ fn refresh(
                 && verify_chart(&frame, inverted);
             let _ = writeln!(
                 serial,
-                "RESULT id={} {outcome:?} address={address:#x} unchanged={valid}",
-                id.get()
+                "RESULT id={} {outcome:?} address={address:#x} unchanged={valid} status={:?}",
+                id.get(),
+                client.status()
             );
             let _ = writeln!(
                 serial,
-                "APP scan_ticks={scan_ticks} render_rows={scan_rows} max_gap_cycles={scan_max_gap}"
+                "APP scan_ticks={scan_ticks} render_rows={scan_rows} scan_max_gap_cycles={scan_max_gap} app_max_gap_cycles={app_max_gap}"
             );
             if let Some(summary) = summary {
                 let _ = writeln!(serial, "SUMMARY {summary:?}");
@@ -361,7 +364,9 @@ fn refresh(
             }
             let ok = valid
                 && outcome == OperationOutcome::Ready
-                && scan_ticks != 0
+                && client.status() == DisplayStatus::Idle
+                && scan_ticks >= 2
+                && scan_max_gap != 0
                 && (!render || scan_rows != 0);
             return (frame, ok);
         }
@@ -418,7 +423,10 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
     if !POWERED_BUILD {
         first = queued_roundtrip(&client, first, 0);
         second = queued_roundtrip(&client, second, 1);
-        let _ = writeln!(serial, "PANEL-OFF cross-core queue/cancel passed; worker never polled");
+        let _ = writeln!(
+            serial,
+            "PANEL-OFF cross-core queue/cancel passed; worker never polled"
+        );
         // Keep both unique frame owners alive; no powered command in this ELF.
         core::hint::black_box((&first, &second));
         loop {

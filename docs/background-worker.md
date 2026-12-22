@@ -21,7 +21,11 @@ thread-mode DisplayShared caller per core, no IRQ or preemptive same-core
 callers, no flash/sleep/radio, and no competing timers. The shared lock
 is short-held, not proof of bounded acquisition if a peer stalls. Waker
 callbacks are outside it; phase publication uses a separate atomic and does
-not wait on a peer-held lock during scan entry. Real RTOS/Embassy placement must be separately
+not wait on a peer-held lock during scan entry. ScanComplete uses a
+nonblocking lock attempt and is deferred to terminal publication when
+contended, so the owner can continue cleanup. The candidate uses only
+polling/no-op wakers; arbitrary preemptive runtime waker behavior and
+terminal-lock progress after peer failure are still qualification limits. Real RTOS/Embassy placement must be separately
 audited, including scheduler preemption, IPC, wakers, timer ownership,
 and ISR timing; do not infer support from this example.
 
@@ -47,8 +51,11 @@ uses the same worker implementation and explicit arm commands only. Each
 successful operation exchanges the physical frame roles; render mode
 writes the other frame in four-row chunks using the native chart. Status
 sampling at roughly 1 kHz (or slower when work takes longer) reports
-observed scan ticks, rows and maximum local CCOUNT gap between consecutive
-scan samples; not a hard latency guarantee or exhaustive phase trace.
+observed scan ticks, rows, maximum local CCOUNT gap between consecutive
+scan samples and maximum gap over the complete observed operation; not
+a hard latency guarantee or exhaustive phase trace. CCOUNT wraps after
+about 17.9 seconds at 240 MHz; these measurements are for bounded normal
+operations and do not establish longer stall duration.
 Returned frame pointer and native chart bytes are verified. No auto retry,
 fault stops new requests, no APP watchdog feeding, no automatic reset or
 containment claim. Preserve existing PGOOD checks, waveform, 1911 us

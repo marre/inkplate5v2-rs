@@ -493,6 +493,13 @@ impl<T> SpinLock<T> {
         }
     }
 
+    fn try_lock(&self) -> Option<SpinGuard<'_, T>> {
+        self.locked
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| SpinGuard { lock: self })
+    }
+
     fn lock(&self) -> SpinGuard<'_, T> {
         while self
             .locked
@@ -601,9 +608,13 @@ impl DisplayShared {
         }
     }
 
-    pub(super) fn publish_scan_complete(&self, id: OperationId) {
+    /// A peer holding the state lock must not delay the owner's cleanup.
+    /// On contention, the caller retains this event until terminal publication.
+    pub(super) fn publish_scan_complete(&self, id: OperationId) -> bool {
         let wake = {
-            let mut state = self.inner.lock();
+            let Some(mut state) = self.inner.try_lock() else {
+                return false;
+            };
             state.push_event(DisplayEvent::ScanComplete { id });
             WakeSet {
                 worker: None,
@@ -612,6 +623,7 @@ impl DisplayShared {
             }
         };
         self.wake_all(wake);
+        true
     }
 
     pub(super) fn finish_refresh(
@@ -621,10 +633,14 @@ impl DisplayShared {
         frame: Framebuffer<'static>,
         summary: Option<RefreshSummary>,
         diagnostic_report: Option<FailureReport>,
+        scan_complete_deferred: bool,
     ) {
         let wake = {
             let mut state = self.inner.lock();
             state.active = None;
+            if scan_complete_deferred {
+                state.push_event(DisplayEvent::ScanComplete { id });
+            }
             let event = match outcome {
                 OperationOutcome::Ready => DisplayEvent::Ready { id },
                 OperationOutcome::Fault {
@@ -1088,8 +1104,8 @@ mod cross_core_tests {
                     scanned.send(()).unwrap();
                     released.recv_timeout(timeout).unwrap();
                     assert!(frame.as_bytes().iter().all(|&byte| byte == value));
-                    shared.publish_scan_complete(id);
-                    shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None);
+                    assert!(shared.publish_scan_complete(id));
+                    shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None, false);
                     finished.send(()).unwrap();
                 }
             });
@@ -1151,5 +1167,46 @@ mod phase_tests {
             assert!(completed, "phase publication waited on the peer lock");
         });
         assert_eq!(shared.phase(), DisplayPhase::Scan);
+    }
+}
+
+#[cfg(test)]
+mod deferred_event_tests {
+    use super::*;
+    use crate::FRAME_BYTES;
+    use std::{boxed::Box, sync::mpsc, thread, time::Duration, vec};
+
+    #[test]
+    fn contended_scan_event_is_deferred_without_blocking_cleanup() {
+        let shared = DisplayShared::new();
+        let client = DisplayClient::new(&shared);
+        let frame = Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let id = client.submit_refresh(frame).unwrap();
+        let Some(Command::Refresh { frame, .. }) = shared.take_command() else {
+            panic!("expected active frame");
+        };
+        thread::scope(|scope| {
+            let held = shared.inner.lock();
+            let (send, receive) = mpsc::channel();
+            let shared = &shared;
+            scope.spawn(move || {
+                send.send(shared.publish_scan_complete(id)).unwrap();
+            });
+            let result = receive.recv_timeout(Duration::from_secs(5));
+            drop(held);
+            assert!(!result.unwrap());
+        });
+        assert!(client.try_next_event().is_none());
+        shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None, true);
+        assert_eq!(
+            client.try_next_event(),
+            Some(DisplayEvent::ScanComplete { id })
+        );
+        assert_eq!(client.try_next_event(), Some(DisplayEvent::Ready { id }));
+        assert!(client.try_next_event().is_none());
+        assert_eq!(
+            client.try_take_completion(id).unwrap().outcome(),
+            OperationOutcome::Ready
+        );
     }
 }

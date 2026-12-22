@@ -47,5 +47,26 @@ jobs:
         run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build panel-off background worker experiment
         run: cargo build --release --example background_demo --features background-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Preserve panel-off experiment ELF
+        run: |
+          mkdir -p background-evidence
+          cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/panel-off.elf
       - name: Build gated background refresh experiment (compile only)
         run: cargo build --release --example background_demo --features background-powered-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Record exact background experiment builds
+        run: |
+          cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/powered-compile-only.elf
+          git rev-parse HEAD > background-evidence/source.txt
+          rustc --version --verbose > background-evidence/toolchain.txt
+          cp Cargo.lock background-evidence/
+          cd background-evidence
+          sha256sum *.elf Cargo.lock > sha256.txt
+          readelf -W -s panel-off.elf > panel-off.symbols.txt
+          readelf -W -s powered-compile-only.elf > powered.symbols.txt
+          readelf -W -S panel-off.elf > panel-off.sections.txt
+          readelf -W -S powered-compile-only.elf > powered.sections.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: background-experiment-builds
+          path: background-evidence/
+          retention-days: 14

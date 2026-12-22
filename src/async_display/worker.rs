@@ -24,6 +24,7 @@ enum Active<Ie, Te> {
         started_us: u64,
         scan_started_us: Option<u64>,
         scan_complete_us: Option<u64>,
+        scan_complete_deferred: bool,
     },
     Recover {
         id: super::OperationId,
@@ -65,6 +66,7 @@ where
                     started_us: clock.now_us(),
                     scan_started_us: None,
                     scan_complete_us: None,
+                    scan_complete_deferred: false,
                 });
             }
             Command::Recover { id } => {
@@ -156,6 +158,7 @@ where
                     id,
                     scan_started_us,
                     scan_complete_us,
+                    scan_complete_deferred,
                     ..
                 }) = active.as_mut()
                 {
@@ -167,7 +170,7 @@ where
                         scan_complete_us.get_or_insert(complete);
                     }
                     if scan_complete {
-                        shared.publish_scan_complete(id);
+                        *scan_complete_deferred = !shared.publish_scan_complete(id);
                     }
                 }
                 match step {
@@ -183,6 +186,7 @@ where
                             started_us,
                             scan_started_us,
                             scan_complete_us,
+                            scan_complete_deferred,
                             ..
                         }) = active.take()
                         else {
@@ -232,7 +236,14 @@ where
                                 Some(FailureReport::capture(&error)),
                             ),
                         };
-                        shared.finish_refresh(id, outcome, frame, summary, diagnostic_report);
+                        shared.finish_refresh(
+                            id,
+                            outcome,
+                            frame,
+                            summary,
+                            diagnostic_report,
+                            scan_complete_deferred,
+                        );
                         return;
                     }
                 }
