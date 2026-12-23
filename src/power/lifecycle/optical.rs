@@ -32,6 +32,7 @@ use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 #[cfg(any(test, feature = "diagnostics"))]
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct ExplicitRefreshReport {
     pub profile: super::refresh::RefreshProfile,
     pub cycle: CycleReport,
@@ -41,6 +42,7 @@ pub struct ExplicitRefreshReport {
 
 #[cfg(any(test, feature = "diagnostics"))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct ExplicitLogicReport {
     pub idle_pads: u8,
     pub begin_pads: u8,

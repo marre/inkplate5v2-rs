@@ -32,6 +32,7 @@ pub(crate) type BoardScan<'d> = ScanSlot<'d>;
 pub(crate) type BoardLine<'d> = TargetIrqLine<'d>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum BoardState {
     Uninitialized,
     Idle,
@@ -328,3 +329,28 @@ impl<'d> Display<'_, 'd> {
         })
     }
 }
+
+// Preserve complete nested primary and cleanup Debug evidence. These cold-path
+// adapters do not introduce a logger or log during recovery.
+#[cfg(feature = "defmt")]
+macro_rules! format_debug {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl defmt::Format for $ty {
+                fn format(&self, f: defmt::Formatter<'_>) {
+                    defmt::write!(f, "{}", defmt::Debug2Format(self));
+                }
+            }
+        )+
+    };
+}
+
+#[cfg(feature = "defmt")]
+format_debug!(BoardInitError, RefreshFailure, RecoveryOutcome);
+
+#[cfg(all(feature = "defmt", feature = "diagnostics"))]
+format_debug!(
+    ExplicitRefreshFailure,
+    ExplicitLogicFailure,
+    ExplicitPgoodFixtureFailure,
+);
