@@ -2,6 +2,12 @@
 #![no_std]
 #![no_main]
 
+#[cfg(all(
+    feature = "background-embassy-experimental",
+    feature = "background-powered-experimental"
+))]
+compile_error!("The APP-only Embassy experiment is panel-off only");
+
 #[path = "demo/pattern.rs"]
 mod pattern;
 
@@ -20,10 +26,14 @@ use esp_hal::{
     main,
     psram::{Psram, PsramConfig, PsramVaddrMode},
     rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
-    system::{CpuControl, Stack},
+    system::Stack,
     time::{Duration, Instant},
     uart::{Config, Uart},
 };
+#[cfg(not(feature = "background-embassy-experimental"))]
+use esp_hal::system::CpuControl;
+#[cfg(feature = "background-embassy-experimental")]
+use esp_hal::{interrupt::RunLevel, timer::timg::TimerGroup};
 use inkplate5v2::{
     BoardResources, DisplayClient, DisplayPhase, DisplayShared, DisplayStatus, DisplayWait,
     DisplayWorker, FRAME_BYTES, Framebuffer, HEIGHT, Inkplate5V2, OperationOutcome,
@@ -46,6 +56,16 @@ static READY: AtomicBool = AtomicBool::new(false);
 static FAILED: AtomicBool = AtomicBool::new(false);
 static TEST_REQUEST: AtomicU32 = AtomicU32::new(0);
 static TEST_RETURNED: AtomicU32 = AtomicU32::new(0);
+static CLOCK_READY: AtomicBool = AtomicBool::new(false);
+static CLOCK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static CLOCK_DONE: AtomicBool = AtomicBool::new(false);
+static CLOCK_SAMPLES: AtomicU32 = AtomicU32::new(0);
+static CLOCK_MAX_CYCLES: AtomicU32 = AtomicU32::new(0);
+static CLOCK_BACKWARDS: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "background-embassy-experimental")]
+static mut APP_EXECUTOR: esp_rtos::embassy::Executor = esp_rtos::embassy::Executor::new();
+#[cfg(feature = "background-embassy-experimental")]
+static EMBASSY_HEARTBEATS: AtomicU32 = AtomicU32::new(0);
 
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
@@ -149,7 +169,8 @@ fn tick(start: u32) {
 }
 
 // APP must not fetch flash code or access PSRAM while PRO changes the
-// mapping. This is the same early-start protocol as #103.
+// mapping. This is the same early-start protocol as #103. The APP-only
+// scheduler experiment also masks levels 1–3 locally before this handshake.
 #[esp_hal::ram]
 fn await_region() -> *mut u8 {
     STARTED.store(true, Ordering::Release);
@@ -245,7 +266,7 @@ fn take_queued(client: &DisplayClient<'_>) -> Framebuffer<'static> {
     frame
 }
 
-fn queued_roundtrip(
+async fn queued_roundtrip(
     client: &DisplayClient<'_>,
     mut frame: Framebuffer<'static>,
     slot: usize,
@@ -259,7 +280,7 @@ fn queued_roundtrip(
     while TEST_RETURNED.load(Ordering::Acquire) != generation {
         assert!(!FAILED.load(Ordering::Acquire));
         assert!(cycles().wrapping_sub(start) < 2_400_000_000);
-        core::hint::spin_loop();
+        app_tick(cycles()).await;
     }
     // PRO used the real public client API to cancel, inspect, mutate and
     // resubmit this frame. Only APP cancels the returned queued command.
@@ -287,6 +308,115 @@ fn panel_off_owner(base: usize, layout: Layout) {
         write_pattern(frame.as_bytes_mut(), slot, 0xc3);
         client.submit_refresh(frame).expect("queue empty");
         TEST_RETURNED.store((slot + 1) as u32, Ordering::Release);
+    }
+}
+
+// APP's bare-metal control never touches the shared HAL clock. The
+// scheduler candidate yields on its own timer, which does use LACT.
+async fn app_tick(start: u32) {
+    #[cfg(feature = "background-embassy-experimental")]
+    {
+        let _ = start;
+        embassy_time::Timer::after_millis(1).await;
+    }
+    #[cfg(not(feature = "background-embassy-experimental"))]
+    tick(start);
+}
+
+// A deliberately clock-intensive, panel-off contention control. CCOUNT
+// brackets the HAL's LACT read (including lock wait). No replacement
+// monotonic clock, register manipulation or powered operation is involved.
+fn probe_clock() {
+    assert!(wait_for(&CLOCK_READY));
+    let start = cycles();
+    let mut previous = Instant::now();
+    let mut maximum = 0u32;
+    let mut samples = 0u32;
+    let mut backwards = false;
+    CLOCK_ACTIVE.store(true, Ordering::Release);
+    while cycles().wrapping_sub(start) < 240_000_000 {
+        let before = cycles();
+        let now = Instant::now();
+        maximum = maximum.max(cycles().wrapping_sub(before));
+        backwards |= now < previous;
+        previous = now;
+        samples += 1;
+        // At most about 100 kHz of samples; pace using the local CPU counter.
+        while cycles().wrapping_sub(before) < 2_400 {
+            core::hint::spin_loop();
+        }
+    }
+    CLOCK_SAMPLES.store(samples, Ordering::Relaxed);
+    CLOCK_MAX_CYCLES.store(maximum, Ordering::Relaxed);
+    CLOCK_BACKWARDS.store(backwards, Ordering::Relaxed);
+    CLOCK_ACTIVE.store(false, Ordering::Release);
+    CLOCK_DONE.store(true, Ordering::Release);
+}
+
+#[cfg(feature = "background-embassy-experimental")]
+#[embassy_executor::task]
+async fn heartbeat() {
+    loop {
+        embassy_time::Timer::after_millis(1).await;
+        if CLOCK_ACTIVE.load(Ordering::Acquire) {
+            EMBASSY_HEARTBEATS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg_attr(feature = "background-embassy-experimental", embassy_executor::task)]
+async fn panel_off_app(
+    mut serial: Uart<'static, Blocking>,
+    mut first: Framebuffer<'static>,
+    mut second: Framebuffer<'static>,
+) {
+    let client = DisplayClient::new(&DISPLAY);
+    first = queued_roundtrip(&client, first, 0).await;
+    second = queued_roundtrip(&client, second, 1).await;
+    let _ = writeln!(
+        serial,
+        "PANEL-OFF cross-core queue/cancel passed; worker never polled"
+    );
+    let start = cycles();
+    let mut previous = start;
+    let mut previous_active = false;
+    let mut samples = 0u32;
+    let mut max_gap = 0u32;
+    CLOCK_READY.store(true, Ordering::Release);
+    while !CLOCK_DONE.load(Ordering::Acquire) {
+        let now = cycles();
+        assert!(now.wrapping_sub(start) < 2_400_000_000);
+        let active = CLOCK_ACTIVE.load(Ordering::Acquire);
+        if active {
+            samples += 1;
+            if previous_active {
+                max_gap = max_gap.max(now.wrapping_sub(previous));
+            }
+        }
+        previous = now;
+        previous_active = active;
+        app_tick(now).await;
+    }
+    let count = CLOCK_SAMPLES.load(Ordering::Relaxed);
+    let latency = CLOCK_MAX_CYCLES.load(Ordering::Relaxed);
+    let backwards = CLOCK_BACKWARDS.load(Ordering::Relaxed);
+    let _ = writeln!(
+        serial,
+        "CLOCK PRO samples={count} max_cycles={latency} backwards={backwards}"
+    );
+    let _ = writeln!(serial, "CLOCK APP samples={samples} max_gap_cycles={max_gap}");
+    assert!(count > 0 && latency > 0 && !backwards && samples >= 2 && max_gap > 0);
+    #[cfg(feature = "background-embassy-experimental")]
+    {
+        let beats = EMBASSY_HEARTBEATS.load(Ordering::Relaxed);
+        let _ = writeln!(serial, "CLOCK EMBASSY independent_heartbeats={beats}");
+        assert!(beats >= 2);
+    }
+    let _ = writeln!(serial, "PANEL-OFF clock probe passed; no scan");
+    // Retain both owners and never arm a refresh in this build.
+    core::hint::black_box((&first, &second));
+    loop {
+        app_tick(cycles()).await;
     }
 }
 
@@ -376,8 +506,11 @@ fn refresh(
     }
 }
 
-fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
-    let ptr = await_region();
+fn acquire_frames(
+    serial: &mut Uart<'static, Blocking>,
+    layout: Layout,
+    ptr: *mut u8,
+) -> (Framebuffer<'static>, Framebuffer<'static>) {
     if ptr.is_null() {
         let _ = writeln!(serial, "FAIL: PRO rejected PSRAM capacity");
         panic!();
@@ -407,9 +540,9 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
     // SAFETY: PRO completed its second exclusive verification and released
     // ownership permanently via READY. The regions are disjoint, initialized,
     // cache-line aligned, and never borrowed again through raw pointers.
-    let mut first =
+    let first =
         Framebuffer::new(unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) }).unwrap();
-    let mut second = Framebuffer::new(unsafe {
+    let second = Framebuffer::new(unsafe {
         core::slice::from_raw_parts_mut(ptr.add(layout.second), FRAME_BYTES)
     })
     .unwrap();
@@ -419,18 +552,43 @@ fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
         first.as_bytes().as_ptr() as usize,
         second.as_bytes().as_ptr() as usize
     );
+    (first, second)
+}
+
+#[cfg(feature = "background-embassy-experimental")]
+fn app_embassy(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
+    assert!(RunLevel::current().is_thread());
+    let level = RunLevel::try_from(3).unwrap();
+    // SAFETY: elevate only this CPU in thread mode during panel-off PSRAM
+    // startup, without taking any scheduler/critical-section lock. Timer
+    // and context-switch interrupts cannot run during the IRAM wait;
+    // level 4 remains available to the HAL workaround. Restore exactly the
+    // prior level before acquiring frames or entering the executor.
+    let previous = unsafe { RunLevel::change(level) };
+    let ptr = await_region();
+    unsafe { RunLevel::change(previous) };
+    let (first, second) = acquire_frames(&mut serial, layout, ptr);
+    // SAFETY: APP alone initializes and uses this static once per boot.
+    // The executor never returns and PRO never accesses it.
+    let executor = unsafe { &mut *(&raw mut APP_EXECUTOR) };
+    executor.run(|spawner| {
+        spawner.spawn(heartbeat().unwrap());
+        spawner.spawn(panel_off_app(serial, first, second).unwrap());
+    })
+}
+
+#[cfg(not(feature = "background-embassy-experimental"))]
+fn app(mut serial: Uart<'static, Blocking>, layout: Layout) -> ! {
+    let ptr = await_region();
+    let (mut first, mut second) = acquire_frames(&mut serial, layout, ptr);
     let client = DisplayClient::new(&DISPLAY);
     if !POWERED_BUILD {
-        first = queued_roundtrip(&client, first, 0);
-        second = queued_roundtrip(&client, second, 1);
-        let _ = writeln!(
-            serial,
-            "PANEL-OFF cross-core queue/cancel passed; worker never polled"
-        );
-        // Keep both unique frame owners alive; no powered command in this ELF.
-        core::hint::black_box((&first, &second));
+        // With bare-metal app_tick every await is synchronous. No executor
+        // notifications or scheduler APIs are used in this control.
+        let mut service = core::pin::pin!(panel_off_app(serial, first, second));
+        let mut cx = Context::from_waker(Waker::noop());
         loop {
-            core::hint::spin_loop();
+            assert!(service.as_mut().poll(&mut cx).is_pending());
         }
     }
 
@@ -502,8 +660,10 @@ fn main() -> ! {
     let revision = esp_hal::efuse::chip_revision();
     let _ = writeln!(
         serial,
-        "Background experiment: powered_build={POWERED_BUILD}, revision={}.{}",
-        revision.major, revision.minor
+        "Background experiment: powered_build={POWERED_BUILD}, embassy_app={}, revision={}.{}",
+        cfg!(feature = "background-embassy-experimental"),
+        revision.major,
+        revision.minor
     );
     if revision.major != 3 || revision.minor != 1 {
         let _ = writeln!(serial, "FAIL: restricted to ESP32 v3.1");
@@ -560,15 +720,28 @@ fn main() -> ! {
     let mut worker = DisplayWorker::new(board, &DISPLAY).unwrap();
     rtc.rwdt.feed();
 
-    let mut cpu_control = CpuControl::new(p.CPU_CTRL);
     // SAFETY: one startup per boot; the static stack is never otherwise
-    // accessed. Keep the guard alive for the lifetime of the program.
+    // accessed. Keep the bare-metal guard alive; the RTOS owns its guard.
     let stack = unsafe { &mut *(&raw mut APP_STACK) };
-    // Only the blocking UART moves; the board/controller, clock and RTC WDT
-    // stay exclusively on PRO. No UART interrupt is installed.
+    // Only the blocking UART moves; board/controller and RTC WDT stay on
+    // PRO. No UART interrupt is installed.
+    #[cfg(not(feature = "background-embassy-experimental"))]
+    let mut cpu_control = CpuControl::new(p.CPU_CTRL);
+    #[cfg(not(feature = "background-embassy-experimental"))]
     let _guard = cpu_control
         .start_app_core(stack, move || app(serial, layout))
         .unwrap();
+    #[cfg(feature = "background-embassy-experimental")]
+    {
+        // TIMG1 timer0 belongs to the scheduler on APP. The separate TIMG1
+        // WDT remains HAL-owned, and TIMG0 LACT is not reconfigured.
+        let timg1 = TimerGroup::new(p.TIMG1);
+        esp_rtos::start_on_second_core_only(p.CPU_CTRL, timg1.timer0, stack, move || {
+            app_embassy(serial, layout)
+        });
+        // From here PRO does not call any esp-rtos/Embassy API, including
+        // waking tasks. DISPLAY was constructed in polling-only mode.
+    }
     if !wait_for(&STARTED) {
         FAILED.store(true, Ordering::Release);
         panic!();
@@ -621,6 +794,7 @@ fn main() -> ! {
         // Real zero-copy handoff through DisplayClient, but no worker poll,
         // no refresh, no bias. Only the two queued-cancel rounds are accepted.
         panel_off_owner(ptr as usize, layout);
+        probe_clock();
         loop {
             rtc.rwdt.feed();
             delay.delay_millis(100);

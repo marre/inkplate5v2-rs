@@ -53,9 +53,13 @@ jobs:
           cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/panel-off.elf
       - name: Build gated background refresh experiment (compile only)
         run: cargo build --release --example background_demo --features background-powered-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Preserve gated background refresh ELF
+        run: cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/powered-compile-only.elf
+      - name: Build panel-off APP-only Embassy experiment
+        run: cargo build --release --example background_demo --features background-embassy-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Record exact background experiment builds
         run: |
-          cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/powered-compile-only.elf
+          cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/embassy-panel-off.elf
           git rev-parse HEAD > background-evidence/source.txt
           rustc --version --verbose > background-evidence/toolchain.txt
           cp Cargo.lock background-evidence/
@@ -65,6 +69,8 @@ jobs:
           readelf -W -s powered-compile-only.elf > powered.symbols.txt
           readelf -W -S panel-off.elf > panel-off.sections.txt
           readelf -W -S powered-compile-only.elf > powered.sections.txt
+          readelf -W -s embassy-panel-off.elf > embassy.symbols.txt
+          readelf -W -S embassy-panel-off.elf > embassy.sections.txt
       - uses: actions/upload-artifact@v4
         with:
           name: background-experiment-builds

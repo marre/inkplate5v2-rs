@@ -7,7 +7,7 @@ authorizes a new exact-build validation. No default changes.
 
 ## Execution choice
 
-Start with two bare-metal core-local loops, no RTOS or second executor.
+Start with two bare-metal core-local loops, no RTOS or second executor in the initial control.
 PRO retains the initialized board/controller, GPIO34 affinity, synchronous
 scan, SystemClock (LACT) and independent RTC WDT. APP owns the blocking UART,
 two Gray4 frames and the existing DisplayClient. Only the blocking UART
@@ -63,6 +63,53 @@ fault stops new requests, no APP watchdog feeding, no automatic reset or
 containment claim. Preserve existing PGOOD checks, waveform, 1911 us
 producer window, 2120 us slots, 16 MHz CL and 500 ms dwell.
 
+## APP-only Embassy candidate (panel-off only)
+
+The pinned [esp-rtos 0.5.0 source](https://github.com/esp-rs/esp-hal/blob/esp-hal-v1.3.0/esp-rtos/src/lib.rs)
+provides `start_on_second_core_only`: APP owns the scheduler and its
+thread-mode Embassy executor, while PRO stays bare-metal. It explicitly
+forbids calling RTOS APIs from PRO (including waking an APP task), because
+the scheduler lock masks interrupts and spins. It also excludes esp-radio
+Wi-Fi/BLE and automatic light sleep. Do not start a second scheduler or
+register APP executor wakers in DisplayShared; `new_polling()` enforces
+the latter. APP polls the existing command/completion slots using a
+local Embassy timer and a separate heartbeat task; PRO never enters
+esp-rtos after startup. No powered variant of this scheduler experiment
+is permitted (combining the two features is a compile-time error).
+
+Startup: TIMG1 timer0 is assigned to APP's scheduler; HAL owns TIMG1 WDT
+and level-4 interrupt 24. The scheduler starts APP before PSRAM detection,
+then its sole main thread raises the **local** run level to 3 using HAL
+`RunLevel::change`, enters the existing IRAM handshake, and restores the
+previous level after REGION is published. This masks APP scheduler/normal
+interrupts while PRO changes PSRAM mapping without holding a global lock;
+level 4 remains available for the HAL workaround. Only after mapping and
+two-way memory verification does APP start its Embassy executor.
+The boot path and IRAM wait placement require exact-ELF inspection and
+hardware confirmation; do not assume all ROM/HAL startup interactions
+are qualified. No cache disabling, flash, radio, or sleep is supported.
+TIMG1 timer0 and WDT coexistence and actual workaround activation must be
+checked with #103 before this variant is even considered for a routed
+logic-only scan. The powered candidate remains bare-metal.
+
+A specific new risk is visible in the pinned
+[HAL time source](https://github.com/esp-rs/esp-hal/blob/esp-hal-v1.3.0/esp-hal/src/time.rs#L773-L800):
+`Instant::now` reads TIMG0 LACT using a shared RawMutex around its latch.
+Embassy's timer driver uses this same clock on APP. Even with no
+cross-core wakers, PRO's deadline/Delay reads may wait on an APP-held
+clock lock; if APP stalls while owning that lock, progress is not bounded.
+The panel-off builds therefore run a common one-second contention probe
+after the two frame handoffs. PRO brackets each HAL clock read using
+local CCOUNT, paced at up to 100 kHz; report sample count, worst cycles
+and monotonicity. APP reports poll progress and worst consecutive-sample
+gap, and the Embassy variant also requires an independent heartbeat task
+to advance. Divide cycles by 240 for microseconds. The bare-metal control
+does not use LACT on APP. This is a microbenchmark, not a measured
+producer bound, actual scan or replacement for #103. Require a later
+logic-only scan under qualified scheduler/timer load and a separate
+decision before adding powered Embassy support. No preemptive same-core
+shared-state callers or interrupt-executor clients are supported.
+
 ## Builds and staged evidence
 
 Panel-off build, after #103 startup/mapping gate and explicit permission
@@ -74,8 +121,19 @@ cargo +esp build --release --example background_demo --features background-exper
 
 Record exact source/lock/ELF hashes and serial logs. Select one per boot:
 INIT EVENODD SAME, INIT EVENODD SPLIT, INIT LOWHIGH SAME, INIT LOWHIGH SPLIT.
-Require preflight Idle, memory handoff pass and PANEL-OFF cross-core queue/cancel pass.
-Reset between selections. This does not substitute for #103 memory, IRQ,
+Require preflight Idle, memory handoff pass, PANEL-OFF cross-core
+queue/cancel pass and PANEL-OFF clock probe pass. Reset between selections.
+
+The separately compiled APP-only scheduler control is also panel-off:
+
+```sh
+cargo +esp build --release --example background_demo --features background-embassy-experimental --target xtensa-esp32-none-elf -Zbuild-std=core
+```
+
+Record the same mapping/placement and clock measurements as the
+bare-metal control, plus independent Embassy heartbeat progress.
+Do not flash until #103 startup/mapping gate and startup/ELF audit have
+been assessed; do not arm panel power with this feature. This does not substitute for #103 memory, IRQ,
 deadline, fixture and logic-only evidence; it does not arm bias.
 
 The separately gated powered-capable ELF is compiled by CI solely to

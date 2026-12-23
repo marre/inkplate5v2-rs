@@ -22,6 +22,8 @@ diagnostics = ["demo"]
 background-experimental = ["demo"]
 # Build gate for explicit, separately authorized powered validation after #103.
 background-powered-experimental = ["background-experimental"]
+# APP-only esp-rtos/Embassy contention experiment, panel-off only.
+background-embassy-experimental = ["background-experimental", "embassy"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",

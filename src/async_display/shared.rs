@@ -1255,12 +1255,8 @@ mod polling_tests {
 
     unsafe fn drop_noop(_: *const ()) {}
 
-    static VTABLE: RawWakerVTable = RawWakerVTable::new(
-        clone_forbidden,
-        wake_forbidden,
-        wake_forbidden,
-        drop_noop,
-    );
+    static VTABLE: RawWakerVTable =
+        RawWakerVTable::new(clone_forbidden, wake_forbidden, wake_forbidden, drop_noop);
 
     #[test]
     fn polling_mode_never_registers_wakers_or_consumes_on_wait_error() {
