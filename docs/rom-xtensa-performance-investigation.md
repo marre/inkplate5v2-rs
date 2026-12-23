@@ -1,4 +1,4 @@
-# ROM and Xtensa performance opportunities
+# ROM performance and Xtensa diagnostic opportunities
 
 Status: investigation plan, not measured performance or a proposed change to
 the supported scan engine. Target: classic ESP32 WROVER-E, esp-hal 1.3.0.
@@ -17,14 +17,38 @@ Faster encoding/copying may primarily increase deadline headroom rather
 than shorten a fixed-rate scan. Do not equate a microbenchmark win with
 a faster full refresh, or reduce mandatory shutdown dwell to claim a gain.
 
+## Separate the three investigation tracks
+
+- **esp-rom-sys — potential performance improvement:** verify the actual
+  classic ESP32 ROM exports, compare against existing Rust/compiler and HAL
+  implementations, and measure only plausible candidates.
+- **xtensa-lx — diagnostics and maintainability:** the crate is maintained
+  in the esp-hal monorepo (the old standalone repository is archived).
+  esp-hal 1.3.0 already uses xtensa-lx 0.13-compatible infrastructure.
+  The crate provides low-level CPU register/instruction wrappers, not
+  accelerated copying, SIMD or image encoding. Review existing CPU-specific
+  assembly for equivalence to maintained wrappers, especially CCOUNT, core
+  identification and stack/program-counter access for diagnostics (#112).
+  Prefer documented public HAL interfaces, then existing correct local
+  helpers; consider a direct dependency only for a demonstrated gap.
+  Do not depend on hidden HAL reexports. Inspect generated assembly and
+  IRAM placement before replacing a helper; an identical instruction is
+  not a performance improvement. Leave interrupt, timer-compare, stack
+  modification and startup/exception ownership with HAL/runtime.
+- **Encoder code generation — independent optimization:** inspect Rust/LLVM
+  output and benchmark isolated packing candidates only if measurements
+  identify a remaining bottleneck. Do not attribute these improvements to
+  xtensa-lx.
+
 ## Candidate inventory
 
 | Candidate | Potential value | First check |
 | --- | --- | --- |
 | ROM memory copy/fill routines | Improve detached frame staging, repeated patterns or internal DMA slot preparation | Verify actual ESP32 ROM symbols and ABI in resolved esp-rom-sys/ESP-IDF link inputs; compare with the compiler's existing copy/fill lowering |
-| Xtensa cycle counter | Lower measurement overhead; characterize refill/handoff distributions | Compare existing counter/timer helpers with xtensa-lx and emitted instructions |
-| CPU/core identification and barriers | Replace local architecture-specific unsafe code when equivalent | Audit compiler vs hardware ordering, core ownership, cache behavior and generated code |
-| Xtensa-specific packing | Reduce instructions per pixel for the LUT encoder | Inspect current optimized assembly, then evaluate small isolated alternatives only if an actual bottleneck remains |
+| Xtensa cycle counter | Precise diagnostics and maintained wrapper; not an assumed speedup | Prefer existing HAL/public helper, compare emitted instructions and measurement overhead |
+| CPU/core identification | Replace local architecture-specific unsafe code when equivalent | Check HAL interfaces first, then xtensa-lx processor ID semantics and generated code |
+| Existing barriers (independent audit) | Preserve DMA publication and ordering correctness | Audit compiler vs hardware ordering; do not assume xtensa-lx provides a replacement |
+| Rust/compiler packing (independent of either crate) | Reduce instructions per pixel for the LUT encoder | Inspect current optimized assembly, then evaluate small isolated alternatives only if an actual bottleneck remains |
 | ROM CRC/checksum | Potentially speed detached test/evidence integrity checks | Compare against existing implementation only where checksum semantics match; not a scan optimization |
 
 These are candidates, not claims that a given ROM routine is exported or
@@ -102,5 +126,7 @@ No performance result or hardware qualification is asserted by this plan.
 - [esp-rom-sys](https://docs.rs/esp-rom-sys/)
 - [esp-hal ROM API](https://docs.rs/esp-hal/1.3.0/esp_hal/rom/)
 - [xtensa-lx](https://docs.rs/xtensa-lx/)
+- [xtensa-lx source at esp-hal 1.3.0](https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.3.0/xtensa-lx/src)
+- [CCOUNT implementation at esp-hal 1.3.0](https://github.com/esp-rs/esp-hal/blob/esp-hal-v1.3.0/xtensa-lx/src/timer.rs)
 - [ESP-IDF performance guidance](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-guides/performance/speed.html)
-- [Engineering history](../HISTORY.md), #86, #90, #103, #110, #113.
+- [Engineering history](../HISTORY.md), #86, #90, #103, #110, #112, #113.
