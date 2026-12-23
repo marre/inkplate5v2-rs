@@ -879,7 +879,7 @@ fn polling_worker_executes_real_lifecycle_while_other_thread_renders() {
                 let rejected = client.submit_refresh(second).unwrap_err();
                 assert_eq!(rejected.reason(), super::RequestErrorReason::Busy);
                 second = rejected.into_frame();
-                release.send(()).unwrap();
+                proceed.send(()).unwrap();
                 finish.recv_timeout(timeout).unwrap();
 
                 let completion = client.try_take_completion(id).unwrap();
