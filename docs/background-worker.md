@@ -23,11 +23,13 @@ is short-held, not proof of bounded acquisition if a peer stalls. Waker
 callbacks are outside it; phase publication uses a separate atomic and does
 not wait on a peer-held lock during scan entry. ScanComplete uses a
 nonblocking lock attempt and is deferred to terminal publication when
-contended, so the owner can continue cleanup. The candidate uses only
-polling/no-op wakers; arbitrary preemptive runtime waker behavior and
-terminal-lock progress after peer failure are still qualification limits. Real RTOS/Embassy placement must be separately
-audited, including scheduler preemption, IPC, wakers, timer ownership,
-and ISR timing; do not infer support from this example.
+contended, so the owner can continue cleanup. The candidate constructs `DisplayShared::new_polling()` and uses only
+polling. This prevents accidental registration or invocation of foreign
+executor wakers; async waiters return an explicit error. Terminal-lock
+progress after peer failure remains a qualification limit. Real RTOS/Embassy
+placement must be separately audited, including scheduler preemption, IPC,
+timer ownership, shared clock locking and ISR timing; do not infer support
+from this example.
 
 APP is started before Psram::new and waits in IRAM with internal atomics.
 Both mappings use automatic full 4 MiB detection, 40 MHz requested PSRAM,

@@ -37,7 +37,7 @@ const HALF: usize = CAPACITY / 2;
 const TICK_CYCLES: u32 = 240_000;
 const POWERED_BUILD: bool = cfg!(feature = "background-powered-experimental");
 
-static DISPLAY: DisplayShared = DisplayShared::new();
+static DISPLAY: DisplayShared = DisplayShared::new_polling();
 static mut APP_STACK: Stack<16384> = Stack::new();
 static REGION: AtomicPtr<u8> = AtomicPtr::new(core::ptr::null_mut());
 static STARTED: AtomicBool = AtomicBool::new(false);

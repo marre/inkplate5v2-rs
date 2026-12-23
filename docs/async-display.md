@@ -190,6 +190,19 @@ waiter or `try_take_completion`; if the ID is unknown/expired it returns
 consume frames or completions. `dropped_events()` and `busy_rejects()` expose
 the bounded-ring/admission counters.
 
+### Polling-only notification policy (experimental #90)
+
+`DisplayShared::new_polling()` preserves the same command, event and retained
+completion slots but never clones, registers or invokes executor wakers on
+either side. The owner explicitly polls its worker even while idle. The
+client uses `status()`, `try_take_completion(id)` and `try_next_event()`;
+both async waiter futures fail immediately with `WaitError::PollingOnly`
+without consuming a ready result. An APP-only Embassy executor can await its
+own timer between these synchronous polls without giving PRO an Embassy
+waker. The ordinary `DisplayShared::new()` and existing Embassy example
+retain the original notification behavior. This is a notification policy,
+not qualification of shared PSRAM, scheduling or display timing.
+
 ## Validation and limitations
 
 Host tests with a manual fake clock/wait driver and the lifecycle mocks cover:

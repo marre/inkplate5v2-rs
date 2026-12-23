@@ -781,3 +781,128 @@ fn phase_is_visible_during_synchronous_scan() {
         OperationOutcome::Ready
     );
 }
+
+#[test]
+fn polling_worker_executes_real_lifecycle_while_other_thread_renders() {
+    use super::OperationId;
+    use std::{sync::mpsc, thread, time::Duration};
+
+    // The real WorkerCore runs its real RefreshMachine against the existing
+    // mock bus/scan. Pause at the first scan-time clock read, not before
+    // command acceptance or after completion, to deterministically exercise
+    // concurrent client activity during synchronous scan.
+    struct ScanBarrierClock<'a> {
+        clock: FakeClock,
+        client: DisplayClient<'a>,
+        last: Cell<Option<OperationId>>,
+        entered: mpsc::Sender<OperationId>,
+        proceed: mpsc::Receiver<()>,
+    }
+
+    impl DisplayClock for ScanBarrierClock<'_> {
+        fn now_ms(&self) -> u64 {
+            if let DisplayStatus::Busy {
+                id,
+                phase: DisplayPhase::Scan,
+            } = self.client.status()
+                && self.last.get() != Some(id)
+            {
+                self.last.set(Some(id));
+                self.entered.send(id).unwrap();
+                self.proceed.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            self.clock.now_ms()
+        }
+
+        fn now_us(&self) -> u64 {
+            self.clock.now_us()
+        }
+    }
+
+    for fail_scan in [false, true] {
+        let shared = DisplayShared::new_polling();
+        let client = DisplayClient::new(&shared);
+        let (start, started) = mpsc::channel::<()>();
+        let (entered, scan) = mpsc::channel::<OperationId>();
+        let (proceed, release) = mpsc::channel::<()>();
+        let (finished, finish) = mpsc::channel::<()>();
+        let timeout = Duration::from_secs(5);
+        let rounds = if fail_scan { 1 } else { 2 };
+
+        thread::scope(|scope| {
+            let shared = &shared;
+            scope.spawn(move || {
+                let event = Cell::new(None);
+                let time = Rc::new(RefCell::new(TimeInner::default()));
+                let mut optical = MockOptical::new(&event);
+                if fail_scan {
+                    optical.fail = Some(Fail::Rows);
+                }
+                let controller = new_controller(optical, Bus::new(&event), &time);
+                let clock = ScanBarrierClock {
+                    clock: FakeClock {
+                        inner: time.clone(),
+                    },
+                    client: DisplayClient::new(shared),
+                    last: Cell::new(None),
+                    entered,
+                    proceed: release,
+                };
+                let mut core = WorkerCore::new(controller, shared);
+                let mut wait = FakeWait {
+                    inner: time.clone(),
+                };
+                let mut worker = Box::pin(core.run(&mut wait, &clock));
+                poll_worker_once(&mut worker, Waker::noop());
+                for _ in 0..rounds {
+                    started.recv_timeout(timeout).unwrap();
+                    drive_to_idle(&mut worker, Waker::noop(), &time, exact);
+                    finished.send(()).unwrap();
+                }
+            });
+
+            let mut first = framebuffer(0x55);
+            let mut second = framebuffer(0xaa);
+            for round in 0..rounds {
+                let value = 0x55 + round as u8;
+                first.as_bytes_mut().fill(value);
+                let address = first.as_bytes().as_ptr() as usize;
+                let id = client.submit_refresh(first).unwrap();
+                start.send(()).unwrap();
+                assert_eq!(scan.recv_timeout(timeout).unwrap(), id);
+                assert!(matches!(
+                    client.cancel(id),
+                    Err(AbortError::UnsupportedPhase(DisplayPhase::Scan))
+                ));
+                assert!(client.try_take_completion(id).is_none());
+                second.as_bytes_mut().fill(!value);
+                let rejected = client.submit_refresh(second).unwrap_err();
+                assert_eq!(rejected.reason(), super::RequestErrorReason::Busy);
+                second = rejected.into_frame();
+                release.send(()).unwrap();
+                finish.recv_timeout(timeout).unwrap();
+
+                let completion = client.try_take_completion(id).unwrap();
+                if fail_scan {
+                    assert!(matches!(
+                        completion.outcome(),
+                        OperationOutcome::Fault { .. }
+                    ));
+                    assert!(completion.diagnostic_report().is_some());
+                    assert!(matches!(client.status(), DisplayStatus::Faulted { .. }));
+                } else {
+                    assert_eq!(completion.outcome(), OperationOutcome::Ready);
+                    let summary = completion.summary().unwrap();
+                    assert_eq!(summary.frames, 58);
+                    assert_eq!(summary.blocks, 319);
+                    assert_eq!(client.status(), DisplayStatus::Idle);
+                }
+                first = completion.into_parts().2.unwrap();
+                assert_eq!(first.as_bytes().as_ptr() as usize, address);
+                assert!(first.as_bytes().iter().all(|&byte| byte == value));
+                assert!(second.as_bytes().iter().all(|&byte| byte == !value));
+                core::mem::swap(&mut first, &mut second);
+            }
+        });
+    }
+}

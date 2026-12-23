@@ -341,7 +341,9 @@ mod target {
         }
 
         /// Long-lived worker loop. Must be polled by an executor/task; an
-        /// abandoned executor makes no progress. Dropping the worker does not
+        /// abandoned executor makes no progress. With polling-only shared
+        /// storage the caller must explicitly poll even when no work is
+        /// pending; no waker is registered. Dropping the worker does not
         /// perform or await cleanup.
         pub async fn run<W: DisplayWait>(&mut self, wait: &mut W, clock: &impl DisplayClock) {
             self.core.run(wait, clock).await
