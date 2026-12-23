@@ -77,7 +77,11 @@ fn main() -> ! {
     // Sole application UART0 transmitter; no competing text/command driver.
     // Early HAL messages before this point are discarded by esp-log.
     esp_log::init_uart!(p);
-    defmt::info!("Panel-off logging smoke; initialize={}; state={}", result, board.state());
+    defmt::info!(
+        "Panel-off logging smoke; initialize={}; state={}",
+        result,
+        board.state()
+    );
     defmt::info!(
         "Synthetic formatting samples: {}; {}; {}",
         BufferError { actual: 0 },
@@ -93,7 +97,10 @@ fn main() -> ! {
         },
     );
     let (_, capacity) = psram.raw_parts();
-    defmt::info!("PSRAM capacity: {=usize} bytes; no scan requested", capacity);
+    defmt::info!(
+        "PSRAM capacity: {=usize} bytes; no scan requested",
+        capacity
+    );
 
     // Stay idle; do not enable bias or scan even if serial input is received.
     loop {
