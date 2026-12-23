@@ -156,3 +156,47 @@ APP stack, shared lock, atomics and HAL handler. No powered fault injection.
 If any mode misses guard/margin or cannot establish ownership, reject it.
 No promotion to public typed profile until #91; #86 extends to real
 application/Wi-Fi and long endurance. No scope/analog/physical claims.
+
+## Offline acceptance tooling
+
+CI now runs synthetic positive/negative evidence tests and screens
+critical symbol placement for each ELF (internal startup wait, HAL
+level-4 handler and state, APP stack, shared storage and handshake
+atomics; APP executor and pender for the scheduler variant). This is
+not a reachable-call or stack-high-water proof. Archives record the
+actual checked-out source commit/tree/parents and requested PR head
+separately: GitHub's PR workflow normally builds the synthetic merge
+commit, not the literal PR head. Preserve these files, lock and SHA256
+with the capture. A run associated with a head is not by itself proof
+of the flashed binary's identity.
+
+Use one complete fresh boot log per mapping/placement/variant. From the
+repository root, for example:
+
+```sh
+python3 docs/evidence/background/check_background.py bare.log --variant bare --mapping LowHigh --placement split
+python3 docs/evidence/background/check_background.py embassy.log --variant embassy --mapping LowHigh --placement split
+```
+
+Record all eight panel-off combinations (two variants, two mappings,
+two placements), compare matched clock-read maxima and APP progress,
+and retain #103's separate runtime audit and qualification evidence.
+No clock-gap threshold is inferred from synthetic tests. After explicit
+powered authorization only, capture three commands (normal, invert,
+normal repeat) using one workload (IDLE or RENDER) in one fresh boot:
+
+```sh
+python3 docs/evidence/background/check_background.py powered-render.log --variant powered --mapping LowHigh --placement split --load render
+```
+
+The parser requires ordered operation identities, alternating addresses,
+unchanged frame bytes, Idle/Ready, progress, complete summaries and
+event order. It screens the existing 58-frame/319-block shape,
+positive margin, refill below 1911 us, late <=20 us and handoff <=250 us,
+and zero in-row/settle transactions; these are screening criteria, not
+permission to relax the transport's original guards. Logs with resets,
+failures, dropped events, missing or inconsistent results are rejected.
+Do not infer physical safety or optical quality from the parser. Attach
+operator acceptance and same-build comparison, including the #88
+single-core baseline and applicable #103 control. The powered candidate
+has no Embassy support.

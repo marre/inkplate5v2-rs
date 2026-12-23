@@ -19,6 +19,7 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features diagnostics
+      - run: python3 -m unittest discover -s docs/evidence/background -p 'test_*.py'
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -61,6 +62,9 @@ jobs:
         run: |
           cp target/xtensa-esp32-none-elf/release/examples/background_demo background-evidence/embassy-panel-off.elf
           git rev-parse HEAD > background-evidence/source.txt
+          git rev-parse HEAD^{tree} > background-evidence/tree.txt
+          git show -s --format=%P HEAD > background-evidence/parents.txt
+          printf '%s\n' '${{ github.event.pull_request.head.sha || github.sha }}' > background-evidence/requested-head.txt
           rustc --version --verbose > background-evidence/toolchain.txt
           cp Cargo.lock background-evidence/
           cd background-evidence
@@ -71,6 +75,11 @@ jobs:
           readelf -W -S powered-compile-only.elf > powered.sections.txt
           readelf -W -s embassy-panel-off.elf > embassy.symbols.txt
           readelf -W -S embassy-panel-off.elf > embassy.sections.txt
+      - name: Audit background experiment RAM placement
+        run: |
+          for variant in panel-off powered embassy; do
+            python3 docs/evidence/background/check_elf.py "$variant" "background-evidence/$variant.symbols.txt" | tee "background-evidence/$variant.placement.txt"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: background-experiment-builds

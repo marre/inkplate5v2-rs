@@ -472,6 +472,13 @@ fn refresh(
             let valid = completed == id
                 && frame.as_bytes().as_ptr() as usize == address
                 && verify_chart(&frame, inverted);
+            // Log the requested chart/load only after terminal completion:
+            // serial writes must not add traffic during the measured scan.
+            let _ = writeln!(
+                serial,
+                "REQUEST id={} inverted={inverted} render={render}",
+                id.get()
+            );
             let _ = writeln!(
                 serial,
                 "RESULT id={} {outcome:?} address={address:#x} unchanged={valid} status={:?}",
@@ -501,6 +508,13 @@ fn refresh(
                 && scan_ticks >= 2
                 && scan_max_gap != 0
                 && (!render || scan_rows != 0);
+            let _ = writeln!(
+                serial,
+                "VERDICT id={} accepted={ok} dropped_events={} busy_rejects={}",
+                id.get(),
+                client.dropped_events(),
+                client.busy_rejects()
+            );
             return (frame, ok);
         }
         // Sample at about 1 kHz when render work is cheaper; no shared lock
