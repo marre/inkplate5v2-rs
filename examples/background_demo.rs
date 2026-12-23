@@ -19,6 +19,8 @@ use core::{
     task::{Context, Poll, Waker},
 };
 use embedded_hal::delay::DelayNs;
+#[cfg(not(feature = "background-embassy-experimental"))]
+use esp_hal::system::CpuControl;
 use esp_hal::{
     Blocking,
     clock::CpuClock,
@@ -30,8 +32,6 @@ use esp_hal::{
     time::{Duration, Instant},
     uart::{Config, Uart},
 };
-#[cfg(not(feature = "background-embassy-experimental"))]
-use esp_hal::system::CpuControl;
 #[cfg(feature = "background-embassy-experimental")]
 use esp_hal::{interrupt::RunLevel, timer::timg::TimerGroup};
 use inkplate5v2::{
@@ -404,7 +404,10 @@ async fn panel_off_app(
         serial,
         "CLOCK PRO samples={count} max_cycles={latency} backwards={backwards}"
     );
-    let _ = writeln!(serial, "CLOCK APP samples={samples} max_gap_cycles={max_gap}");
+    let _ = writeln!(
+        serial,
+        "CLOCK APP samples={samples} max_gap_cycles={max_gap}"
+    );
     assert!(count > 0 && latency > 0 && !backwards && samples >= 2 && max_gap > 0);
     #[cfg(feature = "background-embassy-experimental")]
     {
