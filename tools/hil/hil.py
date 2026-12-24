@@ -63,8 +63,7 @@ def unique(lines, pattern, message, start=0):
     return matches[0]
 
 
-def screen(lines, case):
-    command = CASES[case]
+def screen_boot(lines):
     banner, _ = unique(lines, re.escape(BANNER), "expected exactly one application boot")
     # Require the leading reset record; reject all later ROM markers even
     # when capture was truncated before another application banner.
@@ -80,6 +79,12 @@ def screen(lines, case):
     first, _ = unique(lines, r"PSRAM probe passed: 460800 bytes, mask 85, APP=false", "missing first memory probe", mapping+1)
     second, _ = unique(lines, r"PSRAM probe passed: 460800 bytes, mask 170, APP=false", "missing second memory probe", first+1)
     prompt, _ = unique(lines, r"Commands: STATUS.*ARM LOGIC NORMAL.*ARM LOGIC INVERT.*", "missing diagnostics prompt", second+1)
+    return prompt
+
+
+def screen(lines, case):
+    command = CASES[case]
+    prompt = screen_boot(lines)
     sent, _ = unique(lines, re.escape(">>> " + command), "missing or repeated recorded command", prompt+1)
     sent_lines = [line for line in lines if line.startswith(">>> ")]
     require(all(line in (">>> STATUS", ">>> INIT IRQ", ">>> INIT POLLED", ">>> " + command) for line in sent_lines),
@@ -116,9 +121,13 @@ def manifest(args):
     sha = git("rev-parse", "HEAD")
     require(sha == args.source, "source SHA differs")
     require(digest(args.lock) == digest(args.repo / "Cargo.lock"), "lock does not match checkout")
+    build_id = args.build_id
+    require(build_id is None or re.fullmatch(r"[0-9a-f]{32}", build_id),
+            "build ID must be 32 lowercase hex digits")
     return {"source_sha": sha, "dirty": False, "elf": str(args.elf.resolve()),
             "elf_sha256": digest(args.elf), "lock_sha256": digest(args.lock),
-            "features": "diagnostics", "running_firmware_identity_verified": False,
+            "features": "hil" if build_id else "diagnostics",
+            "build_id": build_id, "running_firmware_identity_verified": False,
             "warning": "File hashes only; the manifest does not prove which ELF is running or that the file was built from this checkout."}
 
 
@@ -136,6 +145,7 @@ def main():
     identity.add_argument("--source", required=True)
     identity.add_argument("--elf", type=Path, required=True)
     identity.add_argument("--lock", type=Path, required=True)
+    identity.add_argument("--build-id", help="Unique ID embedded in opt-in HIL firmware")
     args = parser.parse_args()
     try:
         if args.action == "list":
