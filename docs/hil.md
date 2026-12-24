@@ -75,7 +75,9 @@ reading or sending anything. It uses a fresh 128-bit operation nonce:
 - Firmware: `HIL/1 READY <case> <nonce> <source> <lock> <build> Idle`.
 - Only after exact identity, case, nonce and state match, host sends
   `HIL RUN <case> <nonce>`. Firmware requires the same case/nonce as its
-  single-use pending challenge; any invalid/intervening command clears it.
+  single-use pending challenge within two seconds; any invalid/intervening
+  command clears it. The host also bounds identity/operation transmission
+  to two seconds, inside the overall session deadline.
 - Firmware announces `HIL/1 BEGIN <case> <nonce>`, executes the existing
   logic-only check, prints its unchanged human report/terminal marker and
   `HIL/1 END <case> <nonce> OK` (or ERROR). The host checks both structured

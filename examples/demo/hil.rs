@@ -81,7 +81,7 @@ pub enum Outcome {
 
 #[derive(Default)]
 pub struct Session {
-    pending: Option<Challenge>,
+    pending: Option<(Challenge, u64)>,
 }
 
 impl Session {
@@ -91,7 +91,7 @@ impl Session {
 
     /// Consumes any previous challenge even if the request is malformed.
     /// The caller must pass false for missing build identity or non-Idle.
-    pub fn accept(&mut self, input: &[u8], ready: bool) -> Outcome {
+    pub fn accept(&mut self, input: &[u8], ready: bool, now_ms: u64) -> Outcome {
         let previous = self.pending.take();
         if !ready {
             return Outcome::Reject;
@@ -119,12 +119,18 @@ impl Session {
             return Outcome::Reject;
         };
         let challenge = Challenge { case, nonce };
+        let current = previous.is_some_and(|(prior, started)| {
+            prior == challenge
+                && now_ms
+                    .checked_sub(started)
+                    .is_some_and(|elapsed| elapsed < 2_000)
+        });
         match action {
             Some("IDENT") => {
-                self.pending = Some(challenge);
+                self.pending = Some((challenge, now_ms));
                 Outcome::Ready(challenge)
             }
-            Some("RUN") if previous == Some(challenge) => Outcome::Run(challenge),
+            Some("RUN") if current => Outcome::Run(challenge),
             _ => Outcome::Reject,
         }
     }
@@ -140,15 +146,15 @@ mod tests {
     #[test]
     fn exact_case_nonce_and_single_use() {
         let mut session = Session::default();
-        assert_eq!(session.accept(RUN, true), Outcome::Reject);
-        let Outcome::Ready(challenge) = session.accept(IDENT, true) else {
+        assert_eq!(session.accept(RUN, true, 1), Outcome::Reject);
+        let Outcome::Ready(challenge) = session.accept(IDENT, true, 0) else {
             panic!("valid identity request was rejected");
         };
         assert_eq!(challenge.case.command(), b"ARM LOGIC NORMAL");
         assert_eq!(challenge.case.name(), "logic-normal");
         assert_eq!(challenge.nonce(), "0123456789abcdef0123456789abcdef");
-        assert_eq!(session.accept(RUN, true), Outcome::Run(challenge));
-        assert_eq!(session.accept(RUN, true), Outcome::Reject);
+        assert_eq!(session.accept(RUN, true, 1), Outcome::Run(challenge));
+        assert_eq!(session.accept(RUN, true, 1), Outcome::Reject);
     }
 
     #[test]
@@ -161,19 +167,34 @@ mod tests {
             b"HIL RUN logic-normal \xff",
         ] {
             let mut session = Session::default();
-            assert!(matches!(session.accept(IDENT, true), Outcome::Ready(_)));
-            assert_eq!(session.accept(invalid, true), Outcome::Reject);
-            assert_eq!(session.accept(RUN, true), Outcome::Reject);
+            assert!(matches!(session.accept(IDENT, true, 0), Outcome::Ready(_)));
+            assert_eq!(session.accept(invalid, true, 1), Outcome::Reject);
+            assert_eq!(session.accept(RUN, true, 1), Outcome::Reject);
         }
         let mut session = Session::default();
-        assert_eq!(session.accept(IDENT, false), Outcome::Reject);
-        assert!(matches!(session.accept(IDENT, true), Outcome::Ready(_)));
-        assert_eq!(session.accept(RUN, false), Outcome::Reject);
-        assert_eq!(session.accept(RUN, true), Outcome::Reject);
-        assert!(matches!(session.accept(IDENT, true), Outcome::Ready(_)));
+        assert_eq!(session.accept(IDENT, false, 0), Outcome::Reject);
+        assert!(matches!(session.accept(IDENT, true, 0), Outcome::Ready(_)));
+        assert_eq!(session.accept(RUN, false, 1), Outcome::Reject);
+        assert_eq!(session.accept(RUN, true, 1), Outcome::Reject);
+        assert!(matches!(session.accept(IDENT, true, 0), Outcome::Ready(_)));
         session.invalidate();
-        assert_eq!(session.accept(RUN, true), Outcome::Reject);
-        assert_eq!(Session::default().accept(RUN, true), Outcome::Reject);
+        assert_eq!(session.accept(RUN, true, 1), Outcome::Reject);
+        assert_eq!(Session::default().accept(RUN, true, 1), Outcome::Reject);
+    }
+
+    #[test]
+    fn expired_or_regressed_clock_consumes_challenge() {
+        let mut session = Session::default();
+        for rejected in [99, 2_100, u64::MAX] {
+            assert!(matches!(
+                session.accept(IDENT, true, 100),
+                Outcome::Ready(_)
+            ));
+            assert_eq!(session.accept(RUN, true, rejected), Outcome::Reject);
+            assert_eq!(session.accept(RUN, true, 101), Outcome::Reject);
+        }
+        assert!(matches!(session.accept(IDENT, true, 100), Outcome::Ready(_)));
+        assert!(matches!(session.accept(RUN, true, 2_099), Outcome::Run(_)));
     }
 
     #[test]

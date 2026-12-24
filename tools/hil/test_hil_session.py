@@ -45,7 +45,8 @@ RECORD = {
 
 
 class FakeTransport:
-    def __init__(self, boot=BOOT, identity=None, run=None, partial_write=False):
+    def __init__(self, boot=BOOT, identity=None, run=None, partial_write=False,
+                 identity_delay=0):
         self.pending = bytearray(boot)
         self.clock = 0.0
         self.writes = []
@@ -54,6 +55,7 @@ class FakeTransport:
         self.run = run or (lambda line: line)
         self.partial_write = partial_write
         self.disconnected = False
+        self.identity_delay = identity_delay
 
     def now(self):
         return self.clock
@@ -61,6 +63,10 @@ class FakeTransport:
     def read(self, size, timeout):
         self.read_count += 1
         assert size > 0 and timeout > 0
+        if len(self.writes) == 1 and self.identity_delay > 0:
+            self.identity_delay -= timeout
+            self.clock += timeout
+            return b""
         if self.disconnected and not self.pending:
             raise OSError("fake disconnect")
         if not self.pending:
@@ -202,6 +208,13 @@ class SessionTests(unittest.TestCase):
                     self.execute(transport)
                 self.assertEqual(len(transport.writes), 2)
                 self.assertIn(b"HIL/1 READY", self.rx.getvalue())
+
+    def test_late_identity_cannot_authorize_run(self):
+        transport = FakeTransport(identity_delay=2.1)
+        with self.assertRaises(ValueError):
+            self.execute(transport)
+        self.assertEqual(len(transport.writes), 1)
+        self.assertNotIn(b"HIL RUN", self.tx.getvalue())
 
     def test_disconnect_and_partial_write_stop(self):
         for transport, writes, exception in (

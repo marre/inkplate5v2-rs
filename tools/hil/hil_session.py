@@ -14,6 +14,7 @@ from typing import Protocol
 from hil import BANNER, CASES, Capture, ERROR, RESET, digest, require, screen, screen_boot
 
 DEADLINE_SECONDS = 10.0
+CHALLENGE_SECONDS = 2.0
 POLL_SECONDS = 0.1
 TERMINAL_QUIET_SECONDS = 0.25
 
@@ -65,8 +66,8 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
     deadline = clock() + DEADLINE_SECONDS
     capture = Capture()
 
-    def remaining():
-        seconds = deadline - clock()
+    def remaining(limit=deadline):
+        seconds = min(limit, deadline) - clock()
         require(seconds > 0, "HIL session deadline exceeded")
         return seconds
 
@@ -80,9 +81,10 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
         remaining()
         return chunk
 
-    def phase(start, marker, *, boot=False):
+    def phase(start, marker, *, boot=False, limit=deadline):
         while True:
-            read_chunk(min(POLL_SECONDS, remaining()))
+            read_chunk(min(POLL_SECONDS, remaining(limit)))
+            remaining(limit)
             new = capture.lines[start:]
             require(not any(ERROR.search(line) or line.startswith("Invalid ")
                             or line.startswith("Preflight failed")
@@ -98,12 +100,12 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
                         "unexpected output after phase marker")
                 return new
 
-    def send(command):
+    def send(command, limit=deadline):
         data = (command + "\n").encode("ascii")
         _save(raw_tx, data)
-        require(transport.write(data, remaining()) == len(data),
+        require(transport.write(data, remaining(limit)) == len(data),
                 "partial serial command write; inspect before further action")
-        remaining()
+        remaining(limit)
 
     # Nothing transmitted until a complete, supported fresh boot is observed.
     boot = phase(0, lambda line: line.startswith("HIL/"), boot=True)
@@ -118,14 +120,15 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
             "missing independent watchdog evidence")
 
     start = len(capture.lines)
-    send(f"HIL IDENT {case} {nonce}")
-    ready = phase(start, lambda line: line.startswith("HIL/"))
+    challenge_deadline = min(deadline, clock() + CHALLENGE_SECONDS)
+    send(f"HIL IDENT {case} {nonce}", challenge_deadline)
+    ready = phase(start, lambda line: line.startswith("HIL/"), limit=challenge_deadline)
     expected = (f"HIL/1 READY {case} {nonce} {record['source_sha']} "
                 f"{record['lock_sha256']} {record['build_id']} Idle")
     require(ready == [expected], "unexpected firmware identity/case/nonce/state")
 
     start = len(capture.lines)
-    send(f"HIL RUN {case} {nonce}")
+    send(f"HIL RUN {case} {nonce}", challenge_deadline)
     report = phase(start, lambda line: line.startswith(("HIL/1 END", "HIL/1 REJECT")))
     require(len(report) == 4 and report[0] == f"HIL/1 BEGIN {case} {nonce}"
             and report[-1] == f"HIL/1 END {case} {nonce} OK",

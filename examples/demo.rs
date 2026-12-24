@@ -242,6 +242,8 @@ fn main() -> ! {
     #[cfg(feature = "hil")]
     let mut hil_session = hil::Session::default();
     #[cfg(feature = "hil")]
+    let hil_started = esp_hal::time::Instant::now();
+    #[cfg(feature = "hil")]
     if hil_identity.is_some() {
         let _ = writeln!(serial, "HIL/1 AVAILABLE");
     }
@@ -277,6 +279,7 @@ fn main() -> ! {
                         match hil_session.accept(
                             command,
                             hil_identity.is_some() && board.state() == BoardState::Idle,
+                            hil_started.elapsed().as_millis(),
                         ) {
                             hil::Outcome::Ready(challenge) => {
                                 if let Some(identity) = hil_identity {
