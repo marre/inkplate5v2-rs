@@ -440,12 +440,12 @@ fn main() -> ! {
                             let _ = writeln!(serial, "Logic check is terminal; reset required");
                             #[cfg(feature = "hil")]
                             if let Some(challenge) = hil_operation {
-                                let status = if result.is_ok() && board.state() == BoardState::Faulted
-                                {
-                                    "OK"
-                                } else {
-                                    "ERROR"
-                                };
+                                let status =
+                                    if result.is_ok() && board.state() == BoardState::Faulted {
+                                        "OK"
+                                    } else {
+                                        "ERROR"
+                                    };
                                 let _ = writeln!(
                                     serial,
                                     "HIL/1 END {} {} {status}",
