@@ -193,7 +193,10 @@ mod tests {
             assert_eq!(session.accept(RUN, true, rejected), Outcome::Reject);
             assert_eq!(session.accept(RUN, true, 101), Outcome::Reject);
         }
-        assert!(matches!(session.accept(IDENT, true, 100), Outcome::Ready(_)));
+        assert!(matches!(
+            session.accept(IDENT, true, 100),
+            Outcome::Ready(_)
+        ));
         assert!(matches!(session.accept(RUN, true, 2_099), Outcome::Run(_)));
     }
 
