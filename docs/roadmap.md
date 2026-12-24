@@ -65,7 +65,9 @@
   against the 1,911 us producer window and 250 us final async margin, and a
   supported-resource/go-no-go decision. No default multicore promotion.
 - Issue #90: background execution during the synchronous ~1.5 s scan;
-  reuse the #88 worker API. Issue #86: powered regression of the final
+  reuse the #88 worker API. The unqualified dedicated-core candidate and
+  build gates are described in [background worker](background-worker.md).
+  Issue #86: powered regression of the final
   refactored blocking path (only panel-off evidence recorded for that ELF),
   endurance and realistic application/Wi-Fi coexistence.
 - ED052TC4 XSTL hold upper bound conflict: requires scope measurement or

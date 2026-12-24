@@ -9,7 +9,7 @@ use core::{
     future::{Future, poll_fn},
     ops::{Deref, DerefMut},
     pin::Pin,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
     task::{Context, Poll, Waker},
 };
 
@@ -28,15 +28,16 @@ impl OperationId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
 pub enum DisplayPhase {
-    Queued,
-    PowerUp,
-    BiasRamp,
-    Scan,
-    ScanComplete,
-    Shutdown,
-    FaultCleanup,
-    Recover,
+    Queued = 0,
+    PowerUp = 1,
+    BiasRamp = 2,
+    Scan = 3,
+    ScanComplete = 4,
+    Shutdown = 5,
+    FaultCleanup = 6,
+    Recover = 7,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,6 +132,8 @@ pub enum AbortError {
 pub enum WaitError {
     Expired,
     TooManyWaiters,
+    /// This shared instance uses polling, not executor notifications.
+    PollingOnly,
 }
 
 pub const FAILURE_REPORT_CAPACITY: usize = 2048;
@@ -356,7 +359,7 @@ impl WaitRegistry {
         }
     }
 
-    fn register(&mut self, waker: &Waker) -> Option<WaiterHandle> {
+    fn register(&mut self, waker: &mut Option<Waker>) -> Option<WaiterHandle> {
         let slot = self.slots.iter().position(|slot| slot.token.is_none())?;
         self.next_token = self.next_token.wrapping_add(1);
         if self.next_token == 0 {
@@ -364,28 +367,29 @@ impl WaitRegistry {
         }
         let token = self.next_token;
         self.slots[slot].token = Some(token);
-        self.slots[slot].waker = Some(waker.clone());
+        core::mem::swap(&mut self.slots[slot].waker, waker);
         Some(WaiterHandle { slot, token })
     }
 
-    fn refresh(&mut self, handle: WaiterHandle, waker: &Waker) -> bool {
+    fn refresh(&mut self, handle: WaiterHandle, waker: &mut Option<Waker>) -> bool {
         let Some(slot) = self.slots.get_mut(handle.slot) else {
             return false;
         };
         if slot.token != Some(handle.token) {
             return false;
         }
-        slot.waker = Some(waker.clone());
+        core::mem::swap(&mut slot.waker, waker);
         true
     }
 
-    fn unregister(&mut self, handle: WaiterHandle) {
+    fn unregister(&mut self, handle: WaiterHandle) -> Option<Waker> {
         if let Some(slot) = self.slots.get_mut(handle.slot)
             && slot.token == Some(handle.token)
         {
             slot.token = None;
-            slot.waker = None;
+            return slot.waker.take();
         }
+        None
     }
 
     fn take_wakers(&mut self) -> [Option<Waker>; MAX_CONCURRENT_WAITERS] {
@@ -404,7 +408,7 @@ struct SharedState {
     event_head: usize,
     event_len: usize,
     next_id: u32,
-    active: Option<(OperationId, DisplayPhase)>,
+    active: Option<OperationId>,
     sticky_fault: Option<bool>,
     worker_waker: Option<Waker>,
     completion_waiters: WaitRegistry,
@@ -466,8 +470,7 @@ impl SharedState {
     }
 
     fn pending_id(&self, id: OperationId) -> bool {
-        self.command.as_ref().is_some_and(|cmd| cmd.id() == id)
-            || self.active.is_some_and(|(active, _)| active == id)
+        self.command.as_ref().is_some_and(|cmd| cmd.id() == id) || self.active == Some(id)
     }
 }
 
@@ -489,6 +492,13 @@ impl<T> SpinLock<T> {
             locked: AtomicBool::new(false),
             value: UnsafeCell::new(value),
         }
+    }
+
+    fn try_lock(&self) -> Option<SpinGuard<'_, T>> {
+        self.locked
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| SpinGuard { lock: self })
     }
 
     fn lock(&self) -> SpinGuard<'_, T> {
@@ -541,12 +551,34 @@ impl<T> Drop for SpinGuard<'_, T> {
 /// frame.
 pub struct DisplayShared {
     inner: SpinLock<SharedState>,
+    // Only the exclusive worker publishes phase. Keeping this separate
+    // avoids a peer-held lock or executor callback at scan boundaries.
+    active_phase: AtomicU32,
+    polling_only: bool,
 }
 
 impl DisplayShared {
     pub const fn new() -> Self {
+        Self::with_polling(false)
+    }
+
+    /// Construct storage for a manually polled owner and clients.
+    ///
+    /// Neither the worker nor clients register executor wakers in this
+    /// mode. Poll the worker regularly, and use `try_take_completion`,
+    /// `try_next_event` and `status` on clients. Awaiting a completion or
+    /// event future returns `WaitError::PollingOnly` without consuming it.
+    /// This avoids calling another core's scheduler through a waker.
+    /// It does not qualify multicore memory, scheduling or hardware timing.
+    pub const fn new_polling() -> Self {
+        Self::with_polling(true)
+    }
+
+    const fn with_polling(polling_only: bool) -> Self {
         Self {
             inner: SpinLock::new(SharedState::new()),
+            active_phase: AtomicU32::new(DisplayPhase::Queued as u32),
+            polling_only,
         }
     }
 
@@ -569,27 +601,39 @@ impl DisplayShared {
             Command::Refresh { .. } => DisplayPhase::PowerUp,
             Command::Recover { .. } => DisplayPhase::Recover,
         };
-        state.active = Some((command.id(), phase));
+        self.update_phase(phase);
+        state.active = Some(command.id());
         Some(command)
     }
 
-    pub(super) fn update_phase(&self, id: OperationId, phase: DisplayPhase) {
-        let (wake, _) = {
-            let mut state = self.inner.lock();
-            if state.active.is_some_and(|(active, _)| active == id) {
-                state.active = Some((id, phase));
-                let wake = self.take_wake(&mut state);
-                (wake, ())
-            } else {
-                (WakeSet::none(), ())
-            }
-        };
-        self.wake_all(wake);
+    pub(super) fn update_phase(&self, phase: DisplayPhase) {
+        // Sole writer: the worker after taking a command. No lock, waker
+        // or external memory access at a synchronous scan phase boundary.
+        self.active_phase.store(phase as u32, Ordering::Release);
     }
 
-    pub(super) fn publish_scan_complete(&self, id: OperationId) {
+    fn phase(&self) -> DisplayPhase {
+        match self.active_phase.load(Ordering::Acquire) {
+            0 => DisplayPhase::Queued,
+            1 => DisplayPhase::PowerUp,
+            2 => DisplayPhase::BiasRamp,
+            3 => DisplayPhase::Scan,
+            4 => DisplayPhase::ScanComplete,
+            5 => DisplayPhase::Shutdown,
+            6 => DisplayPhase::FaultCleanup,
+            7 => DisplayPhase::Recover,
+            // Only update_phase stores to the atomic, using the enum above.
+            _ => unreachable!("invalid internal display phase"),
+        }
+    }
+
+    /// A peer holding the state lock must not delay the owner's cleanup.
+    /// On contention, the caller retains this event until terminal publication.
+    pub(super) fn publish_scan_complete(&self, id: OperationId) -> bool {
         let wake = {
-            let mut state = self.inner.lock();
+            let Some(mut state) = self.inner.try_lock() else {
+                return false;
+            };
             state.push_event(DisplayEvent::ScanComplete { id });
             WakeSet {
                 worker: None,
@@ -598,6 +642,7 @@ impl DisplayShared {
             }
         };
         self.wake_all(wake);
+        true
     }
 
     pub(super) fn finish_refresh(
@@ -607,10 +652,14 @@ impl DisplayShared {
         frame: Framebuffer<'static>,
         summary: Option<RefreshSummary>,
         diagnostic_report: Option<FailureReport>,
+        scan_complete_deferred: bool,
     ) {
         let wake = {
             let mut state = self.inner.lock();
             state.active = None;
+            if scan_complete_deferred {
+                state.push_event(DisplayEvent::ScanComplete { id });
+            }
             let event = match outcome {
                 OperationOutcome::Ready => DisplayEvent::Ready { id },
                 OperationOutcome::Fault {
@@ -668,11 +717,13 @@ impl DisplayShared {
     }
 
     fn poll_work(&self, waker: &Waker) -> Poll<()> {
+        // Clone before locking; the swapped-out waker drops after the guard.
+        let mut replacement = (!self.polling_only).then(|| waker.clone());
         let mut state = self.inner.lock();
         if state.command.is_some() {
             Poll::Ready(())
         } else {
-            state.worker_waker = Some(waker.clone());
+            core::mem::swap(&mut state.worker_waker, &mut replacement);
             Poll::Pending
         }
     }
@@ -687,12 +738,18 @@ impl DisplayShared {
         registration: &mut Option<WaiterHandle>,
         waker: &Waker,
     ) -> Poll<Result<Completion, WaitError>> {
+        if self.polling_only {
+            return Poll::Ready(Err(WaitError::PollingOnly));
+        }
+        let mut replacement = Some(waker.clone());
         let mut state = self.inner.lock();
         if state.completion.as_ref().is_some_and(|c| c.id == id) {
-            if let Some(handle) = registration.take() {
-                state.completion_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.completion_waiters.unregister(handle));
             let completion = state.completion.take();
+            drop(state);
+            drop(retired);
             return Poll::Ready(match completion {
                 Some(completion) => Ok(completion),
                 None => Err(WaitError::Expired),
@@ -700,8 +757,8 @@ impl DisplayShared {
         }
         if state.pending_id(id) {
             let registered = match *registration {
-                Some(handle) => state.completion_waiters.refresh(handle, waker),
-                None => match state.completion_waiters.register(waker) {
+                Some(handle) => state.completion_waiters.refresh(handle, &mut replacement),
+                None => match state.completion_waiters.register(&mut replacement) {
                     Some(handle) => {
                         *registration = Some(handle);
                         true
@@ -714,9 +771,11 @@ impl DisplayShared {
             }
             Poll::Pending
         } else {
-            if let Some(handle) = registration.take() {
-                state.completion_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.completion_waiters.unregister(handle));
+            drop(state);
+            drop(retired);
             Poll::Ready(Err(WaitError::Expired))
         }
     }
@@ -726,16 +785,22 @@ impl DisplayShared {
         registration: &mut Option<WaiterHandle>,
         waker: &Waker,
     ) -> Poll<Result<DisplayEvent, WaitError>> {
+        if self.polling_only {
+            return Poll::Ready(Err(WaitError::PollingOnly));
+        }
+        let mut replacement = Some(waker.clone());
         let mut state = self.inner.lock();
         if let Some(event) = state.pop_event() {
-            if let Some(handle) = registration.take() {
-                state.event_waiters.unregister(handle);
-            }
+            let retired = registration
+                .take()
+                .and_then(|handle| state.event_waiters.unregister(handle));
+            drop(state);
+            drop(retired);
             return Poll::Ready(Ok(event));
         }
         let registered = match *registration {
-            Some(handle) => state.event_waiters.refresh(handle, waker),
-            None => match state.event_waiters.register(waker) {
+            Some(handle) => state.event_waiters.refresh(handle, &mut replacement),
+            None => match state.event_waiters.register(&mut replacement) {
                 Some(handle) => {
                     *registration = Some(handle);
                     true
@@ -750,11 +815,13 @@ impl DisplayShared {
     }
 
     fn unregister_completion(&self, handle: WaiterHandle) {
-        self.inner.lock().completion_waiters.unregister(handle);
+        let retired = self.inner.lock().completion_waiters.unregister(handle);
+        drop(retired);
     }
 
     fn unregister_event(&self, handle: WaiterHandle) {
-        self.inner.lock().event_waiters.unregister(handle);
+        let retired = self.inner.lock().event_waiters.unregister(handle);
+        drop(retired);
     }
 }
 
@@ -827,9 +894,12 @@ impl<'s> DisplayClient<'s> {
             let mut state = self.shared.inner.lock();
             if state.completion.as_ref().is_some_and(|c| c.id == id) {
                 (Err(AbortError::AlreadyCompleted), WakeSet::none())
-            } else if let Some((active, phase)) = state.active {
+            } else if let Some(active) = state.active {
                 if active == id {
-                    (Err(AbortError::UnsupportedPhase(phase)), WakeSet::none())
+                    (
+                        Err(AbortError::UnsupportedPhase(self.shared.phase())),
+                        WakeSet::none(),
+                    )
                 } else {
                     (Err(AbortError::UnknownOperation), WakeSet::none())
                 }
@@ -867,8 +937,11 @@ impl<'s> DisplayClient<'s> {
 
     pub fn status(&self) -> DisplayStatus {
         let state = self.shared.inner.lock();
-        if let Some((id, phase)) = state.active {
-            DisplayStatus::Busy { id, phase }
+        if let Some(id) = state.active {
+            DisplayStatus::Busy {
+                id,
+                phase: self.shared.phase(),
+            }
         } else if let Some(command) = &state.command {
             DisplayStatus::Busy {
                 id: command.id(),
@@ -973,5 +1046,267 @@ impl Drop for EventWaiter<'_> {
         if let Some(handle) = self.registration.take() {
             self.shared.unregister_event(handle);
         }
+    }
+}
+
+#[cfg(test)]
+mod cross_core_tests {
+    use super::*;
+    use crate::FRAME_BYTES;
+    use core::task::{RawWaker, RawWakerVTable};
+    use std::{boxed::Box, sync::mpsc, thread, time::Duration, vec};
+
+    static SHARED: DisplayShared = DisplayShared::new();
+
+    fn check_unlocked(data: *const ()) {
+        assert_eq!(data, (&raw const SHARED).cast());
+        assert!(!SHARED.inner.locked.load(Ordering::Relaxed));
+    }
+
+    unsafe fn clone_waker(data: *const ()) -> RawWaker {
+        check_unlocked(data);
+        RawWaker::new(data, &VTABLE)
+    }
+
+    unsafe fn callback(data: *const ()) {
+        check_unlocked(data);
+    }
+
+    static VTABLE: RawWakerVTable = RawWakerVTable::new(clone_waker, callback, callback, callback);
+
+    #[test]
+    fn waker_callbacks_are_outside_shared_lock() {
+        // SAFETY: data points to a static object; all vtable callbacks are
+        // thread-safe, own no resources and validate the same pointer.
+        let waker = unsafe { Waker::from_raw(RawWaker::new((&raw const SHARED).cast(), &VTABLE)) };
+        let client = DisplayClient::new(&SHARED);
+        let mut event = core::pin::pin!(client.wait_event());
+        let mut cx = Context::from_waker(&waker);
+        assert!(event.as_mut().poll(&mut cx).is_pending());
+        assert!(event.as_mut().poll(&mut cx).is_pending());
+        assert!(SHARED.poll_work(&waker).is_pending());
+        assert!(SHARED.poll_work(&waker).is_pending());
+        let frame = Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let id = client.submit_refresh(frame).unwrap();
+        let mut completion = core::pin::pin!(client.wait_completion(id));
+        assert!(completion.as_mut().poll(&mut cx).is_pending());
+        assert!(completion.as_mut().poll(&mut cx).is_pending());
+        assert!(client.cancel(id).unwrap().is_some());
+        assert!(completion.as_mut().poll(&mut cx).is_ready());
+        assert!(event.as_mut().poll(&mut cx).is_ready());
+        {
+            let mut waiter = core::pin::pin!(client.wait_event());
+            assert!(waiter.as_mut().poll(&mut cx).is_pending());
+        }
+    }
+
+    #[test]
+    fn two_threads_exchange_two_frames_without_copying() {
+        let shared = DisplayShared::new();
+        let client = DisplayClient::new(&shared);
+        let mut first =
+            Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let mut second =
+            Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let (send, receive) = mpsc::channel::<(OperationId, usize, u8)>();
+        let (scanned, scan_done) = mpsc::channel::<()>();
+        let (release, released) = mpsc::channel::<()>();
+        let (finished, finish) = mpsc::channel::<()>();
+        let timeout = Duration::from_secs(5);
+
+        thread::scope(|scope| {
+            let shared = &shared;
+            scope.spawn(move || {
+                for _ in 0..16 {
+                    let (id, address, value) = receive.recv_timeout(timeout).unwrap();
+                    let Some(Command::Refresh { id: actual, frame }) = shared.take_command() else {
+                        panic!("expected refresh command");
+                    };
+                    assert_eq!(actual, id);
+                    assert_eq!(frame.as_bytes().as_ptr() as usize, address);
+                    shared.update_phase(DisplayPhase::Scan);
+                    assert!(frame.as_bytes().iter().all(|&byte| byte == value));
+                    scanned.send(()).unwrap();
+                    released.recv_timeout(timeout).unwrap();
+                    assert!(frame.as_bytes().iter().all(|&byte| byte == value));
+                    assert!(shared.publish_scan_complete(id));
+                    shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None, false);
+                    finished.send(()).unwrap();
+                }
+            });
+
+            for value in 0..16u8 {
+                first.as_bytes_mut().fill(value);
+                let address = first.as_bytes().as_ptr() as usize;
+                let id = client.submit_refresh(first).unwrap();
+                send.send((id, address, value)).unwrap();
+                scan_done.recv_timeout(timeout).unwrap();
+                assert_eq!(
+                    client.status(),
+                    DisplayStatus::Busy {
+                        id,
+                        phase: DisplayPhase::Scan,
+                    }
+                );
+                assert!(matches!(
+                    client.cancel(id),
+                    Err(AbortError::UnsupportedPhase(DisplayPhase::Scan))
+                ));
+                assert!(client.try_take_completion(id).is_none());
+                second.as_bytes_mut().fill(!value);
+                let rejected = client.submit_refresh(second).unwrap_err();
+                assert_eq!(rejected.reason(), RequestErrorReason::Busy);
+                second = rejected.into_frame();
+                release.send(()).unwrap();
+                finish.recv_timeout(timeout).unwrap();
+                let completion = client.try_take_completion(id).unwrap();
+                assert_eq!(completion.outcome(), OperationOutcome::Ready);
+                first = completion.into_parts().2.unwrap();
+                assert_eq!(first.as_bytes().as_ptr() as usize, address);
+                assert!(first.as_bytes().iter().all(|&byte| byte == value));
+                core::mem::swap(&mut first, &mut second);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+    use std::{sync::mpsc, thread, time::Duration};
+
+    #[test]
+    fn worker_can_publish_phase_while_peer_holds_state_lock() {
+        let shared = DisplayShared::new();
+        thread::scope(|scope| {
+            let held = shared.inner.lock();
+            let (send, receive) = mpsc::channel();
+            let shared = &shared;
+            scope.spawn(move || {
+                shared.update_phase(DisplayPhase::Scan);
+                send.send(()).unwrap();
+            });
+            let completed = receive.recv_timeout(Duration::from_secs(5)).is_ok();
+            // Always release the guard before joining, even on regression.
+            drop(held);
+            assert!(completed, "phase publication waited on the peer lock");
+        });
+        assert_eq!(shared.phase(), DisplayPhase::Scan);
+    }
+}
+
+#[cfg(test)]
+mod deferred_event_tests {
+    use super::*;
+    use crate::FRAME_BYTES;
+    use std::{boxed::Box, sync::mpsc, thread, time::Duration, vec};
+
+    #[test]
+    fn contended_scan_event_is_deferred_without_blocking_cleanup() {
+        let shared = DisplayShared::new();
+        let client = DisplayClient::new(&shared);
+        let frame = Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let id = client.submit_refresh(frame).unwrap();
+        let Some(Command::Refresh { frame, .. }) = shared.take_command() else {
+            panic!("expected active frame");
+        };
+        thread::scope(|scope| {
+            let held = shared.inner.lock();
+            let (send, receive) = mpsc::channel();
+            let shared = &shared;
+            scope.spawn(move || {
+                send.send(shared.publish_scan_complete(id)).unwrap();
+            });
+            let result = receive.recv_timeout(Duration::from_secs(5));
+            drop(held);
+            assert!(!result.unwrap());
+        });
+        assert!(client.try_next_event().is_none());
+        shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None, true);
+        assert_eq!(
+            client.try_next_event(),
+            Some(DisplayEvent::ScanComplete { id })
+        );
+        assert_eq!(client.try_next_event(), Some(DisplayEvent::Ready { id }));
+        assert!(client.try_next_event().is_none());
+        assert_eq!(
+            client.try_take_completion(id).unwrap().outcome(),
+            OperationOutcome::Ready
+        );
+    }
+}
+
+#[cfg(test)]
+mod polling_tests {
+    use super::*;
+    use crate::FRAME_BYTES;
+    use core::task::{RawWaker, RawWakerVTable};
+    use std::{boxed::Box, vec};
+
+    // The test fails if polling mode touches an executor callback, even
+    // while no command or completion is ready.
+    unsafe fn clone_forbidden(_: *const ()) -> RawWaker {
+        panic!("polling mode cloned a waker");
+    }
+
+    unsafe fn wake_forbidden(_: *const ()) {
+        panic!("polling mode invoked a waker");
+    }
+
+    unsafe fn drop_noop(_: *const ()) {}
+
+    static VTABLE: RawWakerVTable =
+        RawWakerVTable::new(clone_forbidden, wake_forbidden, wake_forbidden, drop_noop);
+
+    #[test]
+    fn polling_mode_never_registers_wakers_or_consumes_on_wait_error() {
+        let shared = DisplayShared::new_polling();
+        let client = DisplayClient::new(&shared);
+        // SAFETY: the raw waker owns no resources; callbacks are thread-safe
+        // and intentionally panic if the test invokes clone or wake.
+        let waker = unsafe { Waker::from_raw(RawWaker::new(core::ptr::null(), &VTABLE)) };
+        let mut cx = Context::from_waker(&waker);
+        assert!(shared.poll_work(&waker).is_pending());
+        assert!(shared.inner.lock().worker_waker.is_none());
+        let frame = Framebuffer::new(Box::leak(vec![0; FRAME_BYTES].into_boxed_slice())).unwrap();
+        let id = client.submit_refresh(frame).unwrap();
+        assert!(shared.poll_work(&waker).is_ready());
+        {
+            let mut waiter = core::pin::pin!(client.wait_completion(id));
+            assert!(matches!(
+                waiter.as_mut().poll(&mut cx),
+                Poll::Ready(Err(WaitError::PollingOnly))
+            ));
+            let mut event = core::pin::pin!(client.wait_event());
+            assert!(matches!(
+                event.as_mut().poll(&mut cx),
+                Poll::Ready(Err(WaitError::PollingOnly))
+            ));
+        }
+        let Some(Command::Refresh { frame, .. }) = shared.take_command() else {
+            panic!("expected active frame");
+        };
+        assert!(shared.publish_scan_complete(id));
+        shared.finish_refresh(id, OperationOutcome::Ready, frame, None, None, false);
+        let mut waiter = core::pin::pin!(client.wait_completion(id));
+        assert!(matches!(
+            waiter.as_mut().poll(&mut cx),
+            Poll::Ready(Err(WaitError::PollingOnly))
+        ));
+        let mut event = core::pin::pin!(client.wait_event());
+        assert!(matches!(
+            event.as_mut().poll(&mut cx),
+            Poll::Ready(Err(WaitError::PollingOnly))
+        ));
+        assert_eq!(
+            client.try_take_completion(id).unwrap().outcome(),
+            OperationOutcome::Ready
+        );
+        assert_eq!(
+            client.try_next_event(),
+            Some(DisplayEvent::ScanComplete { id })
+        );
+        assert_eq!(client.try_next_event(), Some(DisplayEvent::Ready { id }));
+        assert!(shared.poll_work(&waker).is_pending());
     }
 }
