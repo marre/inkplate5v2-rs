@@ -18,6 +18,8 @@ default = []
 esp32 = ["dep:esp-hal", "esp-hal/rt"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 diagnostics = ["demo"]
+# Opt-in versioned serial identity/session for the diagnostics demo only.
+hil = ["diagnostics"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",
