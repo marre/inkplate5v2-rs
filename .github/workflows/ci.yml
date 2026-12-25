@@ -39,6 +39,11 @@ jobs:
         run: cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build diagnostics demo
         run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build opt-in HIL diagnostics demo (compile only)
+        env:
+          INKPLATE_HIL_SOURCE: ${{ github.sha }}
+          INKPLATE_HIL_BUILD: "00000000000000000000000000000000"
+        run: INKPLATE_HIL_LOCK="$(sha256sum Cargo.lock | cut -d ' ' -f1)" cargo build --locked --release --example demo --features hil --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build Embassy compatibility demo
         run: cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build diagnostics Embassy demo
