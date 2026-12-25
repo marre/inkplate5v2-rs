@@ -19,6 +19,7 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features diagnostics
+      - run: python3 -m unittest discover -s docs/evidence/multicore -p 'test_*.py'
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -45,3 +46,23 @@ jobs:
         run: cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build Embassy async display demo
         run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build panel-off multicore probe
+        run: cargo build --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Record and audit multicore diagnostic ELF
+        run: |
+          mkdir -p multicore-artifact
+          cp target/xtensa-esp32-none-elf/release/examples/multicore_probe multicore-artifact/multicore_probe.elf
+          cp Cargo.lock multicore-artifact/
+          git rev-parse HEAD > multicore-artifact/source-sha.txt
+          rustc --version --verbose > multicore-artifact/toolchain.txt
+          cargo tree -e features --features diagnostics --target xtensa-esp32-none-elf > multicore-artifact/cargo-tree.txt
+          readelf -W -S multicore-artifact/multicore_probe.elf > multicore-artifact/sections.txt
+          readelf -W -s multicore-artifact/multicore_probe.elf > multicore-artifact/symbols.txt
+          (cd multicore-artifact && sha256sum Cargo.lock multicore_probe.elf > sha256.txt)
+          python3 docs/evidence/multicore/check_elf.py multicore-artifact/symbols.txt | tee multicore-artifact/placement.txt
+      - name: Archive exact multicore diagnostic build
+        uses: actions/upload-artifact@v4
+        with:
+          name: multicore-probe-${{ github.sha }}
+          path: multicore-artifact/
+          if-no-files-found: error
