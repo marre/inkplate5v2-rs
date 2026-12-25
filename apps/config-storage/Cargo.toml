@@ -5,8 +5,8 @@ edition = "2024"
 license = "Apache-2.0"
 publish = false
 
-# Standalone application: neither code generation nor the flash-driver
-# optimization profile is part of the BSP's default dependency graph.
+# Standalone application: configuration dependencies and code generation
+# remain outside the BSP's default dependency graph.
 [workspace]
 
 [dependencies]
@@ -42,5 +42,5 @@ debug = true
 lto = "fat"
 codegen-units = 1
 
-[profile.dev.package.esp-hal]
+[profile.dev]
 opt-level = 2

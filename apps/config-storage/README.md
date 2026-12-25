@@ -46,8 +46,11 @@ Validate application size, table and exact target capacity before adoption;
 all later flash and HIL commands must preserve the layout. No erase-all.
 
 The HAL cache-off path requires internal DRAM stack/bounce buffers and
-optimization level 2 or 3. This independent application uses release level 2;
-the existing display demo profiles are unchanged. The probe selects the
+optimization level 2 or 3. Both the root BSP repository and this standalone
+application use level 2 for dev and release (no per-package override).
+The former size-optimized display build is historical evidence; requalify
+logic-only timing, scan margins and powered refresh on the exact new release
+ELF before claiming equivalence. The probe selects the
 fail-closed other-core strategy. The bootloader region stages byte accesses
 through a 256-byte word-aligned DRAM buffer. No raw flash offsets in Store.
 
