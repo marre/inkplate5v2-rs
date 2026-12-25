@@ -25,6 +25,7 @@ The project aims to distribute its original code under Apache-2.0. Compatible th
 | [EPDPi fork PR #5](https://github.com/marre/epdpi/pull/5) | Hardware regression baseline, observed results | No source import authorized |
 | [FastEPD](https://github.com/bitbank2/FastEPD) | Candidate compatible algorithms or board support | Verify exact source revision and notices before reuse |
 | [esp-hal 1.3.0](https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.3.0) | Hardware dependency and documented interfaces | MIT OR Apache-2.0; crates.io checksum `e4674fd3…f88f`; no local patch |
+| [defmt 1.1.1](https://github.com/knurling-rs/defmt/blob/defmt-v1.1.1/defmt/Cargo.toml) | Optional portable formatting dependency | MIT OR Apache-2.0; no imported source or logger backend; transitive dependency audit before release |
 | [embedded-graphics](https://github.com/embedded-graphics/embedded-graphics) | Graphics interfaces | Audit version/license before adding |
 | [Soldered Inkplate Arduino library](https://github.com/SolderedElectronics/Inkplate-Arduino-library) | Hardware reference only | No code/table import authorized |
 | [Soldered Inkplate MicroPython](https://github.com/SolderedElectronics/Inkplate-micropython/tree/7496fca35f6ccce1acccb6efdf4bce5a15e42df9) | Waveform data; candidate hardware reference | MIT; waveform imported with original license notice |

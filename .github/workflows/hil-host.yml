@@ -1,0 +1,25 @@
+name: Offline HIL
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/hil/**'
+      - 'docs/evidence/async-display/device-logic-*.log'
+      - '.github/workflows/hil-host.yml'
+  pull_request:
+    paths:
+      - 'tools/hil/**'
+      - 'docs/evidence/async-display/device-logic-*.log'
+      - '.github/workflows/hil-host.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/hil/hil.py list
+      - run: python3 tools/hil/hil.py plan logic-normal
+      - run: python3 tools/hil/hil.py replay logic-normal docs/evidence/async-display/device-logic-normal.log
+      - run: python3 tools/hil/hil.py replay logic-invert docs/evidence/async-display/device-logic-invert.log
+      - run: python3 -m unittest discover -s tools/hil -p 'test_*.py'

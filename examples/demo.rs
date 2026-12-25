@@ -5,6 +5,10 @@
 #[path = "demo/pattern.rs"]
 mod pattern;
 
+#[cfg(feature = "hil")]
+#[path = "demo/hil.rs"]
+mod hil;
+
 use core::{fmt::Write, panic::PanicInfo};
 use esp_hal::{
     clock::CpuClock,
@@ -233,6 +237,20 @@ fn main() -> ! {
         "Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT"
     );
 
+    #[cfg(feature = "hil")]
+    let hil_identity = hil::Identity::from_env();
+    #[cfg(feature = "hil")]
+    let mut hil_session = hil::Session::default();
+    #[cfg(feature = "hil")]
+    let hil_started = esp_hal::time::Instant::now();
+    #[cfg(feature = "hil")]
+    if hil_identity.is_some() {
+        let _ = writeln!(serial, "HIL/1 AVAILABLE");
+    }
+
+    #[cfg(feature = "hil")]
+    let mut line = [0u8; 64];
+    #[cfg(not(feature = "hil"))]
     let mut line = [0u8; 32];
     let mut len = 0usize;
     let mut overflow = false;
@@ -251,9 +269,49 @@ fn main() -> ! {
         match byte[0] {
             b'\r' | b'\n' => {
                 if overflow {
+                    #[cfg(feature = "hil")]
+                    hil_session.invalidate();
                     let _ = writeln!(serial, "Invalid command");
                 } else if len != 0 {
-                    match &line[..len] {
+                    let command = &line[..len];
+                    #[cfg(feature = "hil")]
+                    let hil_operation = if command.starts_with(b"HIL ") {
+                        match hil_session.accept(
+                            command,
+                            hil_identity.is_some() && board.state() == BoardState::Idle,
+                            hil_started.elapsed().as_millis(),
+                        ) {
+                            hil::Outcome::Ready(challenge) => {
+                                if let Some(identity) = hil_identity {
+                                    let _ = writeln!(
+                                        serial,
+                                        "HIL/1 READY {} {} {} {} {} Idle",
+                                        challenge.case.name(),
+                                        challenge.nonce(),
+                                        identity.source,
+                                        identity.lock,
+                                        identity.build
+                                    );
+                                }
+                                len = 0;
+                                continue;
+                            }
+                            hil::Outcome::Run(challenge) => Some(challenge),
+                            hil::Outcome::Reject => {
+                                let _ = writeln!(serial, "HIL/1 REJECT");
+                                len = 0;
+                                continue;
+                            }
+                        }
+                    } else {
+                        hil_session.invalidate();
+                        None
+                    };
+                    #[cfg(feature = "hil")]
+                    let command = hil_operation
+                        .as_ref()
+                        .map_or(command, |challenge| challenge.case.command());
+                    match command {
                         b"STATUS" => {
                             let _ = writeln!(serial, "State: {:?}", board.state());
                         }
@@ -269,7 +327,7 @@ fn main() -> ! {
                             if board.state() == BoardState::Idle =>
                         {
                             rtc.rwdt.feed();
-                            let inverted = &line[..len] == b"ARM REFRESH INVERT";
+                            let inverted = command == b"ARM REFRESH INVERT";
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
                             let result = board.display().refresh(fb.as_frame());
@@ -297,7 +355,7 @@ fn main() -> ! {
                             if board.state() == BoardState::Idle =>
                         {
                             rtc.rwdt.feed();
-                            let inverted = &line[..len] == b"ARM PROFILED INVERT";
+                            let inverted = command == b"ARM PROFILED INVERT";
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
                             let result = board.display().refresh_profiled(fb.as_frame());
@@ -363,7 +421,16 @@ fn main() -> ! {
                             if board.state() == BoardState::Idle =>
                         {
                             rtc.rwdt.feed();
-                            let inverted = &line[..len] == b"ARM LOGIC INVERT";
+                            let inverted = command == b"ARM LOGIC INVERT";
+                            #[cfg(feature = "hil")]
+                            if let Some(challenge) = hil_operation {
+                                let _ = writeln!(
+                                    serial,
+                                    "HIL/1 BEGIN {} {}",
+                                    challenge.case.name(),
+                                    challenge.nonce()
+                                );
+                            }
                             pattern::draw(&mut fb, inverted);
                             let start = esp_hal::time::Instant::now();
                             let result = board.display().explicit_logic_check(fb.as_frame());
@@ -374,6 +441,21 @@ fn main() -> ! {
                                 board.state()
                             );
                             let _ = writeln!(serial, "Logic check is terminal; reset required");
+                            #[cfg(feature = "hil")]
+                            if let Some(challenge) = hil_operation {
+                                let status =
+                                    if result.is_ok() && board.state() == BoardState::Faulted {
+                                        "OK"
+                                    } else {
+                                        "ERROR"
+                                    };
+                                let _ = writeln!(
+                                    serial,
+                                    "HIL/1 END {} {} {status}",
+                                    challenge.case.name(),
+                                    challenge.nonce()
+                                );
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }
