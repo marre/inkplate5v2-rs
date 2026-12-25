@@ -1,0 +1,16 @@
+[package]
+name = "inkplate-hal-defmt-probe"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+autobins = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+inkplate5v2 = { path = "../..", features = ["esp32", "defmt"] }
+esp-hal = { version = "=1.3.0", features = ["esp32", "unstable", "defmt"] }
+defmt = "=1.1.1"
