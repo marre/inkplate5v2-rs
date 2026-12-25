@@ -9,6 +9,14 @@ Read [AGENTS.md](../AGENTS.md), [architecture](architecture.md),
 
 ## Environment and checks
 
+The repository and standalone configuration application use `opt-level = 2`
+for dev and release profiles, including HAL dependencies, to satisfy the native
+flash/cache-off implementation requirements. Release LTO, debug information and
+codegen-units remain unchanged. The previous `opt-level = "s"` device evidence
+is historical: compare exact release ELFs and requalify timing, resource budgets,
+logic-only and powered behavior through the existing staged hardware gates.
+Downstream applications own their own profiles and qualification.
+
 Target dependencies are pinned to `esp-hal = "=1.3.0"` and
 `esp-bootloader-esp-idf = "=0.7.0"` (crates.io). The opt-in `embassy` feature
 also pins `esp-rtos = "=0.5.0"` (`esp32`, `embassy`), `embassy-executor =

@@ -59,10 +59,14 @@ required-features = ["embassy"]
 name = "embassy_async_demo"
 required-features = ["embassy"]
 
-# Match the hardware-validated release build during timing equivalence testing.
+# Use level 2 throughout to satisfy the native HAL flash/cache-off requirements.
+# The previous size-optimized display timing baseline must be requalified.
 # Downstream applications choose their own profiles and must validate timing.
+[profile.dev]
+opt-level = 2
+
 [profile.release]
-opt-level = "s"
+opt-level = 2
 debug = true
 lto = "fat"
 codegen-units = 1

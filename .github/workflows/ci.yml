@@ -22,6 +22,10 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
+      - name: Test opt-in configuration storage
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          cargo +stable test --manifest-path apps/config-storage/Cargo.toml
       - name: Check portable feature isolation
         shell: bash
         run: |
@@ -44,6 +48,10 @@ jobs:
           buildtargets: esp32
           ldproxy: false
       - uses: Swatinem/rust-cache@v2
+      - name: Link opt-in read-only configuration partition probe
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          cargo build --manifest-path apps/config-storage/Cargo.toml --release --features device --bin partition-probe --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo
