@@ -22,6 +22,8 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
+      - name: Check external HAL probe formatting
+        run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
       - name: Check portable feature isolation
         shell: bash
         run: |
@@ -46,8 +48,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
-      - name: Build ordinary demo
-        run: cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build ordinary demo and record baseline ELF layout
+        shell: bash
+        run: |
+          cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
+          elf=target/xtensa-esp32-none-elf/release/examples/demo
+          sha256sum Cargo.lock "$elf"
+          readelf -W -l -S "$elf"
       - name: Build diagnostics demo
         run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build opt-in HIL diagnostics demo (compile only)
@@ -72,7 +79,25 @@ jobs:
           if grep -Fq 'esp-hal feature "defmt"' "$RUNNER_TEMP/defmt-hal-features.txt"; then exit 1; fi
           cargo tree --edges normal --features embassy,diagnostics,defmt --target xtensa-esp32-none-elf > "$RUNNER_TEMP/defmt-target-tree.txt"
           if grep -Eq 'esp-log v[0-9]' "$RUNNER_TEMP/defmt-target-tree.txt"; then exit 1; fi
-      - name: Link ordinary demo with formatting and no logger
-        run: cargo build --release --example demo --features demo,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Link ordinary demo with formatting and record ELF layout
+        shell: bash
+        run: |
+          cargo build --release --example demo --features demo,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+          elf=target/xtensa-esp32-none-elf/release/examples/demo
+          sha256sum Cargo.lock "$elf"
+          readelf -W -l -S "$elf"
       - name: Link Embassy async demo with formatting and no logger
         run: cargo build --release --example embassy_async_demo --features embassy,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Compile external classic-ESP32 HAL defmt probe (no link)
+        shell: bash
+        env:
+          DEFMT_LOG: "off"
+          CARGO_TARGET_DIR: target/defmt-hal-probe
+        run: |
+          manifest=tools/defmt-hal-probe/Cargo.toml
+          cargo check --manifest-path "$manifest" --lib --target xtensa-esp32-none-elf -Zbuild-std=core
+          cargo tree --locked --manifest-path "$manifest" --edges features --invert esp-hal --target xtensa-esp32-none-elf > "$RUNNER_TEMP/hal-probe-features.txt"
+          grep -F 'esp-hal feature "defmt"' "$RUNNER_TEMP/hal-probe-features.txt"
+          cargo tree --locked --manifest-path "$manifest" --edges normal --target xtensa-esp32-none-elf > "$RUNNER_TEMP/hal-probe-tree.txt"
+          if grep -Eq '(esp-log|esp-println|esp-rtos) v[0-9]' "$RUNNER_TEMP/hal-probe-tree.txt"; then exit 1; fi
+          sha256sum tools/defmt-hal-probe/Cargo.lock
