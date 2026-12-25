@@ -115,6 +115,7 @@ pub(crate) const LAUNCH_LATE_US: u64 = 20;
 pub(crate) const SPIN_LATE_US: u64 = 10;
 
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct CycleReport {
     pub frames: usize,
     pub blocks: usize,

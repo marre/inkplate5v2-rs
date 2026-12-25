@@ -19,6 +19,7 @@ pub const EVENT_CAPACITY: usize = 4;
 pub const MAX_CONCURRENT_WAITERS: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct OperationId(u32);
 
 impl OperationId {
@@ -28,6 +29,7 @@ impl OperationId {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DisplayPhase {
     Queued,
     PowerUp,
@@ -40,6 +42,7 @@ pub enum DisplayPhase {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DisplayStatus {
     Idle,
     Busy {
@@ -52,6 +55,7 @@ pub enum DisplayStatus {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum OperationOutcome {
     Ready,
     Fault { containment_verified: bool },
@@ -60,6 +64,7 @@ pub enum OperationOutcome {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum DisplayEvent {
     ScanComplete {
         id: OperationId,
@@ -109,18 +114,21 @@ impl RefreshRequestError {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum RequestErrorReason {
     Busy,
     Faulted,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum RecoverRequestError {
     Busy,
     NotFaulted,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum AbortError {
     UnknownOperation,
     AlreadyCompleted,
@@ -128,6 +136,7 @@ pub enum AbortError {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum WaitError {
     Expired,
     TooManyWaiters,
@@ -209,6 +218,7 @@ impl core::fmt::Debug for FailureReport {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct RefreshSummary {
     pub total_us: u64,
     pub power_up_us: u64,
@@ -973,5 +983,40 @@ impl Drop for EventWaiter<'_> {
         if let Some(handle) = self.registration.take() {
             self.shared.unregister_event(handle);
         }
+    }
+}
+
+#[cfg(feature = "defmt")]
+impl defmt::Format for RefreshRequestError {
+    fn format(&self, f: defmt::Formatter<'_>) {
+        defmt::write!(f, "RefreshRequestError({})", self.reason());
+    }
+}
+
+#[cfg(feature = "defmt")]
+impl defmt::Format for FailureReport {
+    fn format(&self, f: defmt::Formatter<'_>) {
+        defmt::write!(
+            f,
+            "FailureReport {{ text: {=str}, truncated: {=bool} }}",
+            self.as_str(),
+            self.is_truncated()
+        );
+    }
+}
+
+#[cfg(feature = "defmt")]
+impl defmt::Format for Completion {
+    fn format(&self, f: defmt::Formatter<'_>) {
+        // Never format the framebuffer or copy the bounded report.
+        defmt::write!(
+            f,
+            "Completion {{ id: {}, outcome: {}, frame: {=bool}, summary: {}, diagnostic_report: {} }}",
+            self.id,
+            self.outcome,
+            self.frame.is_some(),
+            self.summary,
+            self.diagnostic_report.as_ref()
+        );
     }
 }

@@ -10,6 +10,7 @@ waveform controls are not exposed.
 | Feature | Purpose |
 | --- | --- |
 | default (none) | Portable `Framebuffer`, `Frame`, geometry and error types |
+| `defmt` | Optional formatting for BSP errors, state and diagnostic values; no HAL log forwarding, global logger or runtime; see [logging](logging.md) |
 | `esp32` | Target board API, explicit 16-bit DMA refresh and power lifecycle |
 | `demo` | Adds `esp-bootloader-esp-idf` for the ordinary serial example |
 | `diagnostics` | Enables profiled refresh and routed logic-only diagnostics (`demo` implied) |

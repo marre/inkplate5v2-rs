@@ -94,3 +94,35 @@ extern crate std;
 #[cfg(test)]
 #[path = "../examples/demo/pattern.rs"]
 mod cycle_pattern;
+
+#[cfg(all(test, feature = "defmt"))]
+#[test]
+fn diagnostic_values_implement_defmt_format() {
+    fn assert_format<T: defmt::Format>() {}
+
+    use async_display::*;
+    assert_format::<BufferError>();
+    assert_format::<OperationId>();
+    assert_format::<DisplayPhase>();
+    assert_format::<DisplayStatus>();
+    assert_format::<DisplayEvent>();
+    assert_format::<OperationOutcome>();
+    assert_format::<RequestErrorReason>();
+    assert_format::<RefreshRequestError>();
+    assert_format::<RecoverRequestError>();
+    assert_format::<AbortError>();
+    assert_format::<WaitError>();
+    assert_format::<WaitPhase>();
+    assert_format::<WaitRequest>();
+    assert_format::<FailureReport>();
+    assert_format::<RefreshSummary>();
+    assert_format::<Completion>();
+    assert_format::<explicit_frame::cadence::CycleReport>();
+    assert_format::<power::fixture::PgoodFixtureReport>();
+    assert_format::<power::supervision::SupervisionReport>();
+    assert_format::<power::lifecycle::optical::ExplicitRefreshReport>();
+    assert_format::<power::lifecycle::optical::ExplicitLogicReport>();
+    assert_format::<power::lifecycle::refresh::FrameProfile>();
+    assert_format::<power::lifecycle::refresh::RefreshProfile>();
+    assert_format::<power::lifecycle::refresh::TransactionProfile>();
+}

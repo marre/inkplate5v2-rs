@@ -48,6 +48,10 @@ CI (`.github/workflows/ci.yml`) is authoritative. Pin/record actual
 toolchain versions, archived ELF/lock hashes and exact source commit for
 hardware evidence. Do not claim hardware validation from host checks.
 
+For optional `defmt::Format` support and the outstanding application-side
+logging qualification, see [logging](logging.md). Ordinary serial examples
+remain the baseline for device regression evidence.
+
 ## Conventions
 
 - Keep the crate `no_std`, allocator-free and single-board; do not expose

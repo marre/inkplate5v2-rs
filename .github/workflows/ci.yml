@@ -19,6 +19,17 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features diagnostics
+      - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
+      - run: cargo +stable test --lib --tests --features defmt
+      - run: cargo +stable test --lib --tests --features defmt,diagnostics
+      - name: Check portable feature isolation
+        shell: bash
+        run: |
+          cargo +stable tree --edges normal --no-default-features > "$RUNNER_TEMP/default-tree.txt"
+          cargo +stable tree --edges normal --features defmt > "$RUNNER_TEMP/defmt-tree.txt"
+          if grep -Eq 'defmt v[0-9]' "$RUNNER_TEMP/default-tree.txt"; then exit 1; fi
+          grep -Eq 'defmt v1\.1\.1' "$RUNNER_TEMP/defmt-tree.txt"
+          if grep -Eq '(esp-hal|esp-log|esp-rtos) v[0-9]' "$RUNNER_TEMP/defmt-tree.txt"; then exit 1; fi
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -50,3 +61,18 @@ jobs:
         run: cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build Embassy async display demo
         run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Check ESP32 library with formatting only
+        run: cargo check --lib --features esp32,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Check Embassy and diagnostic APIs with formatting only
+        run: cargo check --lib --features embassy,diagnostics,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Check formatting does not enable HAL logging
+        shell: bash
+        run: |
+          cargo tree --edges features --invert esp-hal --features embassy,diagnostics,defmt --target xtensa-esp32-none-elf > "$RUNNER_TEMP/defmt-hal-features.txt"
+          if grep -Fq 'esp-hal feature "defmt"' "$RUNNER_TEMP/defmt-hal-features.txt"; then exit 1; fi
+          cargo tree --edges normal --features embassy,diagnostics,defmt --target xtensa-esp32-none-elf > "$RUNNER_TEMP/defmt-target-tree.txt"
+          if grep -Eq 'esp-log v[0-9]' "$RUNNER_TEMP/defmt-target-tree.txt"; then exit 1; fi
+      - name: Link ordinary demo with formatting and no logger
+        run: cargo build --release --example demo --features demo,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Link Embassy async demo with formatting and no logger
+        run: cargo build --release --example embassy_async_demo --features embassy,defmt --target xtensa-esp32-none-elf -Zbuild-std=core

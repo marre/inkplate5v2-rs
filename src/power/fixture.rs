@@ -25,6 +25,7 @@ const PULL_ENABLE1: u8 = 0x47;
 const PULL_SELECT1: u8 = 0x49;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct PgoodFixtureReport {
     pub low_status_before: [u8; 2],
     pub low_input: [u8; 2],

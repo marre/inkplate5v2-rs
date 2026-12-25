@@ -23,6 +23,7 @@ pub const FRAME_BYTES: usize = ROW_BYTES * HEIGHT;
 
 /// The supplied storage does not have exactly one native image's length.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct BufferError {
     pub actual: usize,
 }
