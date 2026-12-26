@@ -69,6 +69,22 @@ class ProbeLogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(dual.replace("min_margin_us: 220", bad))
 
+    def test_render_progress_units(self):
+        render = DUAL.replace("Mode=Stress", "Mode=Render").replace(
+            "APP work=6 shared_checks=6 renders=0 render_max_cycles=0",
+            "APP work=432 shared_checks=6 renders=6 render_max_cycles=24000",
+        )
+        row = parse(render)
+        self.assertEqual(row["app_work"], 432)
+        for bad in (
+            render.replace("APP work=432", "APP work=431"),
+            render.replace("renders=6", "renders=5"),
+            render.replace("render_max_cycles=24000", "render_max_cycles=0"),
+        ):
+            with self.subTest(log=bad):
+                with self.assertRaises(ValueError):
+                    parse(bad)
+
     def test_fault_fixtures(self):
         deadline = DUAL.replace("operation=Memory", "operation=Deadline").replace(
             "Completed:",

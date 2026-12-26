@@ -87,7 +87,10 @@ generator, not independent optical correctness. CPU mode measures a
 synthetic compute workload, not an actual application. IRQ mode measures
 software interrupt raise-to-ack cycles (with a 1 ms local deadline),
 not radio or hardware interrupt saturation. APP progress units differ
-by workload; compare per workload only. For logic operations, capture
+by workload; compare per workload only. RENDER counts each completed
+10-row draw/readback/restore chunk (72 per pass), so short operations
+and soak windows observe real sub-pass progress; completed pass, shared
+check and render totals must still match. For logic operations, capture
 progress immediately before/after the actual operation, excluding chart
 drawing and serial output. The logic report includes refill time, minimum
 producer margin, maximum launch lateness and handoff. Require 30 blocks,
@@ -142,10 +145,14 @@ The separate DEADLINE operation is an explicit panel-off logic-only
 fault injection. It delays 2,500 us at the second transport checkpoint
 (first image-block post-launch, before producer checking). Require the
 actual unchanged production producer guard to return
-CycleRefill/ProducerLate for frame 0, block 0, and the original cleanup
-to verify transport/power/supervisor off-state. Any different error or
-success fails the fixture. The original error and cleanup report are
-preserved in the serial output; state must be Faulted. This does not
+CycleRefill/ProducerLate for frame 0, block 0. Because the delay follows
+the block launch, the production ownership contract retains pending DMA
+ownership: cleanup must suppress outputs, restore supervision and verify
+digital power shutdown, and must report either a verified transport stop
+or the exact `DmaUnconfirmed` pending-stop failure rather than claiming
+the DMA stopped. Any other error or success fails the fixture. The
+original error and cleanup report are preserved in the serial output;
+state must be Faulted. This does not
 simulate an electrical rail fault, and the P1.7 fixture still tests a
 retained event, not proven asynchronous mid-DMA stimulus. No powered
 test or extra scan checks are introduced.

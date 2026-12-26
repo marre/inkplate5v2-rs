@@ -9,6 +9,8 @@ pub const PRO_WORDS: usize = HALF_WORDS - SHARED_WORDS;
 pub const PASSES: u32 = 8;
 pub const SOAK_WINDOWS: u32 = 60;
 pub const SOAK_WINDOW_MS: u64 = 5_000;
+pub const RENDER_ROWS_PER_CHUNK: usize = 10;
+pub const RENDER_CHUNKS: usize = inkplate5v2::HEIGHT / RENDER_ROWS_PER_CHUNK;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

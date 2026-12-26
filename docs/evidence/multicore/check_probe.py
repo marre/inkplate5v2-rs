@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 ACTIVE = {"Stress", "Render", "Cpu", "Irq"}
+RENDER_CHUNKS = 72
 BOUNDS = (24000, 60000, 120000, 240000, 480000)
 STATS = r"chunks: (\d+), max_cycles: (\d+), histogram: \[([0-9, ]+)\]"
 PRO = r"PRO passes=(\d+) elapsed_us=(\d+) stats=Stats \{ " + STATS + r" \}"
@@ -93,7 +94,9 @@ def parse(text):
         require(shared == app_passes > 0, "APP shared checks/pass mismatch")
         if mode in {"Idle", "Cpu", "Irq"}:
             require(app_passes == 1, "unexpected APP PSRAM passes")
-        if mode in {"Idle", "Stress", "Render"}:
+        if mode == "Render":
+            require(work == app_passes * RENDER_CHUNKS, "APP render progress/pass mismatch")
+        elif mode in {"Idle", "Stress"}:
             require(work == app_passes, "APP progress/pass mismatch")
         else:
             require(work > app_passes, "no APP workload progress")

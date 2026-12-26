@@ -531,6 +531,7 @@ pub(crate) mod tests {
         EndVertical,
         Rows,
         EndSession,
+        Quiesce,
     }
 
     pub(crate) struct MockOptical<'a> {
@@ -585,7 +586,11 @@ pub(crate) mod tests {
         fn quiesce(&mut self) -> Result<(), Self::Error> {
             self.quiesce_calls += 1;
             self.event.set(Some(Event::Stop));
-            Ok(())
+            if self.fail == Some(Fail::Quiesce) {
+                Err(ErrorKind::Other)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -972,6 +977,31 @@ pub(crate) mod tests {
             c.explicit_logic_check(frame, &mut delay, || time.get())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn cleanup_shutdown_verified_retains_transport_error() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.scan.fail = Some(Fail::Quiesce);
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.explicit_logic_check_with_checkpoint(frame, &mut delay, || time.get(), &mut || true)
+        {
+            Err(ExplicitLogicError::Transport { primary, cleanup }) => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.shutdown_verified());
+                assert!(!cleanup.verified());
+                assert!(cleanup.transport.is_err());
+            }
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
     }
 
     #[test]

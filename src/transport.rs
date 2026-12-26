@@ -173,6 +173,14 @@ impl ScanError {
             })
         )
     }
+
+    pub(crate) fn is_expected_deadline_pending_stop(&self) -> bool {
+        matches!(
+            self,
+            Self::Route(pins::RouteError::Stop(stop))
+                if stop.reason == crate::dma_poll::PollError::DmaUnconfirmed && stop.dma_pending
+        )
+    }
 }
 
 impl crate::power::lifecycle::ScanControl for DetachedScan<'_> {

@@ -78,13 +78,22 @@ pub struct ExplicitLogicFailure(Option<ExplicitLogicError<Error, ScanError>>);
 
 #[cfg(feature = "diagnostics")]
 impl ExplicitLogicFailure {
-    /// Only the injected first-block producer deadline plus verified cleanup
-    /// satisfies the logic-only deadline fixture. Preserve the full error.
+    /// Only the injected first-block producer deadline plus a fail-closed
+    /// shutdown or verified cleanup satisfies the logic-only deadline fixture.
+    /// A post-launch abort retains pending DMA ownership; DmaUnconfirmed is
+    /// the expected fail-closed transport result and is never treated as a
+    /// verified stop. Preserve the full error.
     pub fn deadline_fixture_verified(&self) -> bool {
         matches!(
             self.0.as_ref(),
             Some(ExplicitLogicError::Transport { primary, cleanup })
-                if primary.is_expected_deadline_fixture() && cleanup.verified()
+                if primary.is_expected_deadline_fixture()
+                    && cleanup.shutdown_verified()
+                    && (cleanup.transport.is_ok()
+                        || matches!(
+                            &cleanup.transport,
+                            Err(error) if error.is_expected_deadline_pending_stop()
+                        ))
         )
     }
 }

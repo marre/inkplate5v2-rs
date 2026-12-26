@@ -4,8 +4,9 @@
 mod probe;
 
 use probe::{
-    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, SHARED_WORDS,
-    SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
+    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, RENDER_CHUNKS,
+    RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
+    sweep, verify, word,
 };
 
 #[test]
@@ -128,6 +129,16 @@ fn shared_mapping_is_explicit_and_never_uses_normal_with_app() {
     assert_eq!(command(b"ARM SINGLE MEMORY LOWHIGH"), None);
     assert_eq!(command(b"ARM STRESS MEMORY NORMAL"), None);
     assert_eq!(command(b"ARM STRESS MEMORY LOWHIGH EXTRA"), None);
+}
+
+#[test]
+fn render_chunks_cover_every_row_and_match_evidence_units() {
+    assert_eq!(RENDER_CHUNKS * RENDER_ROWS_PER_CHUNK, inkplate5v2::HEIGHT);
+    assert_eq!(RENDER_CHUNKS, 72);
+    assert_eq!(
+        inkplate5v2::FRAME_BYTES,
+        RENDER_CHUNKS * RENDER_ROWS_PER_CHUNK * inkplate5v2::ROW_BYTES
+    );
 }
 
 #[test]

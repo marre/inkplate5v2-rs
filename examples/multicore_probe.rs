@@ -27,11 +27,11 @@ use esp_hal::{
 };
 use inkplate5v2::{
     BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PgoodInterruptResources,
-    WIDTH,
+    ROW_BYTES,
 };
 use probe::{
-    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, SHARED_WORDS, SOAK_WINDOW_MS,
-    SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
+    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK,
+    SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -200,29 +200,39 @@ fn interrupt_batch(irq: &SoftwareInterrupt<'_, 2>) -> bool {
 
 fn render(data: &mut [u32], epoch: u32) -> bool {
     let start = cycles();
-    {
-        // SAFETY: the aligned initialized words are exclusively borrowed.
-        // Reborrow just the framebuffer bytes, then end the byte borrow
-        // before restoring the address/epoch test words.
-        let bytes =
-            unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES) };
-        let mut fb = Framebuffer::new(bytes).unwrap();
-        let inverted = epoch & 1 != 0;
-        pattern::draw(&mut fb, inverted);
-        for (i, byte) in fb.as_bytes().iter().enumerate() {
-            let y = i / (WIDTH / 2);
-            let x = i % (WIDTH / 2) * 2;
-            let expected = pattern::shade(x, y) << 4 | pattern::shade(x + 1, y);
-            let expected = if inverted { !expected } else { expected };
-            // SAFETY: byte points to initialized, exclusively owned storage.
-            if unsafe { core::ptr::read_volatile(byte) } != expected {
-                return false;
+    let inverted = epoch & 1 != 0;
+    for chunk in 0..RENDER_CHUNKS {
+        let y_start = chunk * RENDER_ROWS_PER_CHUNK;
+        let y_end = y_start + RENDER_ROWS_PER_CHUNK;
+        let byte_start = y_start * ROW_BYTES;
+        let byte_end = y_end * ROW_BYTES;
+        {
+            // SAFETY: the aligned initialized words are exclusively borrowed.
+            // Reborrow the framebuffer bytes for this chunk, then end the
+            // byte borrow before restoring the address/epoch test words.
+            let bytes = unsafe {
+                core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES)
+            };
+            let mut fb = Framebuffer::new(bytes).unwrap();
+            pattern::draw_rows(&mut fb, inverted, y_start, y_end);
+            for i in byte_start..byte_end {
+                let y = i / ROW_BYTES;
+                let x = i % ROW_BYTES * 2;
+                let expected = pattern::shade(x, y) << 4 | pattern::shade(x + 1, y);
+                let expected = if inverted { !expected } else { expected };
+                // SAFETY: byte points to initialized, exclusively owned storage.
+                if unsafe { core::ptr::read_volatile(&fb.as_bytes()[i]) } != expected {
+                    return false;
+                }
             }
         }
-    }
-    for (i, value) in data[..FRAME_BYTES / 4].iter_mut().enumerate() {
-        // SAFETY: exclusive initialized word, after the byte borrow ended.
-        unsafe { core::ptr::write_volatile(value, word(HALF_WORDS + i, epoch)) };
+        let word_start = byte_start / 4;
+        let word_end = byte_end / 4;
+        for (i, value) in data[word_start..word_end].iter_mut().enumerate() {
+            // SAFETY: exclusive initialized word, after the byte borrow ended.
+            unsafe { core::ptr::write_volatile(value, word(HALF_WORDS + word_start + i, epoch)) };
+        }
+        APP_PROGRESS.fetch_add(1, Ordering::Release);
     }
     APP_RENDER_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
     APP_RENDER_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -263,7 +273,9 @@ fn peer(mode: Mode, mut irq: SoftwareInterrupt<'static, 2>) -> ! {
                 FAILED.store(true, Ordering::Release);
                 break;
             }
-            APP_PROGRESS.fetch_add(1, Ordering::Release);
+            if mode != Mode::Render {
+                APP_PROGRESS.fetch_add(1, Ordering::Release);
+            }
             READY.store(true, Ordering::Release);
             if !matches!(mode, Mode::Stress | Mode::Render) || STOP.load(Ordering::Acquire) {
                 break;
