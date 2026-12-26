@@ -36,6 +36,13 @@ required-features = ["device"]
 test = false
 bench = false
 
+[[bin]]
+name = "config-demo"
+path = "src/bin/config_demo.rs"
+required-features = ["device"]
+test = false
+bench = false
+
 [profile.release]
 opt-level = 2
 debug = true

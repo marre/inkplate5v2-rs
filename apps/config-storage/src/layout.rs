@@ -120,29 +120,71 @@ mod tests {
     #[test]
     fn malformed_or_unsafe_regions_are_rejected() {
         for entry in [
-            Entry { offset: 0x8000, ..CFG },
-            Entry { offset: 0xfffff000, ..CFG },
-            Entry { offset: 0x3ff000, ..CFG },
-            Entry { offset: CFG.offset + 1, ..CFG },
+            Entry {
+                offset: 0x8000,
+                ..CFG
+            },
+            Entry {
+                offset: 0xfffff000,
+                ..CFG
+            },
+            Entry {
+                offset: 0x3ff000,
+                ..CFG
+            },
+            Entry {
+                offset: CFG.offset + 1,
+                ..CFG
+            },
             Entry { size: 0, ..CFG },
         ] {
-            assert_eq!(settings_index(&[entry], CAP), Err(LayoutError::InvalidRange));
+            assert_eq!(
+                settings_index(&[entry], CAP),
+                Err(LayoutError::InvalidRange)
+            );
         }
         assert_eq!(
-            settings_index(&[Entry { size: 0x3f0000, ..APP }, CFG], CAP),
+            settings_index(
+                &[
+                    Entry {
+                        size: 0x3f0000,
+                        ..APP
+                    },
+                    CFG
+                ],
+                CAP
+            ),
             Err(LayoutError::Overlap)
         );
         for entry in [
             Entry { flags: 1, ..CFG },
             Entry { flags: 2, ..CFG },
             Entry { kind: 1, ..CFG },
-            Entry { label: b"other", ..CFG },
-            Entry { size: SECTOR, ..CFG },
+            Entry {
+                label: b"other",
+                ..CFG
+            },
+            Entry {
+                size: SECTOR,
+                ..CFG
+            },
         ] {
-            assert_eq!(settings_index(&[entry], CAP), Err(LayoutError::WrongSettings));
+            assert_eq!(
+                settings_index(&[entry], CAP),
+                Err(LayoutError::WrongSettings)
+            );
         }
         assert_eq!(
-            settings_index(&[CFG, Entry { offset: 0x9000, ..CFG }], CAP),
+            settings_index(
+                &[
+                    CFG,
+                    Entry {
+                        offset: 0x9000,
+                        ..CFG
+                    }
+                ],
+                CAP
+            ),
             Err(LayoutError::AmbiguousSettings)
         );
     }

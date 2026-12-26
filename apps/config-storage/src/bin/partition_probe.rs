@@ -13,7 +13,10 @@ use esp_hal::{
     time::Duration,
     uart::{Config as UartConfig, Uart},
 };
-use inkplate_config_storage::{Store, layout::{Entry, settings_index}};
+use inkplate_config_storage::{
+    Store,
+    layout::{Entry, settings_index},
+};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -28,8 +31,10 @@ fn panic(_: &PanicInfo<'_>) -> ! {
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default());
     let mut rtc = Rtc::new(p.RTC_TIMER);
-    rtc.rwdt.set_timeout(RwdtStage::Stage0, Duration::from_secs(30));
-    rtc.rwdt.set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetSystem);
+    rtc.rwdt
+        .set_timeout(RwdtStage::Stage0, Duration::from_secs(30));
+    rtc.rwdt
+        .set_stage_action(RwdtStage::Stage0, RwdtStageAction::ResetSystem);
     rtc.rwdt.enable();
     rtc.rwdt.feed();
     let mut uart = Uart::new(p.UART0, UartConfig::default().with_baudrate(115_200))
@@ -43,25 +48,28 @@ fn main() -> ! {
         let mut flash = Flash::new(
             p.FLASH,
             FlashConfig::default().with_multi_core_strategy(MultiCoreStrategy::Error),
-        ).map_err(|_| "flash init")?;
+        )
+        .map_err(|_| "flash init")?;
         let capacity = u32::try_from(flash.capacity()).map_err(|_| "capacity")?;
         let mut table_buffer = [0; PARTITION_TABLE_MAX_LEN];
-        let table = read_partition_table(&mut flash, &mut table_buffer)
-            .map_err(|_| "partition table")?;
+        let table =
+            read_partition_table(&mut flash, &mut table_buffer).map_err(|_| "partition table")?;
         let mut raw = heapless::Vec::<_, 96>::new();
         for entry in table.iter() {
             raw.push(entry).map_err(|_| "too many partitions")?;
         }
         let mut entries = heapless::Vec::<Entry<'_>, 96>::new();
         for entry in &raw {
-            entries.push(Entry {
-                kind: entry.raw_type(),
-                subtype: entry.raw_subtype(),
-                label: entry.label(),
-                offset: entry.offset(),
-                size: entry.len(),
-                flags: entry.flags(),
-            }).map_err(|_| "too many partitions")?;
+            entries
+                .push(Entry {
+                    kind: entry.raw_type(),
+                    subtype: entry.raw_subtype(),
+                    label: entry.label(),
+                    offset: entry.offset(),
+                    size: entry.len(),
+                    flags: entry.flags(),
+                })
+                .map_err(|_| "too many partitions")?;
         }
         let index = settings_index(&entries, capacity).map_err(|_| "layout rejected")?;
         let entry = raw[index];
@@ -71,7 +79,9 @@ fn main() -> ! {
         let _ = writeln!(
             uart,
             "CONFIG PROBE OK capacity={} offset={:#x} size={} (no journal access)",
-            capacity, entry.offset(), entry.len()
+            capacity,
+            entry.offset(),
+            entry.len()
         );
         Ok(())
     })();

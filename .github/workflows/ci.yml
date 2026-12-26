@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets -- -D warnings
@@ -22,10 +24,19 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test configuration schema revision guard
+        run: python3 -m unittest discover -s apps/config-storage/tools -p 'test_*.py'
+      - name: Check configuration schema revision
+        if: github.event_name == 'pull_request'
+        run: python3 apps/config-storage/tools/check_schema_revision.py --base "${{ github.event.pull_request.base.sha }}" --head HEAD
+      - name: Check opt-in configuration storage formatting
+        run: cargo +stable fmt --manifest-path apps/config-storage/Cargo.toml -- --check
+      - name: Clippy opt-in configuration storage
+        run: cargo +stable clippy --manifest-path apps/config-storage/Cargo.toml --all-targets -- -D warnings
       - name: Test opt-in configuration storage
-        run: |
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          cargo +stable test --manifest-path apps/config-storage/Cargo.toml
+        run: cargo +stable test --manifest-path apps/config-storage/Cargo.toml --locked
       - name: Check portable feature isolation
         shell: bash
         run: |
@@ -48,10 +59,10 @@ jobs:
           buildtargets: esp32
           ldproxy: false
       - uses: Swatinem/rust-cache@v2
-      - name: Link opt-in read-only configuration partition probe
+      - name: Link opt-in configuration storage device binaries
         run: |
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          cargo build --manifest-path apps/config-storage/Cargo.toml --release --features device --bin partition-probe --target xtensa-esp32-none-elf -Zbuild-std=core
+          cargo build --manifest-path apps/config-storage/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo
