@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 sha2 = { version = "=0.11.3", default-features = false }
+inkplate-config-storage = { path = "../../crates/config-storage" }
 
 [profile.dev]
 opt-level = 2

@@ -28,6 +28,10 @@ fn settings(generation: u32) -> Settings {
         },
         origin,
         device_id,
+        enabled: true,
+        periodic: generation % 2 == 1,
+        minute_plus_one: generation % 1440 + 1,
+        interval_minutes: 60,
     }
 }
 

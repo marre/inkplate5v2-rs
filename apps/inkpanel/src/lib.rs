@@ -3,6 +3,7 @@
 
 use sha2::{Digest, Sha256};
 
+pub mod config;
 pub mod schedule;
 
 pub const FRAME: usize = 460_800;
