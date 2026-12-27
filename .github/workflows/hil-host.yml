@@ -4,11 +4,19 @@ on:
     branches: [main]
     paths:
       - 'tools/hil/**'
+      - 'examples/demo.rs'
+      - 'examples/demo/hil.rs'
+      - 'apps/config-storage/partitions-4m.csv'
+      - 'docs/evidence/async-display/device-fixture.log'
       - 'docs/evidence/async-display/device-logic-*.log'
       - '.github/workflows/hil-host.yml'
   pull_request:
     paths:
       - 'tools/hil/**'
+      - 'examples/demo.rs'
+      - 'examples/demo/hil.rs'
+      - 'apps/config-storage/partitions-4m.csv'
+      - 'docs/evidence/async-display/device-fixture.log'
       - 'docs/evidence/async-display/device-logic-*.log'
       - '.github/workflows/hil-host.yml'
 permissions:
@@ -18,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/hil/live.py list
+      - run: python3 tools/hil/live.py run --dry-run --filter logic --mode POLLED
+      - run: python3 tools/hil/live.py flash --dry-run
       - run: python3 tools/hil/hil.py list
       - run: python3 tools/hil/hil.py plan logic-normal
       - run: python3 tools/hil/hil.py replay logic-normal docs/evidence/async-display/device-logic-normal.log

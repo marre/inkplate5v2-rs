@@ -1,9 +1,9 @@
-# Offline HIL development (issue #110)
-The host tool still does **not** open USB, flash, reset, energize or execute
-commands on a real device. It supports listing/planning, fail-closed replay of
-existing diagnostic captures, and a bounded session core exercised with a fake
-serial transport. Use Python 3.11+ (stdlib). Normal BSP/demo features are
-unchanged; the versioned session is opt-in in the diagnostics demo only.
+# Panel-off HIL (#110)
+
+The offline replay CLI never accesses hardware. The separate Linux live
+CLI is opt-in and awaits coordinated device qualification. Both use the
+same evidence checks. Only the diagnostic demo with feature `hil` supports
+nonce-bound sessions.
 
 ```sh
 python3 tools/hil/hil.py list
@@ -33,25 +33,7 @@ Do not treat matching a transcript as evidence of which ELF was flashed.
 
 ## Opt-in HIL/1 build and session contract (offline)
 
-Compile the new example configuration independently; do not flash as part of
-these instructions. Use the reviewed clean source tree and record the
-toolchain version. Build ID is unique for each build invocation, not the
-operation nonce. Archive the resulting ELF, Cargo.lock, build command and
-manifest outside the checkout:
-
-```sh
-test -z "$(git status --porcelain)" || exit 1
-source_sha=$(git rev-parse HEAD)
-lock_sha=$(sha256sum Cargo.lock | cut -d ' ' -f1)
-build_id=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
-rustc +esp -Vv
-cargo +esp -V
-INKPLATE_HIL_SOURCE="$source_sha" INKPLATE_HIL_LOCK="$lock_sha" \
-  INKPLATE_HIL_BUILD="$build_id" cargo +esp build --locked --release \
-  --example demo --features hil --target xtensa-esp32-none-elf -Zbuild-std=core
-python3 tools/hil/hil.py manifest --source "$source_sha" --lock Cargo.lock \
-  --elf target/xtensa-esp32-none-elf/release/examples/demo --build-id "$build_id"
-```
+Use build.py below for a clean, locked build.
 
 Record/inspect the exact ELF hash separately from the firmware's metadata.
 The firmware embeds the provided source SHA, lock digest and build ID; it
@@ -71,7 +53,7 @@ mode, Idle, expected PSRAM and watchdog evidence, and explicit operator
 confirmation of isolation, fresh boot and exclusive serial access **before**
 reading or sending anything. It uses a fresh 128-bit operation nonce:
 
-- Host: `HIL IDENT logic-normal <nonce>` (or `logic-invert`).
+- Host: `HIL IDENT logic-normal <nonce>` (or `logic-invert`, `pgood-fixture`).
 - Firmware: `HIL/1 READY <case> <nonce> <source> <lock> <build> Idle`.
 - Only after exact identity, case, nonce and state match, host sends
   `HIL RUN <case> <nonce>`. Firmware requires the same case/nonce as its
@@ -79,7 +61,7 @@ reading or sending anything. It uses a fresh 128-bit operation nonce:
   command clears it. The host also bounds identity/operation transmission
   to two seconds, inside the overall session deadline.
 - Firmware announces `HIL/1 BEGIN <case> <nonce>`, executes the existing
-  logic-only check, prints its unchanged human report/terminal marker and
+  logic or fixture check, prints its unchanged human report/terminal marker and
   `HIL/1 END <case> <nonce> OK` (or ERROR). The host checks both structured
   markers and the established report thresholds. Success is terminal Faulted
   with the existing logic-check cleanup contract, never permission to reset.
@@ -95,26 +77,91 @@ flags, and separate raw binary RX/TX streams. Fake transport tests exercise
 the real archived report fields under fragmented input, bad identity,
 case/nonce mismatch, stale boot, resets, missing cleanup evidence, timeout,
 disconnect and partial write. Host CI executes the suite, and ESP32 CI
-compiles the opt-in configuration; **no live serial adapter/CLI is exposed**.
-Do not attempt to open a USB port using this code before the next gate.
+compiles the opt-in configuration.
 
-## Remaining live HIL gates
+## Linux USB acceptance (pending hardware)
 
-1. Implement/qualify the exclusive serial-port adapter, explicit port and
-   operator-confirmed physical isolation, with bounded I/O and evidence
-   capture. ESP32 USB-UART DTR/RTS/open/close can affect reset/boot straps:
-   no automatic reset, flush/retry or re-open; qualify control-line behavior
-   and obtain a fresh operator-authorized boot after capture is attached.
-   Flash/build remains separately explicit; no powered command belongs in
-   the runner.
-2. Expose a live CLI only through that adapter with explicit operator
-   confirmation. Exercise actual firmware/serial integration when the
-   device returns; neither host session tests nor target compilation is
-   device acceptance.
-3. Add fixture-aware safe panel-off tests (PGOOD, Embassy, multicore after
-   relevant branches land), explicit skip statuses, source/ELF/tool versions
-   and no hardware action in ordinary CI. Verify actual device acceptance
-   only with operator-confirmed isolation when the board is back online.
+Python 3.11+ standard library, Linux ttyUSB, stable device path preferred.
+Use the [development environment](development.md) and espflash 4.7.0.
+No hardware action is part of CI. Run from a clean checkout with no profile
+overrides and archive outside the checkout. The root lock may be untracked.
+The builder creates it if missing, builds once in a unique target directory,
+records the exact command, compiler, Cargo, source, lock, ELF and build ID.
+Retain the entire archive including manifest for all subsequent invocations.
+
+```bash
+python3 tools/hil/live.py list
+python3 tools/hil/live.py plan --filter logic --mode POLLED
+python3 tools/hil/live.py run --dry-run --fixture-confirmed
+python3 tools/hil/live.py flash --dry-run
+python3 tools/hil/build.py ../hil-build
+```
+
+**Stop here without coordinated device access.** Review the exact build
+and [testing gates](testing.md). Verify backup and recovery, board identity,
+safe panel isolation, external power state and absence of other users,
+monitors or auto-probers. First qualify USB open/close, DTR/RTS, disconnect
+and manual reset behavior separately with the panel isolated. The kernel
+can change lines on open. The runner requests no modem-line changes, disables
+HUPCL, uses a Linux per-device abstract socket across run and flash, and
+takes flock and TIOCEXCL for serial sessions. These cannot evict other
+open handles. espflash owns its own connection. Never proceed on a shared
+or unqualified port. Keep the USB bridge connected across manual boots.
+
+### Separate factory write
+
+Only for an already provisioned, plaintext 4 MiB classic ESP32. Verify
+JEDEC capacity, board and current table independently, then supply a fresh
+3072-byte read at 0x8000 from that same unit as `table.bin`. The tool
+checks the reviewed CSV and exact binary hashes. It cannot bind an old
+dump to a device. Reject stale captures or unknown layouts. Never install
+a new table through HIL. See [settings](../apps/config-storage/README.md).
+Manually enter ROM download mode under separate authorization. Replace
+the placeholder with the verified stable USB link. Each output must be new.
+
+```bash
+port=/dev/serial/by-id/REPLACE
+art=(--manifest ../hil-build/manifest.json --elf ../hil-build/demo.elf --lock ../hil-build/Cargo.lock)
+python3 tools/hil/live.py flash "${art[@]}" --port "$port" --isolated-exclusive \
+  --table table.bin --authorize-factory-write --out ../write
+```
+
+This saves an unmerged image, checks the 0x3ee000 limit, then makes one
+espflash write-bin invocation at 0x10000 with before/after reset disabled.
+No monitor or follow-on session. Inspect espflash.log, command and hash.
+Independently verify image readback, settings and table preservation before
+acceptance. A write command exit alone does not establish running identity.
+
+### Session matrix
+
+Only after a separate inspection and authorization for each stage, run
+these invocations individually. Never pipe confirmations or chain them.
+
+```bash
+python3 tools/hil/live.py run "${art[@]}" --port "$port" --isolated-exclusive --out ../irq
+python3 tools/hil/live.py run "${art[@]}" --port "$port" --isolated-exclusive --mode POLLED --filter logic --out ../polled
+python3 tools/hil/live.py run "${art[@]}" --port "$port" --isolated-exclusive --filter pgood --fixture-confirmed --out ../fixture
+```
+
+- Each selected case requires its own inspected safe setup. Type BOOT,
+  wait for capture readiness, then manually initiate one fresh POWERON_RESET
+  boot immediately. The 10 s budget includes boot. Unsolicited pending data
+  stops the run. IRQ uses the boot default. POLLED sends INIT POLLED only
+  during mode selection. Both verify reported mode before challenge.
+- Every case checks watchdog, Idle and both PSRAM probes. Logic NORMAL and
+  INVERT reuse the exact masks, 30 blocks and timing limits (0 < refill < 1911 µs, margin > 0, late ≤ 20 µs, handoff ≤ 250 µs). PGOOD is
+  skipped unless the operator confirms the [P1.7 setup](pgood-supervision.md).
+  IRQ only. Require both status/input/ack sequences, retained sticky events,
+  high/sticky disarm, transport abort, observation, restoration and cleanup.
+  No claim of asynchronous mid-DMA stimulus. Embassy and multicore binaries
+  lack this challenge protocol and are excluded from live execution.
+- Archive results.json, each raw .rx and attempted .tx, ELF, lock and manual
+  setup notes. Verify each nonce, terminal Faulted and quiet window. Skipped
+  and planned entries are unexecuted. Check failure paths first with the
+  fake transport and pseudo-terminal suite. On any failure or unexpected
+  output keep isolation, stop and inspect logs and physical state. Never
+  automatically reconnect, reset, retry or recover. Neither a watchdog nor
+  a successful digital report proves analog discharge or optical quality.
 
 ## #86 primary application regression plan (not execution authorization)
 - Using one pinned, separately reviewed ELF, record source/lock/ELF hashes,

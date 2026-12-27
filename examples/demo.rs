@@ -463,6 +463,15 @@ fn main() -> ! {
                         #[cfg(feature = "diagnostics")]
                         b"ARM PGOOD FIXTURE" if board.state() == BoardState::Idle => {
                             rtc.rwdt.feed();
+                            #[cfg(feature = "hil")]
+                            if let Some(challenge) = hil_operation {
+                                let _ = writeln!(
+                                    serial,
+                                    "HIL/1 BEGIN {} {}",
+                                    challenge.case.name(),
+                                    challenge.nonce()
+                                );
+                            }
                             pattern::draw(&mut fb, false);
                             let start = esp_hal::time::Instant::now();
                             let result = board.display().explicit_pgood_fixture(fb.as_frame());
@@ -473,6 +482,21 @@ fn main() -> ! {
                                 board.state()
                             );
                             let _ = writeln!(serial, "Pgood fixture is terminal; reset required");
+                            #[cfg(feature = "hil")]
+                            if let Some(challenge) = hil_operation {
+                                let status =
+                                    if result.is_ok() && board.state() == BoardState::Faulted {
+                                        "OK"
+                                    } else {
+                                        "ERROR"
+                                    };
+                                let _ = writeln!(
+                                    serial,
+                                    "HIL/1 END {} {} {status}",
+                                    challenge.case.name(),
+                                    challenge.nonce()
+                                );
+                            }
                             while serial.read_ready() {
                                 let _ = serial.read(&mut byte);
                             }

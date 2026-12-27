@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Bounded HIL/1 session core, exercised only with a fake transport.
+"""Bounded HIL/1 session core, for live and fake transports.
 
 The caller must own exclusive, already isolated serial access. No USB-open,
 DTR/RTS, flash, reset, powered commands or live CLI are implemented here.
@@ -23,7 +23,7 @@ class Transport(Protocol):
     """Implement bounded reads/writes; empty read means timeout, not EOF.
 
     Disconnect raises OSError. A partial write is fatal; do not retry it.
-    The future USB adapter must establish exclusivity and qualify reset-line
+    The USB adapter must establish exclusivity and qualify reset-line
     behavior before enabling live use.
     """
 
@@ -48,16 +48,49 @@ def _save(stream, data):
     stream.flush()
 
 
+FIXTURE = "pgood-fixture"
+SELECT = "Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SHADOW (default IRQ after 2000 ms)"
+
+
+def screen_fixture(report):
+    positive = r"[1-9][0-9]*"
+    fields = []
+    for edge, level in (("low", 4), ("high", 132)):
+        fields.extend([
+            rf"{edge}_status_before: \[0, 128\]",
+            rf"{edge}_input: \[0, {level}\]",
+            rf"{edge}_status_after: \[0, 0\]",
+            f"{edge}_sticky_retained: {positive}",
+            rf"{edge}_edge_to_observe_cycles: Some\({positive}\)",
+            f"{edge}_select_to_ack_us: {positive}",
+        ])
+    fields.extend([
+        "disarm_active_high: true", f"disarm_active_sticky: {positive}",
+        "disarm_post_high: true", f"disarm_post_sticky: {positive}",
+        f"line_arm_us: {positive}", f"line_disarm_us: {positive}",
+        "transport_aborted: true", "transport_event_observed: true", "cleanup_verified: true",
+    ])
+    pattern = (r"Pgood fixture: Ok\(PgoodFixtureReport \{ " + ", ".join(fields)
+               + r" \}\); " + positive + " us; state=Faulted")
+    require(re.fullmatch(pattern, report[0])
+            and report[1] == "Pgood fixture is terminal; reset required",
+            "invalid PGOOD fixture evidence")
+    return {"case": FIXTURE, "cleanup_verified": True}
+
+
 def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *,
                 confirmed_isolated_fresh_boot=False, confirmed_exclusive_access=False,
-                clock=time.monotonic):
+                clock=time.monotonic, supervision=None, fixture=False):
     """Run exactly one panel-off case through a supplied transport.
 
     Manifest/file consistency and a nonce-bound build label are not
     cryptographic attestation of the flashed image. Save RX and TX separately
     even on failure. No automatic retry, recovery, flashing or reset.
     """
-    require(case in CASES, "unsupported panel-off case")
+    require(supervision in (None, "IRQ", "POLLED"), "unsupported supervision")
+    if case == FIXTURE:
+        require(fixture is True and supervision == "IRQ", "fixture requires confirmed setup and IRQ")
+    require(case in CASES or case == FIXTURE, "unsupported panel-off case")
     require(confirmed_isolated_fresh_boot is True
             and confirmed_exclusive_access is True,
             "operator must confirm isolation, fresh boot and exclusive serial access")
@@ -107,18 +140,30 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
                 "partial serial command write; inspect before further action")
         remaining(limit)
 
-    # Nothing transmitted until a complete, supported fresh boot is observed.
+    # POLLED is only selectable before initialization, during the boot prompt.
+    if supervision == "POLLED":
+        intro = phase(0, lambda line: line == SELECT, boot=True)
+        require(len(intro) >= 5 and intro[-3] == BANNER and intro.count(BANNER) == 1
+                and sum(line.startswith("rst:") for line in intro) == 1
+                and any(line.startswith("rst:0x1 (POWERON_RESET)") for line in intro),
+                "unexpected POLLED preamble")
+        send("INIT POLLED")
     boot = phase(0, lambda line: line.startswith("HIL/"), boot=True)
     require(boot[-1] == "HIL/1 AVAILABLE", "missing or unexpected HIL protocol")
     require(screen_boot(boot[:-1]) == len(boot) - 2, "unexpected pre-HIL output")
+    require(sum(line.startswith("ets ") for line in boot) <= 1
+            and not any(line.startswith("--- reset issued") for line in boot),
+            "repeated ROM preamble")
     require(boot.index(BANNER) == len(boot) - 11
-            and boot[-9] == "Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SHADOW (default IRQ after 2000 ms)",
+            and boot[-9] == SELECT,
             "unexpected or stale application boot evidence")
     require(sum(line.startswith("rst:0x1 (POWERON_RESET)") for line in boot) == 1,
             "expected operator-confirmed power-on boot")
     require(boot.count("Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 left to HAL cache-livelock workaround") == 1,
             "missing independent watchdog evidence")
 
+    observed = boot[-8].removeprefix("Supervision selected: ")
+    require(supervision is None or observed == supervision, "incorrect supervision")
     start = len(capture.lines)
     challenge_deadline = min(deadline, clock() + CHALLENGE_SECONDS)
     send(f"HIL IDENT {case} {nonce}", challenge_deadline)
@@ -135,7 +180,8 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
             "missing, stale or unsuccessful operation markers")
     # Reuse the legacy evidence checks on the real boot/report lines and
     # a host-generated, case-bound command marker (never device-supplied).
-    result = screen(boot[:-1] + [">>> " + CASES[case]] + report[1:-1], case)
+    result = (screen_fixture(report[1:-1]) if case == FIXTURE else
+              screen(boot[:-1] + [">>> " + CASES[case]] + report[1:-1], case))
 
     # Catch immediate trailing reset/partial output without an unbounded
     # wait. A later reset is still possible; this is not physical proof.
@@ -145,7 +191,7 @@ def run_session(case, record, elf, lock, transport: Transport, raw_rx, raw_tx, *
         require(not read_chunk(min(POLL_SECONDS, quiet_remaining, remaining())),
                 "unexpected serial output after terminal report")
 
-    return {**result, "result": "session_evidence_screen_passed",
+    return {**result, "supervision": observed, "result": "session_evidence_screen_passed",
             "build_identity_matched": True,
             "running_firmware_identity_verified": False,
             "operation_nonce": nonce}
