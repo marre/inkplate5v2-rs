@@ -89,3 +89,30 @@ authorization and a fresh isolated boot to qualify actual filtering,
 decode, watchdog, stack and timings. Keep #109 open; multicore logging
 depends on #103 and powered qualification is separate. Neither an ordinary
 demo static comparison nor the compile-only HAL probe is hardware evidence.
+
+## Static comparison after #123 and #125
+
+Built the two ordinary demo variants above at merge tree
+`2dddc56916ab07697b4a6e2547743b2f18590b18` (main `a09b7f6`, forward word
+encoder, release opt-level 2, rustc +esp 1.100.0-nightly 860c29730).
+SHA-256 identities for this local run follow.
+
+| File | SHA-256 |
+| --- | --- |
+| Shared Cargo.lock | `6a71a8190ec31d7e96d5e3431cc7d50d7152b69370185660100f53b276db2be4` |
+| demo | `a2eb2c16183170d22a18ffcdd8a6e89cf2f10d3669ef1d4abb815d15ab246011` |
+| demo,defmt | `44d3d62d43ab933ea3b4e7f967db5440e7d9b4f4a780c4c697bec15984d917bf` |
+
+At 0x3f400020 the LOAD file and memory sizes went from 0x3530 to
+0x352e (.rodata 0x3430 to 0x342c, plus two bytes of .defmt.end).
+The remaining LOAD addresses and file/memory sizes were identical.
+
+| Address | File bytes (hex) | Memory bytes (hex) |
+| --- | --- | --- |
+| 0x3ffb0000 | 6d0 | 30000 |
+| 0x40080000 | 400 | 400 |
+| 0x40080400 | 4f0c | 4f0c |
+| 0x400d0020 | 3384f | 3384f |
+
+These sizes apply only to these ELFs. No backend, device, timing or
+stack qualification is implied.
