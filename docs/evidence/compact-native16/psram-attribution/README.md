@@ -13,6 +13,13 @@ This closes the missing attribution point from the final review: the earlier
 encoder comparison established that 672 B native16 output is not a material
 CPU win, but did not separate source/cache misses from LUT/store work.
 
+**Follow-up (source `7a65419`):** a separately authorized 80 MHz Normal
+diagnostic A/B repeated these controls on matched exact 40/80 ELFs. The 40 MHz
+results below remain valid for this source/ELF; the 80 MHz results (changing
+checksum 30.98 µs/row, copy 31.77, direct 42.20, warm/SRAM ~20.0, staged
+51.75 = still a net loss, cold-after-draw retained) are in the
+[80 MHz follow-up](../psram80/README.md).
+
 ## Reused evidence vs genuinely missing work
 
 Reused, not repeated:
@@ -140,12 +147,16 @@ writeback cost: mean 64.57 vs 62.02 µs (+2.55 µs/row, +4.1%), p95 99.84 vs
   filler candidate for separate physical/optical qualification.
 - 80 MHz distinction: baseline here is 40 MHz Normal. Historical 80 MHz
   controls from #70/#72 are cited only as historical diagnostic context, not
-  as a same-build result and not as a production change. No new 80 MHz device
-  run was made in this follow-up.
+  as a same-build result and not as a production change. At the time of this
+  40 MHz follow-up no new 80 MHz device run had been made; the subsequent
+  separately authorized matched 40/80 same-build diagnostic is in the
+  [80 MHz follow-up](../psram80/README.md), and still makes no production
+  profile claim (issue #91 owns qualification).
 
 ## Limits
 
-Single-core, Wi-Fi off, 40 MHz Normal PSRAM, no DMA/SRAM attribution matrix
+Single-core, Wi-Fi off, 40 MHz Normal PSRAM (plus the separately archived
+80 MHz diagnostic follow-up), no DMA/SRAM attribution matrix
 besides the active explicit baseline and native16 detached control; no
 analog/optical/power or multicore qualification; no scope/logic analyzer;
 CCOUNT instrumentation overhead is included in timed values and not claimed

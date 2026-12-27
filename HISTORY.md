@@ -212,3 +212,33 @@ Moved the existing storage library and its schema, host tests, revision guard an
 ### 2026-12-27 — Issue #138 compact native16 transport and reduced filler (experimental)
 
 Completed the feasibility/measurement ticket on branch `experiment/138-compact-native16` (draft PR; no merge/production change). Added opt-in `compact-native16` diagnostics surfaces behind an experimental feature/example: host-verified 336/672 B native8/native16 row encoders with forward aligned u32 kernels, detached finite-row native16 transport with two internal-DMA slots and checked reset/stop/start/ownership, routed logic-only PCNT qualification, host failure injection for transitions/late-producer/PGOOD/cleanup, a parameterized explicit reduced-filler control, and a focused same-build PSRAM attribution benchmark. Final exact-HEAD device results (source `7dace11`, ELF `fc52f35d…546c5`): producer-only compacts give no material CPU saving (PSRAM-bound); detached native16 sustained 6,480 changing rows measured ~109.7 µs/row mean/712.5 ms so native16 is negative/marginal-stop and unchanged by 8/13.33/16 MHz clock sweep; PSRAM attribution (rotated orders, retained cold-after-draw) shows changing-PSRAM explicit encode 62.02 µs/row vs read-only checksum 50.69 µs, cached/SRAM encode ~20.0 µs/row, staging +15.0% net loss, no narrow safe encoder optimization; routed logic passed exact CL/SPH/LE and D0/D1 row counts normal/invert/repeated boots with the CL PCNT counter kept running across selector handover (Codex P1 fixed and revalidated), but diagnostic instrumentation is 3.42× rows time; reduced explicit filler at 72 µs passed 9 phases / 270 blocks in 521.6 ms vs 571.0 ms baseline with 152 µs minimum margin, all guards/pads/cleanup preserved and exact repeats. Hybrid design documents HAL clock blocker and actual SRAM (`.bss` 121,184 B; no 72 KiB reclaim claim). No panel bias/OE/GMODE/SPV, optical, analog, powered mode-switch or production claim. [Evidence](docs/evidence/compact-native16/README.md), [PSRAM attribution](docs/evidence/compact-native16/psram-attribution/README.md).
+
+### 2026-12-27 — Issue #138 follow-up: 80 MHz Normal PSRAM diagnostic A/B (experimental)
+
+Continued the draft #138 experiment with a separately authorized single-core
+80 MHz Normal PSRAM A/B on the attached board; no production clock/profile,
+waveform, guard, power path or public API changed. Source commit `7a65419`,
+matched exact ELFs 40 MHz `2abd9c09…defbbb` (`compact-native16`) and 80 MHz
+`1ae58209…d4ebaf` (`compact-native16,compact-psram80`, using HAL
+`PsramCacheF80mS80m` only in `compact_probe`). Preflight verified ESP32 rev
+v3.1, 4 MB flash, 4,194,304 B mapped PSRAM capacity, repeated 3× cold-boot
+readbacks and full 4 MiB 0x55/0xaa integrity probes; Normal mode and
+AutoDetect size were retained, no raw clock/size writes; issue #91 retains
+production-profile ownership. Matched 40→80 results: producer explicit
+61.99→42.24 µs/row, native16 61.63→41.93, native8 62.94→43.19 (ranking
+unchanged, source-bound); PSRAM checksum 50.73→30.98, copy 51.52→31.77,
+warm/SRAM ~20.0 unchanged, staged 71.53→51.75 (still loss vs direct 42.20),
+tile encode 20.32 + 334.8→206.9 ms staging, cold-after-draw retained (43.49
+vs 42.20 mean, p99 62.09 µs); native16 detached prefilled floor 54.62
+unchanged, overlapped-changing 109.83→90.07 µs/row (>70 threshold; no-go
+unchanged, 8/13.33 clock rerun unnecessary). Explicit reduced-filler 80 MHz
+passed 79.625→50 µs targets normal/invert and fresh-boot repeats with
+unchanged slots/gap/guards: baseline 570,672 µs / 807 µs margin, 60 µs
+443,512 µs / 337 µs, 52 µs 391,673 µs / 147 µs, 50 µs 378,699 µs / 98 µs;
+refill p50/p95/p99/max 1018/1020–21/1021/1023–24 µs, max late 0, handoff
+188–190 µs, pads/cleanup pass, terminal Faulted. Conservative useful
+candidate if #91 qualifies profile: 60 µs (127 ms nine-phase scan saving;
+derived full-refresh ~2.50→2.38 s). 80 MHz stable enough for separate #91
+qualification, not a production claim; restored verified 40 MHz default ELF.
+Earlier 40 MHz negative evidence remains valid. [80 MHz evidence](docs/evidence/compact-native16/psram80/README.md), [performance table](docs/performance.md).
+

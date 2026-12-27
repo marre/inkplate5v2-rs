@@ -7,12 +7,19 @@ No panel bias/OE/GMODE/SPV or powered mode switching is authorized or claimed.
 Digital logic-only evidence and host/target benchmarks are distinct from
 physical timing, analog rail and optical qualification.
 
-Final exact-HEAD measurement source: commit
-`7dace114e471c096f70f54a02d86a36e2cfe897b`, branch
-`experiment/138-compact-native16`, ELF
-`fc52f35d632127d792efebf730fa329cc76c7e4c65aefad3bceea9d91fa546c5`, feature
-`compact-native16`. Identity, toolchain, lock hash, ELF sections/symbols and
-raw serial/flash logs: [final identity](logs/final/identity.txt).
+Latest follow-up measurement source: commit
+`7a654193c036130481c1e424fe5ac4c8e8af8da2`, branch
+`experiment/138-compact-native16`, matched 40 MHz ELF
+`2abd9c091aeadfa287614898cb3d4dba70124aab195ef28317fcb3d180defbbb`
+(`compact-native16`) and 80 MHz diagnostic ELF
+`1ae58209e51d71bf1b0527373f7acd42a184f8ea95d2246d3d7e79c910d4ebaf`
+(`compact-native16,compact-psram80`). Identity, toolchain, lock hash, ELF
+sections/symbols and raw serial/flash logs:
+[80 MHz follow-up identity](psram80/logs/identity.txt) and
+[evidence record](psram80/README.md). The prior exact 40 MHz P1/attribution
+milestone source `7dace114e471c096f70f54a02d86a36e2cfe897b` and ELF
+`fc52f35d632127d792efebf730fa329cc76c7e4c65aefad3bceea9d91fa546c5`
+remain archived under [final identity](logs/final/identity.txt).
 
 This page is the working record for issue #138. It records the baseline and
 source audit first, then the milestones in ticket order, including negative
@@ -98,12 +105,40 @@ commit `7d67ff7`), `esp-bootloader-esp-idf =0.7.0`, and PAC `esp32 =0.43.0`
   sequence/idle/fault rules, actual SRAM (`.bss` 121,184 B; explicit 73,728 B
   arena plus native `NATIVE_MEMORY` 1,368 B and attribution scratch 3,840 B
   remain linked — no 72 KiB reclaim claim) and recommendation to prefer the reduced explicit filler candidate.
+- [x] **Follow-up: 80 MHz Normal single-core PSRAM diagnostic A/B**:
+  [80 MHz evidence](psram80/README.md). Opt-in `compact-psram80` selected HAL
+  `PsramCacheF80mS80m` (80 MHz PSRAM, flash family F80m unchanged from matched
+  baseline) only in `compact_probe`; `PsramSize::AutoDetect` and Normal mode
+  retained, no raw clock/size writes. Preflight verified ESP32 rev v3.1, 4 MB
+  flash, 4,194,304 B mapped capacity, 3 identical cold-boot readbacks per
+  profile and full 4 MiB mask probes; partition fit 7.28%; device restored to
+  40 MHz default after runs. Matched exact 40/80 ELFs:
+  producer explicit 61.99→42.24 µs/row, native16 61.63→41.93 µs/row, native8
+  62.94→43.19 µs/row (ranking unchanged; source-bound). PSRAM controls:
+  changing checksum 50.73→30.98 µs, copy 51.52→31.77 µs, warm/SRAM encode
+  unchanged ~20.0 µs, staged 71.53→51.75 µs (still loss vs direct), tile
+  encode-only 20.32 µs plus 334.8→206.9 ms staging, cold-after-draw retained
+  (80: 43.49 vs 42.20 µs mean, p99 62.09 µs). 16 MHz native16 detached
+  prefilled floor unchanged 54.62 µs, overlapped-changing 109.83→90.07 µs/row
+  (still over 70 µs threshold, no-go; no 8/13.33 clock rerun needed).
+  Explicit reduced-filler 80 MHz passed all targets 79.625→50 µs normal/invert
+  and exact fresh-boot repeats: baseline 570,672 µs / margin 807 µs, 72 µs
+  521,268 µs / 625 µs, 60 µs 443,512 µs / 337 µs, 52 µs 391,673 µs / 147 µs,
+  50 µs 378,699 µs / 98 µs; refill p50/p95/p99/max 1018/1020-21/1021/1023-24
+  µs, max late 0, handoff 188-190 µs, pads/cleanup pass, terminal Faulted.
+  Conservative useful candidate if #91 qualifies profile: 60 µs (saves 127
+  ms of nine-phase scan; derived full-refresh ~2.50→2.38 s). 80 MHz appears
+  stable enough to merit separate #91 profile qualification, not a production
+  claim. All earlier 40 MHz negative conclusions preserved.
 
-Final source and host checks: `cargo fmt --check` clean; 195 default host
-tests and 197 host tests with `compact-native16` pass; clippy `-D warnings`
-clean in both configurations; target build of `compact_probe` passes (one
+Final source and host checks (source `7a65419`): `cargo fmt --check` clean;
+195 default host tests and 197 host tests with `compact-native16` pass; clippy
+`-D warnings` clean for the compact feature; target builds of `compact_probe`
+pass for both `compact-native16` and `compact-native16,compact-psram80` (one
 pre-existing dead `parallel` field warning). CI workflow adds host compact
-feature checks and the target `compact_probe` build.
+feature checks and both target `compact_probe` builds. Earlier 40 MHz
+milestone host checks above were 195/197 with the same clean clippy; the exact
+40 MHz ELFs and raw logs tied to source `7dace11` remain archived.
 
 ## Scope and non-goals (from the ticket)
 
