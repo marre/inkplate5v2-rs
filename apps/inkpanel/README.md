@@ -46,7 +46,7 @@ Run from this directory with stable Rust and the repository's Xtensa setup.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo +esp check --locked --lib --target xtensa-esp32-none-elf -Zbuild-std=core
+cargo +esp build --locked --release --lib --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
 ```
 
 On 2026-12-27 a desktop curl GET of
@@ -123,3 +123,33 @@ authorized panel-off testing use a disabled profile, test replace/keep/clear,
 disconnect and reconnect after reset, verify persistence and check that
 cancelling factory reset preserves settings. Confirm reset only on a test
 journal. Test UPDATE separately under the powered hardware gates.
+
+## Network constraints
+
+Run Cargo from this directory so the app-specific getrandom backend is
+selected. The binary must provide HAL true randomness during radio operation.
+The pinned esp-radio 1.0.0-rc.0 supports open and WPA2-Personal here.
+Auto with a passphrase uses WPA2-Personal. WPA3-only settings remain
+readable for migration and are rejected for activation and saving.
+
+The single task races the Embassy network runner against one fetch. Bounds
+are 15 seconds for association, 10 for DHCP, 10 for SNTP, 5 per IPv4 DNS
+query, 6 per TCP connect, a 15-second handshake budget checked between
+records, 10 per read and 75 overall. Cooperative timers cannot preempt
+synchronous driver calls or cryptography. Independent watchdog supervision
+is required. SNTP uses pool.ntp.org, checks the endpoint and random origin
+token and limits the date range. It is unauthenticated. Network attackers
+can influence clock and certificate validity checks.
+
+TLS 1.3 uses rustls 0.23.49 with WebPKI roots and hostname verification.
+The no_std RustCrypto provider 0.1.0-pre.0 carries an upstream warning
+against production use. Treat this as experimental until independently
+qualified. No fallback to plaintext or skipped verification. Updating
+trust anchors requires a firmware update. After dropping all network
+owners, require the Wi-Fi driver's uninitialized status before proceeding.
+
+HTTP/1.1 uses Connection close. Up to 40 headers and 4096 bytes, one
+absolute HTTPS redirect, identity body and explicit Content-Length.
+Reject chunked and close-delimited images. A TCP FIN is sufficient only
+at an exact HTTP boundary without a partial TLS record. The parser tests
+cover fragmented input, excess and truncated bodies without Internet access.
