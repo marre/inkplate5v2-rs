@@ -3,6 +3,8 @@
 //! Shared two-slot DMA storage for paced image frames and row streams.
 
 use super::{TransferError, in_dram, now_us};
+#[cfg(feature = "diagnostics")]
+use crate::waveform::DRIVE_ROW_BYTES;
 use crate::{
     ROW_BYTES,
     dma_poll::PollError,
@@ -117,6 +119,37 @@ impl Slot {
     }
 }
 
+#[cfg(feature = "diagnostics")]
+#[inline(always)]
+pub(super) fn cycle_count() -> u32 {
+    esp_hal::xtensa_lx::timer::get_cycle_count()
+}
+
+#[cfg(feature = "diagnostics")]
+#[derive(Clone, Copy, Default)]
+pub(super) struct FillProfile {
+    pub(super) psram_read_cycles: u32,
+    pub(super) psram_warm_cycles: u32,
+    pub(super) encode_cycles: u32,
+    pub(super) sram_write_cycles: u32,
+    pub(super) fill_total_cycles: u32,
+}
+
+#[cfg(feature = "diagnostics")]
+#[repr(align(4))]
+struct ProfileScratch {
+    source: [u8; ROW_BYTES],
+    warm: [u8; ROW_BYTES],
+    words: [u32; DRIVE_ROW_BYTES],
+}
+
+#[cfg(feature = "diagnostics")]
+static mut PROFILE_SCRATCH: ProfileScratch = ProfileScratch {
+    source: [0; ROW_BYTES],
+    warm: [0; ROW_BYTES],
+    words: [0; DRIVE_ROW_BYTES],
+};
+
 #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
 pub(super) fn fill(
     slot: &mut Slot,
@@ -134,6 +167,64 @@ pub(super) fn fill(
             .fill(phase, tables, input, row)
             .ok_or(TransferError::ExplicitEncoding)?;
     }
+    Ok(())
+}
+
+#[cfg(feature = "diagnostics")]
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+pub(super) fn fill_profiled(
+    slot: &mut Slot,
+    source: &[[u8; ROW_BYTES]],
+    phase: &FusedPhase,
+    tables: &crate::explicit_frame::word::WordTables,
+    profile: &mut FillProfile,
+) -> Result<(), TransferError> {
+    let left = slot.left.as_chunks_mut::<ROW_STREAM_BYTES>().0.iter_mut();
+    let right = slot.right.as_chunks_mut::<ROW_STREAM_BYTES>().0.iter_mut();
+    if source.len() != BLOCK_ROWS {
+        return Err(TransferError::ExplicitStorage);
+    }
+    // SAFETY: CLAIMED gives the single PRO producer exclusive access to the
+    // diagnostic scratch in internal SRAM; no reference escapes this call.
+    let scratch = unsafe { &mut *core::ptr::addr_of_mut!(PROFILE_SCRATCH) };
+    let start = cycle_count();
+    for (input, row) in source.iter().zip(left.chain(right)) {
+        let t0 = cycle_count();
+        for (src, dst) in input
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .rev()
+            .zip(scratch.source.as_chunks_mut::<8>().0.iter_mut().rev())
+        {
+            *dst = *src;
+        }
+        let t1 = cycle_count();
+        for (src, dst) in input
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .rev()
+            .zip(scratch.warm.as_chunks_mut::<8>().0.iter_mut().rev())
+        {
+            *dst = *src;
+        }
+        core::hint::black_box(&scratch.warm);
+        let t2 = cycle_count();
+        WordKernel::Positioned4
+            .fill_words(phase, tables, &scratch.source, &mut scratch.words)
+            .ok_or(TransferError::ExplicitEncoding)?;
+        let t3 = cycle_count();
+        WordKernel::write_words(&scratch.words, row).ok_or(TransferError::ExplicitEncoding)?;
+        let t4 = cycle_count();
+        profile.psram_read_cycles = profile.psram_read_cycles.wrapping_add(t1.wrapping_sub(t0));
+        profile.psram_warm_cycles = profile.psram_warm_cycles.wrapping_add(t2.wrapping_sub(t1));
+        profile.encode_cycles = profile.encode_cycles.wrapping_add(t3.wrapping_sub(t2));
+        profile.sram_write_cycles = profile.sram_write_cycles.wrapping_add(t4.wrapping_sub(t3));
+    }
+    profile.fill_total_cycles = profile
+        .fill_total_cycles
+        .wrapping_add(cycle_count().wrapping_sub(start));
     Ok(())
 }
 

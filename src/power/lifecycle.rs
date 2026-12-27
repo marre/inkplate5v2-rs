@@ -80,14 +80,17 @@ impl<I, T> CleanupPrelude<I, T> {
 }
 
 impl<I, T> Cleanup<I, T> {
-    pub(crate) fn verified(&self) -> bool {
+    pub(crate) fn shutdown_verified(&self) -> bool {
         self.suppress.is_ok()
             && self.monitor.restored()
-            && self.transport.is_ok()
             && self
                 .power
                 .as_ref()
                 .is_ok_and(recovery::RecoveryReport::digital_shutdown_verified)
+    }
+
+    pub(crate) fn verified(&self) -> bool {
+        self.shutdown_verified() && self.transport.is_ok()
     }
 }
 

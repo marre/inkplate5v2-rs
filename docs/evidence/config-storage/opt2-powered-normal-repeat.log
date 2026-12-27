@@ -1,0 +1,10 @@
+State: Idle
+Refresh: Ok(()); 2289171 us; state=Idle
+Digital shutdown verified
+Supervision: SupervisionReport { mode_irq: true, simple_scan: true, arm_successes: 1, disarms: 1, checkpoints: 9, input_checks: 0, line_checks: 44513, events: 0 }
+Transactions: TransactionProfile { total: 1070, power_up: 519, arm: 27, arm_us: 4107, rail_before: 0, setup: 116, spv: 116, rows: 0, settle: 0, rail_after: 24, disarm: 15, disarm_us: 2039, shutdown: 411 }
+Profile (us): total=2289056 power_up=91230 scan=1491553 shutdown=706273 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 0, setup_us: 24192, spv_us: 8893, rows_us: 850642, settle_us: 11405, rail_after_us: 206 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 29937, spv_us: 3344, rows_us: 571607, settle_us: 2485, rail_after_us: 359 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1491552 max_refill_us=1592 max_late_us=1 min_margin_us=246 max_handoff_us=185 uniform_range_us=[18062, 18606] image_range_us=[66911, 68806]
+Refresh complete; board Idle and ready for another refresh

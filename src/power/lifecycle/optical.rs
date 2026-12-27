@@ -22,6 +22,8 @@ use super::{
 };
 #[cfg(any(test, feature = "diagnostics"))]
 use super::{OperationError, State, logic};
+#[cfg(any(test, feature = "diagnostics"))]
+use crate::explicit_frame::ProducerProfileSample;
 #[cfg(test)]
 use crate::refresh_plan::FULL_FRAMES;
 #[cfg(any(test, feature = "diagnostics"))]
@@ -120,6 +122,16 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
         cycle: &mut CycleReport,
         supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(), Self::Error>;
+    /// Diagnostic panel-off producer timing loop. It fills, prepares and
+    /// launches image blocks sequentially without cadence starts or the
+    /// production producer guard; never used for powered scan qualification.
+    #[cfg(any(test, feature = "diagnostics"))]
+    fn optical_profile_producer(
+        &mut self,
+        frame: Frame<'_>,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, Self::Error>;
     /// Sample the routed CL/SPH/LE/CKV/D0/D1 pad levels without driving a
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
     #[cfg(any(test, feature = "diagnostics"))]
@@ -305,11 +317,54 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
     }
 
     #[cfg(any(test, feature = "diagnostics"))]
-    pub(crate) fn explicit_logic_check<D: DelayNs>(
+    pub(crate) fn explicit_producer_profile<D: DelayNs>(
         &mut self,
         frame: Frame<'_>,
         delay: &mut D,
         mut now_ms: impl FnMut() -> u64,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, ExplicitLogicError<I::Error, T::Error>> {
+        let mut now_us = || 0u64;
+        self.logic_only_start(delay, &mut now_ms)?;
+        match self.scan.optical_profile_producer(frame, pairs, on_sample) {
+            Ok(samples) => {
+                if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Logic { primary, cleanup });
+                }
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                if !cleanup.verified() {
+                    return Err(ExplicitLogicError::Shutdown(cleanup));
+                }
+                Ok(samples)
+            }
+            Err(primary) => {
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                Err(ExplicitLogicError::Transport { primary, cleanup })
+            }
+        }
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_logic_check<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        now_ms: impl FnMut() -> u64,
+    ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
+        self.explicit_logic_check_with_checkpoint(frame, delay, now_ms, &mut || false)
+    }
+
+    /// The hook is diagnostics-only, confined to the logic-only image scan.
+    /// It is never passed to a bias-enabled operation.
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_logic_check_with_checkpoint<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        checkpoint: &mut dyn FnMut() -> bool,
     ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
         let mut now_us = || 0u64;
         self.logic_only_start(delay, &mut now_ms)?;
@@ -363,7 +418,7 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             FrameStep::Image(0),
             0,
             &mut cycle,
-            &mut || false
+            checkpoint
         ));
         for &step in timing::FRAME_SETTLE {
             scan_step!(self.scan.optical_direct_step(step));
@@ -520,6 +575,7 @@ pub(crate) mod tests {
         EndVertical,
         Rows,
         EndSession,
+        Quiesce,
     }
 
     pub(crate) struct MockOptical<'a> {
@@ -574,7 +630,11 @@ pub(crate) mod tests {
         fn quiesce(&mut self) -> Result<(), Self::Error> {
             self.quiesce_calls += 1;
             self.event.set(Some(Event::Stop));
-            Ok(())
+            if self.fail == Some(Fail::Quiesce) {
+                Err(ErrorKind::Other)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -691,6 +751,15 @@ pub(crate) mod tests {
                 FrameStep::Image(_) => crate::HEIGHT / crate::explicit_frame::cadence::BLOCK_ROWS,
             };
             Ok(())
+        }
+
+        fn optical_profile_producer(
+            &mut self,
+            _: Frame<'_>,
+            _: u16,
+            _: &mut dyn FnMut(crate::explicit_frame::ProducerProfileSample),
+        ) -> Result<u32, ErrorKind> {
+            Ok(0)
         }
 
         fn optical_sample_pads(&mut self) -> Result<u8, Self::Error> {
@@ -925,6 +994,67 @@ pub(crate) mod tests {
             c.explicit_logic_check(frame, &mut delay, || time.get())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn logic_only_checkpoint_abort_retains_primary_and_verified_cleanup() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        let mut calls = 0;
+        let error = c
+            .explicit_logic_check_with_checkpoint(frame, &mut delay, || time.get(), &mut || {
+                calls += 1;
+                true
+            })
+            .unwrap_err();
+        match error {
+            ExplicitLogicError::Transport { primary, cleanup } => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.verified());
+            }
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(calls, 1);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert_eq!(c.bus.out, 0xc0);
+        assert_eq!(c.bus.gate, 0xfe);
+        assert!(
+            c.explicit_logic_check(frame, &mut delay, || time.get())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn cleanup_shutdown_verified_retains_transport_error() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.scan.fail = Some(Fail::Quiesce);
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        match c.explicit_logic_check_with_checkpoint(frame, &mut delay, || time.get(), &mut || true)
+        {
+            Err(ExplicitLogicError::Transport { primary, cleanup }) => {
+                assert_eq!(primary, ErrorKind::Other);
+                assert!(cleanup.shutdown_verified());
+                assert!(!cleanup.verified());
+                assert!(cleanup.transport.is_err());
+            }
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(c.state(), State::Faulted);
     }
 
     #[test]

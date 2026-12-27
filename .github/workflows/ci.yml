@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --all-targets -- -D warnings
@@ -24,6 +26,19 @@ jobs:
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
       - name: Check external HAL probe formatting
         run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test configuration schema revision guard
+        run: python3 -m unittest discover -s apps/config-storage/tools -p 'test_*.py'
+      - name: Check configuration schema revision
+        if: github.event_name == 'pull_request'
+        run: python3 apps/config-storage/tools/check_schema_revision.py --base "${{ github.event.pull_request.base.sha }}" --head HEAD
+      - name: Check opt-in configuration storage formatting
+        run: cargo +stable fmt --manifest-path apps/config-storage/Cargo.toml -- --check
+      - name: Clippy opt-in configuration storage
+        run: cargo +stable clippy --manifest-path apps/config-storage/Cargo.toml --all-targets -- -D warnings
+      - name: Test opt-in configuration storage
+        run: cargo +stable test --manifest-path apps/config-storage/Cargo.toml --locked
       - name: Check portable feature isolation
         shell: bash
         run: |
@@ -32,6 +47,7 @@ jobs:
           if grep -Eq 'defmt v[0-9]' "$RUNNER_TEMP/default-tree.txt"; then exit 1; fi
           grep -Eq 'defmt v1\.1\.1' "$RUNNER_TEMP/defmt-tree.txt"
           if grep -Eq '(esp-hal|esp-log|esp-rtos) v[0-9]' "$RUNNER_TEMP/defmt-tree.txt"; then exit 1; fi
+      - run: python3 -m unittest discover -s docs/evidence/multicore -p 'test_*.py'
   esp32:
     name: Classic ESP32 resource API
     runs-on: ubuntu-latest
@@ -46,6 +62,10 @@ jobs:
           buildtargets: esp32
           ldproxy: false
       - uses: Swatinem/rust-cache@v2
+      - name: Link opt-in configuration storage device binaries
+        run: |
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler
+          cargo build --manifest-path apps/config-storage/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo and record baseline ELF layout
@@ -101,3 +121,23 @@ jobs:
           cargo tree --locked --manifest-path "$manifest" --edges normal --target xtensa-esp32-none-elf > "$RUNNER_TEMP/hal-probe-tree.txt"
           if grep -Eq '(esp-log|esp-println|esp-rtos) v[0-9]' "$RUNNER_TEMP/hal-probe-tree.txt"; then exit 1; fi
           sha256sum tools/defmt-hal-probe/Cargo.lock
+      - name: Build panel-off multicore probe
+        run: cargo build --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Record and audit multicore diagnostic ELF
+        run: |
+          mkdir -p multicore-artifact
+          cp target/xtensa-esp32-none-elf/release/examples/multicore_probe multicore-artifact/multicore_probe.elf
+          cp Cargo.lock multicore-artifact/
+          git rev-parse HEAD > multicore-artifact/source-sha.txt
+          rustc --version --verbose > multicore-artifact/toolchain.txt
+          cargo tree -e features --features diagnostics --target xtensa-esp32-none-elf > multicore-artifact/cargo-tree.txt
+          readelf -W -S multicore-artifact/multicore_probe.elf > multicore-artifact/sections.txt
+          readelf -W -s multicore-artifact/multicore_probe.elf > multicore-artifact/symbols.txt
+          (cd multicore-artifact && sha256sum Cargo.lock multicore_probe.elf > sha256.txt)
+          python3 docs/evidence/multicore/check_elf.py multicore-artifact/symbols.txt | tee multicore-artifact/placement.txt
+      - name: Archive exact multicore diagnostic build
+        uses: actions/upload-artifact@v4
+        with:
+          name: multicore-probe-${{ github.sha }}
+          path: multicore-artifact/
+          if-no-files-found: error

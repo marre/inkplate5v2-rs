@@ -2,7 +2,7 @@
 
 //! Native test pattern. The same generator is compiled in host tests.
 
-use inkplate5v2::{Framebuffer, HEIGHT, WIDTH};
+use inkplate5v2::{Framebuffer, HEIGHT, ROW_BYTES, WIDTH};
 
 const CELL_X: usize = 12;
 const GLYPH_H: usize = 14;
@@ -138,10 +138,16 @@ pub fn shade(x: usize, y: usize) -> u8 {
 }
 
 pub fn draw(frame: &mut Framebuffer<'_>, inverted: bool) {
-    for (index, byte) in frame.as_bytes_mut().iter_mut().enumerate() {
-        let y = index / (WIDTH / 2);
-        let x = index % (WIDTH / 2) * 2;
-        let value = shade(x, y) << 4 | shade(x + 1, y);
-        *byte = if inverted { !value } else { value };
+    draw_rows(frame, inverted, 0, HEIGHT);
+}
+
+pub fn draw_rows(frame: &mut Framebuffer<'_>, inverted: bool, y_start: usize, y_end: usize) {
+    for y in y_start..y_end {
+        let row = &mut frame.as_bytes_mut()[y * ROW_BYTES..(y + 1) * ROW_BYTES];
+        for (pair, byte) in row.iter_mut().enumerate() {
+            let x = pair * 2;
+            let value = shade(x, y) << 4 | shade(x + 1, y);
+            *byte = if inverted { !value } else { value };
+        }
     }
 }

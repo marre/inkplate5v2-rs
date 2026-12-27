@@ -1,0 +1,50 @@
+{
+  "windows": 60,
+  "window_elapsed_us_min": 5010416,
+  "window_elapsed_us_max": 5351196,
+  "app_delta_min": 188,
+  "app_delta_max": 216,
+  "pro_passes_total": 821,
+  "chunks_total": 407216,
+  "max_cycles": 3211749,
+  "cumulative_histogram": [
+    0,
+    0,
+    5793,
+    315342,
+    86079,
+    2
+  ],
+  "first_window": {
+    "window": 1,
+    "elapsed_us": 5013833,
+    "pro_passes": 13,
+    "app_delta": 189,
+    "chunks": 6448,
+    "max_cycles": 346358,
+    "histogram": [
+      0,
+      0,
+      91,
+      4843,
+      1514,
+      0
+    ]
+  },
+  "last_window": {
+    "window": 60,
+    "elapsed_us": 5014065,
+    "pro_passes": 821,
+    "app_delta": 189,
+    "chunks": 407216,
+    "max_cycles": 3211749,
+    "histogram": [
+      0,
+      0,
+      5793,
+      315342,
+      86079,
+      2
+    ]
+  }
+}

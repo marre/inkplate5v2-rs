@@ -1,0 +1,8 @@
+source main commit: 75daa76c4c99a36bd74d8b6aa2ee2bdfa853a56d
+diagnostic ELF sha256: 7fed03c6608c99bf9dc1fc0af170f1f4e0c62467e01e47ffe26cd39af2233dee
+Cargo.lock sha256: bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe
+build command: cargo +esp build --locked --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+flash log: flash-baseline.log
+placement audit: placement.txt
+board: Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash, MAC d0:ef:76:05:69:98, /dev/ttyUSB0
+toolchain: cargo +stable 1.100.1 (3acc79c0c 2026-11-05), cargo/rustc +esp 1.100.0-nightly (860c29730 2026-11-16), espflash 4.7.0

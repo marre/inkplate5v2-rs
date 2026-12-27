@@ -29,6 +29,54 @@ pub(crate) const STAGED_BYTES: usize = 2 * ROW_STREAM_BYTES;
 pub(crate) const HALF_BYTES: usize = (cadence::BLOCK_ROWS / 2) * ROW_STREAM_BYTES;
 pub(crate) const STREAM_BYTES: usize = 4 * HALF_BYTES;
 
+#[cfg(any(test, feature = "diagnostics"))]
+pub const PRODUCER_BLOCKS: usize = HEIGHT / cadence::BLOCK_ROWS;
+
+#[cfg(any(test, feature = "diagnostics"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProducerProfileSample {
+    pub detail: bool,
+    pub repeat: u16,
+    pub block: u16,
+    pub psram_read_cycles: u32,
+    pub psram_warm_cycles: u32,
+    pub encode_cycles: u32,
+    pub sram_write_cycles: u32,
+    pub descriptor_cycles: u32,
+    pub handoff_cycles: u32,
+    pub fill_total_cycles: u32,
+    pub producer_total_cycles: u32,
+    pub dma_wait_cycles: u32,
+    pub stall_cycles: u32,
+    pub cache_stall_cycles: u32,
+}
+
+#[cfg(any(test, feature = "diagnostics"))]
+impl ProducerProfileSample {
+    pub(crate) fn finish(&mut self) {
+        self.producer_total_cycles = self
+            .fill_total_cycles
+            .saturating_add(self.descriptor_cycles)
+            .saturating_add(self.handoff_cycles);
+        if self.detail {
+            self.cache_stall_cycles = self
+                .psram_read_cycles
+                .saturating_sub(self.psram_warm_cycles);
+            let accounted = self
+                .psram_read_cycles
+                .saturating_add(self.psram_warm_cycles)
+                .saturating_add(self.encode_cycles)
+                .saturating_add(self.sram_write_cycles)
+                .saturating_add(self.descriptor_cycles)
+                .saturating_add(self.handoff_cycles);
+            self.stall_cycles = self.producer_total_cycles.saturating_sub(accounted);
+        } else {
+            self.cache_stall_cycles = 0;
+            self.stall_cycles = 0;
+        }
+    }
+}
+
 pub(crate) const fn clock_matches(value: u32) -> bool {
     value & 0x002f_ffff == 0x0000_8102
 }
@@ -183,5 +231,33 @@ mod tests {
             }
         }
         assert!(FusedPhase::new(PHASES).is_none());
+    }
+    #[test]
+    fn producer_profile_totals_account_for_all_phases() {
+        let mut sample = super::ProducerProfileSample {
+            detail: true,
+            psram_read_cycles: 500,
+            psram_warm_cycles: 100,
+            encode_cycles: 200,
+            sram_write_cycles: 50,
+            descriptor_cycles: 40,
+            handoff_cycles: 60,
+            fill_total_cycles: 900,
+            ..Default::default()
+        };
+        sample.finish();
+        assert_eq!(sample.producer_total_cycles, 1000);
+        assert_eq!(sample.cache_stall_cycles, 400);
+        assert_eq!(sample.stall_cycles, 50);
+        let mut raw = super::ProducerProfileSample {
+            fill_total_cycles: 900,
+            descriptor_cycles: 40,
+            handoff_cycles: 60,
+            ..Default::default()
+        };
+        raw.finish();
+        assert_eq!(raw.producer_total_cycles, 1000);
+        assert_eq!(raw.stall_cycles, 0);
+        assert_eq!(raw.cache_stall_cycles, 0);
     }
 }
