@@ -81,6 +81,8 @@ requirement was preserved; no retry/continue mode was added.
 - Decide on an architectural handoff/launch change that meets the existing
   timing guards without a preemptible spin window, or obtain an explicit
   design decision on handler/guard interaction. Do not widen the guards.
+  The origins of the 10/20 us bounds and a comparison of feasible options are
+  in [launch-handoff-analysis.md](../../../launch-handoff-analysis.md).
 - After that, run the required five-minute paced matrix across fresh boots for
   NORMAL/INVERT and establish the contention envelope (burst size, duty cycle,
   read/write mix, phase) with RENDER/STRESS retained as separate controls.
