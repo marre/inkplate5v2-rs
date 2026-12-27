@@ -1,5 +1,10 @@
 # Evidence index
 
+- [Issue #138 compact native16/native8](compact-native16/README.md) —
+  baseline/source audit of the existing design and pinned ESP32 I2S/i80
+  backend, plus the experimental producer-only compact encoder benchmark
+  (no production change, no powered/routed claim; all metrics/limits in
+  the linked milestone files).
 - [Issue #87 simple IRQ scan path](simple-irq-scan/README.md) —
   operator-accepted `590b88d` and final consolidated `3e5b475` ELFs;
   panel-off P1.7 fixture/logic-only checks, same-ELF POLLED vs normal-IRQ

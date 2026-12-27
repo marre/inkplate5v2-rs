@@ -19,7 +19,7 @@ results and remaining limits.
 | Toolchain (`rustc +esp`) | `1.100.0-nightly (860c29730 2026-11-16)` |
 | Cargo (`+esp`) | `1.100.0-nightly (3acc79c0c 2026-11-05)` |
 | `espflash` | `4.7.0` |
-| Root `Cargo.lock` SHA-256 | `408a8ec1cabb8921ec827b291dc5fcb1e2b0082c29995a5abfbf7cb5f1ae28d7` |
+| Root `Cargo.lock` SHA-256 | `53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66` |
 | Host baseline | `cargo fmt --check` clean; `cargo test --lib --tests` passes |
 
 The root `Cargo.lock` is untracked on `main`; an exact copy is archived with
@@ -28,6 +28,27 @@ this evidence directory. Dependencies are pinned by `Cargo.toml`:
 `e4674fd3b84d1c4bc941ce78d18961aca1121f80de7b339de87929b40541f88f`, release
 commit `7d67ff7`), `esp-bootloader-esp-idf =0.7.0`, and PAC `esp32 =0.43.0`
 (checksum `72ddbdc27ce06bcd2898e3cd34d71bebe18aef6684f77cf72dd8cba222ed31b8`).
+
+## Progress
+
+- [x] **Baseline and source audit** (commit `04b26ab`): pinned main/lock/
+  toolchain, revisited prior evidence, audited pinned esp-hal 1.3.0 / PAC /
+  ESP-IDF v5.4.2+v4.4.8 classic-ESP32 I2S/i80 clock, lane, reset, FIFO,
+  descriptor and callback semantics (above).
+- [x] **Step 2: compact encoders and producer-only benchmark** (commit
+  `751512f`, ELF `ea7b0f94…216b87`): host-verified 336-byte native8 and
+  672-byte native16/SPH encoders; full-frame changing-PSRAM device benchmark
+  repeated on two fresh boots. Details and negative producer result:
+  [producer evidence](producer/README.md). Explicit 61.99 µs/row, native16
+  61.64 µs/row (-0.57%), native8 62.90 µs/row (+1.47%): PSRAM source reads
+  dominate, so compact output width does not materially reduce producer
+  time. No transport/DMA, routing, clock sweep, reduced filler or hybrid
+  result is claimed yet.
+- [ ] **Step 3: detached native16 finite-row transport.**
+- [ ] **Step 4: routed logic-only native16 qualification.**
+- [ ] **Step 5: explicit reduced-filler control.**
+- [ ] **Step 6: native clock sweep and comparison.**
+- [ ] **Step 7: hybrid feasibility design/host model.**
 
 ## Scope and non-goals (from the ticket)
 

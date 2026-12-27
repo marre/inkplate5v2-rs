@@ -208,3 +208,28 @@ were also retired. Detailed older measurements and failed experiments are
 preserved in [testing-history.md](testing-history.md),
 [demo-history.md](demo-history.md), [evidence](evidence/README.md) and
 [HISTORY.md](../HISTORY.md).
+
+## Issue #138 experimental producer-only comparison (2026-12-27)
+
+Panel-off, CPU-only, single-core 240 MHz, Wi-Fi off, 40 MHz Normal PSRAM;
+exact ELF `ea7b0f94…216b87` for `compact_probe` (`compact-native16`), two
+fresh boots with identical results. Each encoder converted the same immutable
+720-row Gray4 chart for all 9 phases (6,480 changing rows); an untimed
+full-frame read warm-up removed chart-draw dirty-cache order bias. Values
+are per-row CCOUNT; elapsed excludes unrelated validation/serial output.
+
+| Encoder (row size) | CCOUNT mean / p50 / p95 / p99 / max | Mean row | 9×720 row sum / wall |
+| --- | --- | ---: | ---: |
+| Explicit (1536 B) | 14,877 / 14,849 / 14,849 / 16,311 / 16,311 | 61.990 µs | 401,694 / 407,416 µs |
+| Native8 (336 B) | 15,096 / 15,076 / 15,077 / 15,564 / 16,051 | 62.941 µs | 407,602 / 413,530 µs |
+| Native16/SPH (672 B) | 14,793 / 14,774 / 14,774 / 15,261 / 15,749 | 61.639 µs | 399,419 / 405,780 µs |
+
+PSRAM row reads dominate the producer: compact native16 is only 0.57% faster
+than explicit and native8 is 1.47% slower, despite 56.25% less DMA payload
+(672 B vs 1,536 B) and half the output stores. LUT setup (native16 25,471
+cycles/phase, 512 B tables vs explicit 34,761 cycles + 2,560 B) and tail
+init are separate small costs. This is a negative *producer* result for
+compact encoding, not a transport verdict; it does not establish sustained
+native row cadence, DMA overlap, guards or optical equivalence. Full path,
+error-injection/host checks, ELF/IRAM audit and raw logs:
+[producer evidence](evidence/compact-native16/producer/README.md).
