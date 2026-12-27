@@ -16,8 +16,12 @@ Board: Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash, MAC
   (`baseline-pr124.elf`), Cargo.lock
   `bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe`.
   Placement audit passed (handler/state/stack/gap symbols retained).
-- All runs were fresh resets with no automatic boot operation; no bias, OE,
-  GMODE or SPV was requested; no panel power was applied.
+- All retained logs were verified against the exact-main image boot segments
+  (IRAM load segment 22,624 bytes / flash map segment 160,672 bytes); 20
+  captures from a different unpromoted IRAM-wait ELF were excluded rather than
+  pooled into these distributions. All runs were fresh resets with no
+  automatic boot operation; no bias, OE, GMODE or SPV was requested; no panel
+  power was applied.
 - The probe's APP render workload owns its separate upper-half framebuffer,
   while the PRO framebuffer is in the lower half; shared immutable region and
   final word contents are checked by the existing memory sweep/soak code.
@@ -73,37 +77,30 @@ margin) in NORMAL and INVERT across 8 fresh boots after the 60-window soak.
 ## Negative controls and handoff audit
 
 - RENDER Evenodd controls in [logs/controls](logs/controls/):
-  `render-evenodd-{1,2,3,5,6,7,8,9,10}.log` (9 boots; one
-  `render-evenodd-5.log` failed earlier at fail-closed startup `AfterWake Pull
-  Readback { register: 70, expected: 128, actual: 5 }` with verified cleanup)
-  and `render-invert-evenodd-1..2.log`. All 9 NORMAL scans failed at block 1
-  (8 `ProducerLate`, refill 3,545–3,608 us; 1 startup readback failure) and
-  the 2 INVERT scans failed at block 1 (1 `ProducerLate`, 1 `Handoff`
-  `us=2,131–2,132`). The startup readback
-  failure also occurred on repeated baseline boots outside this group (and on
-  an unpromoted IRAM-wait experiment), so it is an observed board/I2C/wake
-  transient handled fail-closed, not silently retried; it must remain part of
-  the reliability record.
-- STRESS controls: `stress-evenodd-1..10.log` and `stress-lowhigh-1..10.log`:
-  0/10 pass each; 9/10 each `ProducerLate` at block 1 and 1/10 each `Handoff`
-  (`us=2,145` and `2,140`). Restricted LowHigh RENDER success does not make
-  unrestricted STRESS safe; STRESS remains a negative control.
+  `render-evenodd-1..3.log` (3/3 fail at block 1 `ProducerLate`, refill
+  3,559–3,563 us) and `render-invert-evenodd-1..2.log` (0/2 pass: 1
+  `ProducerLate`, refill 3,563 us; 1 `Handoff`, `us=2,131`).
+- STRESS controls: `stress-evenodd-1..3.log` and `stress-lowhigh-1..3.log`:
+  0/3 pass each; each has 2 `ProducerLate` (`refill 4,169–4,170 us` for
+  Evenodd, `2,140 us` for LowHigh) and 1 `Handoff` (`us=2,145` and `2,140`).
+  Restricted LowHigh RENDER success does not make unrestricted STRESS safe;
+  STRESS remains a negative control.
+- No fail-closed startup readback failure occurred in the retained exact-main
+  runs. Captures from the unpromoted different ELF were excluded from this
+  evidence rather than reported as baseline failures.
 - Handoff audit: block-1 `Handoff` errors report `us` since the first launch
-  (target 2,120 us); values 2,131–2,132 exceed `SPIN_LATE_US=10` at the end of
-  the bounded `before_start` slot wait (2,140–2,145 can also exceed
+  (target 2,120 us); values 2,131 and 2,140–2,145 exceed `SPIN_LATE_US=10` at
+  the end of the bounded `before_start` slot wait (2,140–2,145 can also exceed
   `LAUNCH_LATE_US=20`), whereas `ProducerLate` is the separate 1,911 us
   producer refill guard. The wait path is therefore a pre-start launch/timing
   path issue, not fill latency. `now_us` and the HAL handler/state are already
   in `.rwtext`/internal data and are audited by the placement script; the
   slot-wait spin loop remains in flash-resident scan code. An exploratory
-  IRAM-wait-helper build did not reliably eliminate the residual Handoff
-  events across 20 STRESS boots per side and was not promoted; interrupt/LACT
-  lock or cache/interrupt interference on the timing-critical path still needs
-  minimal instrumentation and perturbation accounting. No deadline, guard,
-  LACT/clock setting or spin limit was relaxed.
-- No assertion is made about why the startup expander readback transient
-  occurs, nor is it suppressed: the board remained faulted and cleanup was
-  verified for that boot.
+  IRAM-wait-helper build produced a different ELF identity, did not reliably
+  eliminate residual Handoff events, and was excluded/not promoted;
+  interrupt/LACT lock or cache/interrupt interference on the timing-critical
+  path still needs minimal instrumentation and perturbation accounting. No
+  deadline, guard, LACT/clock setting or spin limit was relaxed.
 
 ## Remaining work for #124
 

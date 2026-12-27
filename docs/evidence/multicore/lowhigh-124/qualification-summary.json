@@ -210,23 +210,17 @@
     ]
   },
   "render_normal_evenodd": {
-    "boots": 9,
+    "boots": 3,
     "pass": 0,
-    "fail": 9,
+    "fail": 3,
     "failure_reasons": {
-      "block1_ProducerLate": 8,
-      "startup_afterwake_readback": 1
+      "block1_ProducerLate": 3
     },
     "failures": [
       {
         "ok": false,
         "reason": "block1_ProducerLate",
         "refill": 3559
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 3560
       },
       {
         "ok": false,
@@ -237,40 +231,16 @@
         "ok": false,
         "reason": "block1_ProducerLate",
         "refill": 3559
-      },
-      {
-        "ok": false,
-        "reason": "startup_afterwake_readback"
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 3586
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 3510
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 3586
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 3565
       }
     ]
   },
   "stress_evenodd": {
-    "boots": 10,
+    "boots": 3,
     "pass": 0,
-    "fail": 10,
+    "fail": 3,
     "failure_reasons": {
       "block1_Handoff": 1,
-      "block1_ProducerLate": 9
+      "block1_ProducerLate": 2
     },
     "failures": [
       {
@@ -281,57 +251,22 @@
       {
         "ok": false,
         "reason": "block1_ProducerLate",
-        "refill": 4185
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
         "refill": 4170
       },
       {
         "ok": false,
         "reason": "block1_ProducerLate",
         "refill": 4169
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4192
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4192
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4192
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4194
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4194
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 4193
       }
     ]
   },
   "stress_lowhigh": {
-    "boots": 10,
+    "boots": 3,
     "pass": 0,
-    "fail": 10,
+    "fail": 3,
     "failure_reasons": {
       "block1_Handoff": 1,
-      "block1_ProducerLate": 9
+      "block1_ProducerLate": 2
     },
     "failures": [
       {
@@ -342,47 +277,12 @@
       {
         "ok": false,
         "reason": "block1_ProducerLate",
-        "refill": 2139
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
         "refill": 2140
       },
       {
         "ok": false,
         "reason": "block1_ProducerLate",
         "refill": 2140
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2138
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2139
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2139
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2139
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2139
-      },
-      {
-        "ok": false,
-        "reason": "block1_ProducerLate",
-        "refill": 2138
       }
     ]
   }
