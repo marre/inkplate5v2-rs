@@ -3,7 +3,10 @@
 use super::samples;
 use crate::{
     Frame, HEIGHT, ROW_BYTES,
-    compact_frame::{attribution_checksum, attribution_checksum_aligned, attribution_copy_aligned},
+    compact_frame::{
+        attribution_checksum, attribution_checksum_aligned, attribution_copy_aligned,
+        attribution_store_active,
+    },
     explicit_frame::{
         FusedPhase, ROW_STREAM_BYTES, encode_drive, initialize_tail,
         word::{WordKernel, WordTables},
@@ -531,7 +534,7 @@ fn run_control(
                 for _ in 0..HEIGHT {
                     let start = get_cycle_count();
                     let words = black_box(&scratch.store_words);
-                    WordKernel::write_words(words, &mut output.0)
+                    attribution_store_active(words, &mut output.0)
                         .ok_or(PsramAttributionError::Encoding)?;
                     let _ = black_box(&output.0);
                     let cycles = get_cycle_count().wrapping_sub(start);
@@ -623,7 +626,7 @@ fn validate_controls(
             }
         }
     }
-    WordKernel::write_words(&scratch.store_words, &mut output.0)
+    attribution_store_active(&scratch.store_words, &mut output.0)
         .ok_or(PsramAttributionError::ValidationStore)?;
     for (word, bytes) in scratch
         .store_words

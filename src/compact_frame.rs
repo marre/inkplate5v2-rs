@@ -184,6 +184,24 @@ pub(crate) fn reference_native16(
     Some(())
 }
 
+#[allow(unsafe_code)]
+pub(crate) fn attribution_store_active(
+    words: &[u32; DRIVE_ROW_BYTES],
+    row: &mut [u8; crate::explicit_frame::ROW_STREAM_BYTES],
+) -> Option<()> {
+    // SAFETY: align_to_mut exposes only initialized u32-aligned views of the
+    // active 1280-byte prefix; u32 and u8 accept all bit patterns, the mutable
+    // borrow is local, and the tail is outside this borrow. Reject partial views.
+    let (prefix, dest, suffix) = unsafe { row[..DRIVE_ROW_BYTES * 4].align_to_mut::<u32>() };
+    if !prefix.is_empty() || !suffix.is_empty() || dest.len() != DRIVE_ROW_BYTES {
+        return None;
+    }
+    for (dst, source) in dest.iter_mut().zip(words) {
+        *dst = source.to_le();
+    }
+    Some(())
+}
+
 pub(crate) fn attribution_checksum(row: &[u8; ROW_BYTES]) -> u32 {
     let mut acc = 0u32;
     for chunk in row.as_chunks::<4>().0 {
@@ -498,5 +516,22 @@ mod tests {
             );
             assert_eq!(dest.0, source.0);
         }
+        let mut row = Aligned([0xffu8; crate::explicit_frame::ROW_STREAM_BYTES]);
+        let mut words = [0u32; DRIVE_ROW_BYTES];
+        for (index, word) in words.iter_mut().enumerate() {
+            *word = 0x1234_0000u32 ^ (index as u32).wrapping_mul(0x9e37_79b9);
+        }
+        assert!(attribution_store_active(&words, &mut row.0).is_some());
+        for (word, bytes) in words
+            .iter()
+            .zip(row.0[..DRIVE_ROW_BYTES * 4].as_chunks::<4>().0)
+        {
+            assert_eq!(word.to_le_bytes(), bytes[..]);
+        }
+        assert!(
+            row.0[DRIVE_ROW_BYTES * 4..]
+                .iter()
+                .all(|&byte| byte == 0xff)
+        );
     }
 }
