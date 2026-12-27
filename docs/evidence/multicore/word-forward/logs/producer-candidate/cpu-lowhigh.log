@@ -1,0 +1,409 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003ee000
+I (65) boot:  3 ink_cfg          unknown          40 00 003fe000 00002000
+I (72) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=04e98h ( 20120) map
+I (86) esp_image: segment 1: paddr=00014ec0 vaddr=3ffb0000 size=00790h (  1936) load
+I (87) esp_image: segment 2: paddr=00015658 vaddr=40080000 size=05860h ( 22624) load
+I (103) esp_image: segment 3: paddr=0001aec0 vaddr=00000000 size=05158h ( 20824) 
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=273a0h (160672) map
+I (171) boot: Loaded app from partition at offset 0x10000
+Multicore qualification: panel-off only, no automatic operation
+INIT POLLED within 2 s; otherwise IRQ
+Initialize: Ok(()); state=Idle
+Chip revision: 3.1
+ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE|DEADLINE> [EVENODD|LOWHIGH]
+Mode=Cpu operation=Producer IRQ=true mapping=LowHigh
+PSRAM mode=LowHigh capacity=4194304 requested=40MHz
+GPIO dispatcher map=1/1 GPIO34 int_ena=0
+Audit: APP=true WDT=true stage0=1 level=true irq_enabled=true map=24/24 intenable=0x1c80402/0x1c80402 split=false/false lowhigh=true/true wdtconfig0=0xa0248000
+TIMG1 stage0: prescale=1 hold=1600000
+APP observed HAL map episodes=50
+PRO internal gap 1s: max_cycles=4748 over_20us=0 over_250us=0
+Memory peer progress=9445
+PRO passes=8 elapsed_us=2584440 stats=Stats { chunks: 3968, max_cycles: 158128, histogram: [0, 0, 64, 3904, 0, 0] }
+APP passes before operation=1
+PRODUCER detail=1 repeat=0 block=0 psram_read=389350 psram_warm=10542 encode=166981 sram_write=45936 descriptor=13452 handoff=16734 fill_total=619532 producer_total=649718 dma_wait=477616 stall=6723 cache_stall=378808
+PRODUCER detail=1 repeat=0 block=1 psram_read=295706 psram_warm=10542 encode=167257 sram_write=45937 descriptor=5858 handoff=5033 fill_total=521864 producer_total=532755 dma_wait=460700 stall=2422 cache_stall=285164
+PRODUCER detail=1 repeat=0 block=2 psram_read=262095 psram_warm=10541 encode=167351 sram_write=45938 descriptor=9078 handoff=10854 fill_total=490298 producer_total=510230 dma_wait=467131 stall=4373 cache_stall=251554
+PRODUCER detail=1 repeat=0 block=3 psram_read=251526 psram_warm=10539 encode=167097 sram_write=45934 descriptor=5855 handoff=5215 fill_total=477521 producer_total=488591 dma_wait=460728 stall=2425 cache_stall=240987
+PRODUCER detail=1 repeat=0 block=4 psram_read=251524 psram_warm=10539 encode=166958 sram_write=45936 descriptor=9075 handoff=10854 fill_total=479327 producer_total=499256 dma_wait=467311 stall=4370 cache_stall=240985
+PRODUCER detail=1 repeat=0 block=5 psram_read=251527 psram_warm=10540 encode=167054 sram_write=45936 descriptor=5678 handoff=5214 fill_total=477482 producer_total=488374 dma_wait=460705 stall=2425 cache_stall=240987
+PRODUCER detail=1 repeat=0 block=6 psram_read=251528 psram_warm=10540 encode=167066 sram_write=45937 descriptor=8892 handoff=10365 fill_total=479444 producer_total=498701 dma_wait=459545 stall=4373 cache_stall=240988
+PRODUCER detail=1 repeat=0 block=7 psram_read=251528 psram_warm=10540 encode=167083 sram_write=45933 descriptor=5671 handoff=5519 fill_total=477024 producer_total=488214 dma_wait=468682 stall=1940 cache_stall=240988
+PRODUCER detail=1 repeat=0 block=8 psram_read=251527 psram_warm=10536 encode=166745 sram_write=45925 descriptor=4524 handoff=2779 fill_total=477646 producer_total=484949 dma_wait=460368 stall=2913 cache_stall=240991
+PRODUCER detail=1 repeat=0 block=9 psram_read=251527 psram_warm=10539 encode=166982 sram_write=45936 descriptor=10236 handoff=12924 fill_total=478869 producer_total=502029 dma_wait=467527 stall=3885 cache_stall=240988
+PRODUCER detail=1 repeat=0 block=10 psram_read=251531 psram_warm=10540 encode=167067 sram_write=45927 descriptor=4216 handoff=2582 fill_total=477488 producer_total=484286 dma_wait=460719 stall=2423 cache_stall=240991
+PRODUCER detail=1 repeat=0 block=11 psram_read=251524 psram_warm=10539 encode=167219 sram_write=45939 descriptor=9747 handoff=11643 fill_total=479591 producer_total=500981 dma_wait=467329 stall=4370 cache_stall=240985
+PRODUCER detail=1 repeat=0 block=12 psram_read=251526 psram_warm=10540 encode=167202 sram_write=45942 descriptor=5372 handoff=3872 fill_total=477632 producer_total=486876 dma_wait=460544 stall=2422 cache_stall=240986
+PRODUCER detail=1 repeat=0 block=13 psram_read=251529 psram_warm=10540 encode=167065 sram_write=45936 descriptor=9264 handoff=11037 fill_total=479444 producer_total=499745 dma_wait=467356 stall=4374 cache_stall=240989
+PRODUCER detail=1 repeat=0 block=14 psram_read=251528 psram_warm=10540 encode=167056 sram_write=45936 descriptor=5312 handoff=4057 fill_total=477485 producer_total=486854 dma_wait=460333 stall=2425 cache_stall=240988
+PRODUCER detail=1 repeat=0 block=15 psram_read=251522 psram_warm=10538 encode=167144 sram_write=45939 descriptor=9072 handoff=10851 fill_total=479513 producer_total=499436 dma_wait=467143 stall=4370 cache_stall=240984
+PRODUCER detail=1 repeat=0 block=16 psram_read=251524 psram_warm=10540 encode=167080 sram_write=45939 descriptor=5672 handoff=5033 fill_total=477506 producer_total=488211 dma_wait=460727 stall=2423 cache_stall=240984
+PRODUCER detail=1 repeat=0 block=17 psram_read=251523 psram_warm=10538 encode=167124 sram_write=45929 descriptor=9078 handoff=10851 fill_total=479486 producer_total=499415 dma_wait=466972 stall=4372 cache_stall=240985
+PRODUCER detail=1 repeat=0 block=18 psram_read=251526 psram_warm=10544 encode=167372 sram_write=45940 descriptor=5855 handoff=5033 fill_total=477806 producer_total=488694 dma_wait=460502 stall=2424 cache_stall=240982
+PRODUCER detail=1 repeat=0 block=19 psram_read=251519 psram_warm=10532 encode=166907 sram_write=45933 descriptor=9258 handoff=10851 fill_total=479261 producer_total=499370 dma_wait=467332 stall=4370 cache_stall=240987
+PRODUCER detail=1 repeat=0 block=20 psram_read=251528 psram_warm=10541 encode=167206 sram_write=45940 descriptor=5495 handoff=4844 fill_total=477635 producer_total=487974 dma_wait=460517 stall=2420 cache_stall=240987
+PRODUCER detail=1 repeat=0 block=21 psram_read=251525 psram_warm=10544 encode=167372 sram_write=45942 descriptor=9261 handoff=10851 fill_total=479753 producer_total=499865 dma_wait=467362 stall=4370 cache_stall=240981
+PRODUCER detail=1 repeat=0 block=22 psram_read=251522 psram_warm=10542 encode=167364 sram_write=45945 descriptor=5855 handoff=5033 fill_total=477797 producer_total=488685 dma_wait=460512 stall=2424 cache_stall=240980
+PRODUCER detail=1 repeat=0 block=23 psram_read=251528 psram_warm=10543 encode=167372 sram_write=45935 descriptor=4704 handoff=2778 fill_total=477805 producer_total=485287 dma_wait=460692 stall=2427 cache_stall=240985
+PRODUCER detail=1 repeat=0 block=24 psram_read=251524 psram_warm=10540 encode=167142 sram_write=45939 descriptor=10050 handoff=13470 fill_total=479031 producer_total=502551 dma_wait=467149 stall=3886 cache_stall=240984
+PRODUCER detail=1 repeat=0 block=25 psram_read=251529 psram_warm=10541 encode=167222 sram_write=45934 descriptor=4878 handoff=2592 fill_total=477653 producer_total=485123 dma_wait=460542 stall=2427 cache_stall=240988
+PRODUCER detail=1 repeat=0 block=26 psram_read=251524 psram_warm=10541 encode=167106 sram_write=45939 descriptor=8895 handoff=12621 fill_total=479480 producer_total=500996 dma_wait=467872 stall=4370 cache_stall=240983
+PRODUCER detail=1 repeat=0 block=27 psram_read=251527 psram_warm=10536 encode=166959 sram_write=45927 descriptor=5369 handoff=2896 fill_total=477371 producer_total=485636 dma_wait=460746 stall=2422 cache_stall=240991
+PRODUCER detail=1 repeat=0 block=28 psram_read=251526 psram_warm=10543 encode=167296 sram_write=45942 descriptor=9564 handoff=10671 fill_total=479678 producer_total=499913 dma_wait=467518 stall=4371 cache_stall=240983
+PRODUCER detail=1 repeat=0 block=29 psram_read=251525 psram_warm=10541 encode=167310 sram_write=45935 descriptor=5369 handoff=4351 fill_total=477737 producer_total=487457 dma_wait=460698 stall=2426 cache_stall=240984
+PRODUCER detail=0 repeat=1 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386760 producer_total=408149 dma_wait=467722 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3871 fill_total=386402 producer_total=395639 dma_wait=460869 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386775 producer_total=408164 dma_wait=467362 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4234 fill_total=386399 producer_total=395822 dma_wait=460533 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386763 producer_total=408152 dma_wait=467359 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4048 fill_total=386413 producer_total=395465 dma_wait=460518 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11151 fill_total=386769 producer_total=407486 dma_wait=459347 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4721 fill_total=386408 producer_total=396309 dma_wait=468319 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5370 handoff=3377 fill_total=390461 producer_total=399208 dma_wait=460511 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12135 fill_total=386887 producer_total=408408 dma_wait=467527 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4697 handoff=3750 fill_total=386284 producer_total=394731 dma_wait=460535 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=10866 fill_total=386925 producer_total=406868 dma_wait=466774 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5666 handoff=4849 fill_total=386297 producer_total=396812 dma_wait=460552 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=10068 fill_total=386916 producer_total=406061 dma_wait=466762 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4823 handoff=3872 fill_total=386300 producer_total=394995 dma_wait=460504 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386877 producer_total=408080 dma_wait=466969 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3872 fill_total=386263 producer_total=395502 dma_wait=460730 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9572 handoff=11823 fill_total=386901 producer_total=408296 dma_wait=467527 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3872 fill_total=386257 producer_total=395496 dma_wait=460712 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11457 fill_total=391602 producer_total=412439 dma_wait=467500 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5181 handoff=4235 fill_total=386287 producer_total=395703 dma_wait=460532 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11457 fill_total=386892 producer_total=407729 dma_wait=467500 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4823 handoff=3872 fill_total=386285 producer_total=394980 dma_wait=460709 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5186 handoff=3563 fill_total=385938 producer_total=394687 dma_wait=460326 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12138 fill_total=386770 producer_total=408294 dma_wait=467704 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3563 fill_total=386410 producer_total=395345 dma_wait=460521 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8582 handoff=11841 fill_total=386769 producer_total=407192 dma_wait=466795 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5667 handoff=4048 fill_total=386416 producer_total=396131 dma_wait=460728 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=10071 fill_total=386778 producer_total=405926 dma_wait=467362 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=1 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=5332 fill_total=386407 producer_total=397106 dma_wait=460893 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11640 fill_total=386745 producer_total=407765 dma_wait=467134 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4057 fill_total=386407 producer_total=395468 dma_wait=460704 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386745 producer_total=407948 dma_wait=467359 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4823 handoff=4048 fill_total=386435 producer_total=395306 dma_wait=460548 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9560 handoff=11640 fill_total=391386 producer_total=412586 dma_wait=467134 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=4234 fill_total=386410 producer_total=396011 dma_wait=460323 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9758 handoff=11340 fill_total=386757 producer_total=407855 dma_wait=459710 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4535 fill_total=386428 producer_total=395967 dma_wait=468319 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3572 fill_total=385800 producer_total=394744 dma_wait=460722 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12507 fill_total=386923 producer_total=408816 dma_wait=467137 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4511 handoff=3386 fill_total=386257 producer_total=394154 dma_wait=460554 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=10866 fill_total=386913 producer_total=407042 dma_wait=467179 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5852 handoff=5030 fill_total=386288 producer_total=397170 dma_wait=460333 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8900 handoff=9885 fill_total=386901 producer_total=405686 dma_wait=467332 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4235 fill_total=386288 producer_total=395703 dma_wait=460720 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=12009 fill_total=391515 producer_total=413090 dma_wait=467152 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4235 fill_total=386273 producer_total=395697 dma_wait=460700 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=12009 fill_total=386919 producer_total=408680 dma_wait=467332 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3872 fill_total=386293 producer_total=395532 dma_wait=460895 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=12009 fill_total=386910 producer_total=408485 dma_wait=467545 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=4235 fill_total=386272 producer_total=395874 dma_wait=460520 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386916 producer_total=408305 dma_wait=467530 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4235 fill_total=386288 producer_total=395703 dma_wait=460520 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5186 handoff=3563 fill_total=385929 producer_total=394678 dma_wait=460536 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12324 fill_total=386755 producer_total=408465 dma_wait=466981 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5186 handoff=3563 fill_total=386383 producer_total=395132 dma_wait=460343 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8591 handoff=11841 fill_total=391248 producer_total=411680 dma_wait=467320 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5490 handoff=3683 fill_total=386416 producer_total=395589 dma_wait=460867 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=10071 fill_total=386769 producer_total=406103 dma_wait=467527 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=2 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=5332 fill_total=386414 producer_total=396935 dma_wait=460893 stall=0 cache_stall=0
+PRODUCER detail=1 repeat=3 block=0 psram_read=255959 psram_warm=10540 encode=167171 sram_write=45942 descriptor=9747 handoff=11820 fill_total=484469 producer_total=506036 dma_wait=467137 stall=4857 cache_stall=245419
+PRODUCER detail=1 repeat=3 block=1 psram_read=251526 psram_warm=10542 encode=167215 sram_write=45934 descriptor=5375 handoff=4048 fill_total=477644 producer_total=487067 dma_wait=460686 stall=2427 cache_stall=240984
+PRODUCER detail=1 repeat=3 block=2 psram_read=251525 psram_warm=10539 encode=167029 sram_write=45929 descriptor=9753 handoff=11637 fill_total=479396 producer_total=500786 dma_wait=467149 stall=4374 cache_stall=240986
+PRODUCER detail=1 repeat=3 block=3 psram_read=251525 psram_warm=10539 encode=167065 sram_write=45936 descriptor=5183 handoff=3871 fill_total=477488 producer_total=486542 dma_wait=460313 stall=2423 cache_stall=240986
+PRODUCER detail=1 repeat=3 block=4 psram_read=251524 psram_warm=10536 encode=167062 sram_write=45939 descriptor=9204 handoff=11637 fill_total=479432 producer_total=500273 dma_wait=466969 stall=4371 cache_stall=240988
+PRODUCER detail=1 repeat=3 block=5 psram_read=251523 psram_warm=10536 encode=171844 sram_write=45939 descriptor=5183 handoff=4054 fill_total=482270 producer_total=491507 dma_wait=460328 stall=2428 cache_stall=240987
+PRODUCER detail=1 repeat=3 block=6 psram_read=251526 psram_warm=10541 encode=167109 sram_write=45939 descriptor=9564 handoff=11154 fill_total=479489 producer_total=500207 dma_wait=459542 stall=4374 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=7 psram_read=251527 psram_warm=10542 encode=167258 sram_write=45942 descriptor=5369 handoff=4358 fill_total=477206 producer_total=486933 dma_wait=468337 stall=1937 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=8 psram_read=251525 psram_warm=10540 encode=166984 sram_write=45936 descriptor=4996 handoff=3566 fill_total=477895 producer_total=486457 dma_wait=460539 stall=2910 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=9 psram_read=251526 psram_warm=10541 encode=167160 sram_write=45937 descriptor=9747 handoff=12321 fill_total=479052 producer_total=501120 dma_wait=467359 stall=3888 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=10 psram_read=251527 psram_warm=10542 encode=171984 sram_write=45942 descriptor=4690 handoff=3750 fill_total=482420 producer_total=490860 dma_wait=460163 stall=2425 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=11 psram_read=251529 psram_warm=10540 encode=166971 sram_write=45936 descriptor=9081 handoff=11052 fill_total=479345 producer_total=499478 dma_wait=467176 stall=4369 cache_stall=240989
+PRODUCER detail=1 repeat=3 block=12 psram_read=251527 psram_warm=10540 encode=167186 sram_write=45942 descriptor=5678 handoff=4840 fill_total=477620 producer_total=488138 dma_wait=460731 stall=2425 cache_stall=240987
+PRODUCER detail=1 repeat=3 block=13 psram_read=251525 psram_warm=10542 encode=167219 sram_write=45925 descriptor=9075 handoff=10068 fill_total=479582 producer_total=498725 dma_wait=467335 stall=4371 cache_stall=240983
+PRODUCER detail=1 repeat=3 block=14 psram_read=251523 psram_warm=10541 encode=167285 sram_write=45942 descriptor=5183 handoff=3872 fill_total=477716 producer_total=486771 dma_wait=460492 stall=2425 cache_stall=240982
+PRODUCER detail=1 repeat=3 block=15 psram_read=251524 psram_warm=10540 encode=172043 sram_write=45943 descriptor=9381 handoff=11457 fill_total=484421 producer_total=505259 dma_wait=467500 stall=4371 cache_stall=240984
+PRODUCER detail=1 repeat=3 block=16 psram_read=251524 psram_warm=10536 encode=166739 sram_write=45925 descriptor=5369 handoff=4237 fill_total=477152 producer_total=486758 dma_wait=460679 stall=2428 cache_stall=240988
+PRODUCER detail=1 repeat=3 block=17 psram_read=251526 psram_warm=10539 encode=166907 sram_write=45936 descriptor=9750 handoff=11637 fill_total=479279 producer_total=500666 dma_wait=467152 stall=4371 cache_stall=240987
+PRODUCER detail=1 repeat=3 block=18 psram_read=251524 psram_warm=10542 encode=167338 sram_write=45945 descriptor=5183 handoff=3872 fill_total=477773 producer_total=486828 dma_wait=460925 stall=2424 cache_stall=240982
+PRODUCER detail=1 repeat=3 block=19 psram_read=251526 psram_warm=10540 encode=167126 sram_write=45939 descriptor=9753 handoff=12009 fill_total=479501 producer_total=501263 dma_wait=471634 stall=4370 cache_stall=240986
+PRODUCER detail=1 repeat=3 block=20 psram_read=251526 psram_warm=10538 encode=167013 sram_write=45934 descriptor=5369 handoff=4235 fill_total=477437 producer_total=487041 dma_wait=460547 stall=2426 cache_stall=240988
+PRODUCER detail=1 repeat=3 block=21 psram_read=251525 psram_warm=10539 encode=167175 sram_write=45934 descriptor=9378 handoff=11637 fill_total=479546 producer_total=500561 dma_wait=467530 stall=4373 cache_stall=240986
+PRODUCER detail=1 repeat=3 block=22 psram_read=251524 psram_warm=10539 encode=166898 sram_write=45933 descriptor=5369 handoff=3872 fill_total=477320 producer_total=486561 dma_wait=460712 stall=2426 cache_stall=240985
+PRODUCER detail=1 repeat=3 block=23 psram_read=251523 psram_warm=10534 encode=166947 sram_write=45936 descriptor=5193 handoff=3749 fill_total=477362 producer_total=486304 dma_wait=460357 stall=2422 cache_stall=240989
+PRODUCER detail=1 repeat=3 block=24 psram_read=251525 psram_warm=10536 encode=166783 sram_write=45933 descriptor=9384 handoff=12507 fill_total=478662 producer_total=500553 dma_wait=472252 stall=3885 cache_stall=240989
+PRODUCER detail=1 repeat=3 block=25 psram_read=251523 psram_warm=10536 encode=167015 sram_write=45931 descriptor=5179 handoff=3563 fill_total=477428 producer_total=486170 dma_wait=460521 stall=2423 cache_stall=240987
+PRODUCER detail=1 repeat=3 block=26 psram_read=251529 psram_warm=10538 encode=167052 sram_write=45936 descriptor=8592 handoff=11655 fill_total=479426 producer_total=499673 dma_wait=467362 stall=4371 cache_stall=240991
+PRODUCER detail=1 repeat=3 block=27 psram_read=251527 psram_warm=10539 encode=167089 sram_write=45934 descriptor=5669 handoff=4048 fill_total=477518 producer_total=487235 dma_wait=460728 stall=2429 cache_stall=240988
+PRODUCER detail=1 repeat=3 block=28 psram_read=251520 psram_warm=10540 encode=167167 sram_write=45942 descriptor=9264 handoff=9696 fill_total=479540 producer_total=498500 dma_wait=467530 stall=4371 cache_stall=240980
+PRODUCER detail=1 repeat=3 block=29 psram_read=251526 psram_warm=10543 encode=167205 sram_write=45934 descriptor=5369 handoff=5521 fill_total=477635 producer_total=488525 dma_wait=460353 stall=2427 cache_stall=240983
+PRODUCER detail=1 repeat=4 block=0 psram_read=251526 psram_warm=10541 encode=167247 sram_write=45942 descriptor=9561 handoff=11820 fill_total=479627 producer_total=501008 dma_wait=467320 stall=4371 cache_stall=240985
+PRODUCER detail=1 repeat=4 block=1 psram_read=251521 psram_warm=10536 encode=167036 sram_write=45939 descriptor=5372 handoff=4048 fill_total=477455 producer_total=486875 dma_wait=460691 stall=2423 cache_stall=240985
+PRODUCER detail=1 repeat=4 block=2 psram_read=251524 psram_warm=10539 encode=167018 sram_write=45939 descriptor=9567 handoff=11637 fill_total=479390 producer_total=500594 dma_wait=467317 stall=4370 cache_stall=240985
+PRODUCER detail=1 repeat=4 block=3 psram_read=251527 psram_warm=10542 encode=167298 sram_write=45933 descriptor=5369 handoff=4234 fill_total=477722 producer_total=487325 dma_wait=460521 stall=2422 cache_stall=240985
+PRODUCER detail=1 repeat=4 block=4 psram_read=251519 psram_warm=10533 encode=166865 sram_write=45929 descriptor=9384 handoff=11637 fill_total=479219 producer_total=500240 dma_wait=467542 stall=4373 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=5 psram_read=251524 psram_warm=10538 encode=167015 sram_write=45931 descriptor=5186 handoff=4048 fill_total=477431 producer_total=486665 dma_wait=460518 stall=2423 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=6 psram_read=251526 psram_warm=10536 encode=166814 sram_write=45936 descriptor=9753 handoff=11151 fill_total=479183 producer_total=500087 dma_wait=459380 stall=4371 cache_stall=240990
+PRODUCER detail=1 repeat=4 block=7 psram_read=251530 psram_warm=10543 encode=167332 sram_write=45935 descriptor=5005 handoff=4544 fill_total=477282 producer_total=486831 dma_wait=468517 stall=1942 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=8 psram_read=251524 psram_warm=10540 encode=167230 sram_write=45942 descriptor=4999 handoff=3563 fill_total=478144 producer_total=486706 dma_wait=460356 stall=2908 cache_stall=240984
+PRODUCER detail=1 repeat=4 block=9 psram_read=251526 psram_warm=10541 encode=167264 sram_write=45945 descriptor=9570 handoff=12321 fill_total=479160 producer_total=501051 dma_wait=466762 stall=3884 cache_stall=240985
+PRODUCER detail=1 repeat=4 block=10 psram_read=251522 psram_warm=10536 encode=167065 sram_write=45939 descriptor=4876 handoff=3750 fill_total=477488 producer_total=486114 dma_wait=460163 stall=2426 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=11 psram_read=251527 psram_warm=10541 encode=167224 sram_write=45929 descriptor=9261 handoff=10866 fill_total=479597 producer_total=499724 dma_wait=467149 stall=4376 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=12 psram_read=251527 psram_warm=10540 encode=167322 sram_write=45940 descriptor=5669 handoff=5026 fill_total=477740 producer_total=488435 dma_wait=460710 stall=2411 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=13 psram_read=251524 psram_warm=10534 encode=166918 sram_write=45936 descriptor=9075 handoff=9888 fill_total=479285 producer_total=498248 dma_wait=467308 stall=4373 cache_stall=240990
+PRODUCER detail=1 repeat=4 block=14 psram_read=251525 psram_warm=10541 encode=167322 sram_write=45917 descriptor=5369 handoff=4235 fill_total=477731 producer_total=487335 dma_wait=460517 stall=2426 cache_stall=240984
+PRODUCER detail=1 repeat=4 block=15 psram_read=251524 psram_warm=10536 encode=166872 sram_write=45928 descriptor=9753 handoff=12009 fill_total=479234 producer_total=500996 dma_wait=466807 stall=4374 cache_stall=240988
+PRODUCER detail=1 repeat=4 block=16 psram_read=251527 psram_warm=10541 encode=166908 sram_write=45936 descriptor=5369 handoff=4235 fill_total=477335 producer_total=486939 dma_wait=460327 stall=2423 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=17 psram_read=251520 psram_warm=10538 encode=166924 sram_write=45936 descriptor=9564 handoff=11637 fill_total=479288 producer_total=500489 dma_wait=467719 stall=4370 cache_stall=240982
+PRODUCER detail=1 repeat=4 block=18 psram_read=251525 psram_warm=10542 encode=167214 sram_write=45939 descriptor=5372 handoff=3872 fill_total=477641 producer_total=486885 dma_wait=460517 stall=2421 cache_stall=240983
+PRODUCER detail=1 repeat=4 block=19 psram_read=251528 psram_warm=10541 encode=167329 sram_write=45937 descriptor=9567 handoff=11637 fill_total=479708 producer_total=500912 dma_wait=467524 stall=4373 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=20 psram_read=251529 psram_warm=10541 encode=167179 sram_write=45934 descriptor=5369 handoff=4235 fill_total=477608 producer_total=487212 dma_wait=460547 stall=2425 cache_stall=240988
+PRODUCER detail=1 repeat=4 block=21 psram_read=251523 psram_warm=10544 encode=167357 sram_write=45926 descriptor=9384 handoff=11637 fill_total=479717 producer_total=500738 dma_wait=466804 stall=4367 cache_stall=240979
+PRODUCER detail=1 repeat=4 block=22 psram_read=251520 psram_warm=10528 encode=166731 sram_write=45933 descriptor=5006 handoff=3872 fill_total=477137 producer_total=486015 dma_wait=460492 stall=2425 cache_stall=240992
+PRODUCER detail=1 repeat=4 block=23 psram_read=251526 psram_warm=10534 encode=167041 sram_write=45939 descriptor=5184 handoff=3563 fill_total=477464 producer_total=486211 dma_wait=460716 stall=2424 cache_stall=240992
+PRODUCER detail=1 repeat=4 block=24 psram_read=251523 psram_warm=10537 encode=167197 sram_write=45934 descriptor=9567 handoff=12324 fill_total=479076 producer_total=500967 dma_wait=467131 stall=3885 cache_stall=240986
+PRODUCER detail=1 repeat=4 block=25 psram_read=251521 psram_warm=10534 encode=166877 sram_write=45931 descriptor=4999 handoff=3563 fill_total=477287 producer_total=485849 dma_wait=460551 stall=2424 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=26 psram_read=251525 psram_warm=10537 encode=166989 sram_write=45931 descriptor=8592 handoff=11829 fill_total=479354 producer_total=499775 dma_wait=467512 stall=4372 cache_stall=240988
+PRODUCER detail=1 repeat=4 block=27 psram_read=251529 psram_warm=10542 encode=167317 sram_write=45937 descriptor=5669 handoff=4050 fill_total=477749 producer_total=487468 dma_wait=460330 stall=2424 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=28 psram_read=251525 psram_warm=10538 encode=167033 sram_write=45912 descriptor=9264 handoff=9891 fill_total=479384 producer_total=498539 dma_wait=467134 stall=4376 cache_stall=240987
+PRODUCER detail=1 repeat=4 block=29 psram_read=251524 psram_warm=10539 encode=166908 sram_write=45933 descriptor=5189 handoff=5521 fill_total=477317 producer_total=488027 dma_wait=460721 stall=2413 cache_stall=240985
+PRODUCER detail=0 repeat=5 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11640 fill_total=386769 producer_total=407789 dma_wait=467539 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5373 handoff=4048 fill_total=386389 producer_total=395810 dma_wait=460518 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11640 fill_total=386757 producer_total=407777 dma_wait=467539 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5175 handoff=4057 fill_total=386410 producer_total=395642 dma_wait=460561 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386787 producer_total=407990 dma_wait=467359 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3864 fill_total=386423 producer_total=395653 dma_wait=460525 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11151 fill_total=386769 producer_total=407486 dma_wait=459402 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4544 fill_total=386371 producer_total=395919 dma_wait=468490 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5371 handoff=3377 fill_total=385777 producer_total=394525 dma_wait=460509 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12135 fill_total=391345 producer_total=412866 dma_wait=467359 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4697 handoff=3386 fill_total=386254 producer_total=394337 dma_wait=460359 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=10866 fill_total=386907 producer_total=407036 dma_wait=467356 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5667 handoff=4843 fill_total=386284 producer_total=396794 dma_wait=460533 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=9888 fill_total=386910 producer_total=405875 dma_wait=466795 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3871 fill_total=386306 producer_total=395543 dma_wait=460884 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11637 fill_total=386898 producer_total=407915 dma_wait=467530 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3872 fill_total=386275 producer_total=395514 dma_wait=460492 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386895 producer_total=408098 dma_wait=467137 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4235 fill_total=386261 producer_total=395676 dma_wait=460517 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386874 producer_total=408077 dma_wait=467167 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3872 fill_total=391010 producer_total=400248 dma_wait=460895 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9743 handoff=11820 fill_total=386883 producer_total=408446 dma_wait=466807 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5181 handoff=4235 fill_total=386269 producer_total=395685 dma_wait=460532 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4999 handoff=3572 fill_total=385930 producer_total=394501 dma_wait=460317 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9749 handoff=12324 fill_total=386776 producer_total=408849 dma_wait=467131 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5185 handoff=3554 fill_total=386435 producer_total=395174 dma_wait=460350 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8777 handoff=11841 fill_total=386784 producer_total=407402 dma_wait=467503 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5667 handoff=4048 fill_total=386428 producer_total=396143 dma_wait=460538 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9071 handoff=9696 fill_total=386730 producer_total=405497 dma_wait=467695 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=5 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=5518 fill_total=386404 producer_total=396926 dma_wait=460878 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11640 fill_total=386769 producer_total=408161 dma_wait=467524 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4234 fill_total=386432 producer_total=395846 dma_wait=460701 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11640 fill_total=386781 producer_total=408173 dma_wait=467524 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3871 fill_total=386443 producer_total=395681 dma_wait=460363 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11640 fill_total=386769 producer_total=407789 dma_wait=467134 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3871 fill_total=386384 producer_total=395621 dma_wait=460533 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11154 fill_total=386751 producer_total=407285 dma_wait=459725 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4823 handoff=4535 fill_total=386414 producer_total=395772 dma_wait=468502 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3377 fill_total=385770 producer_total=394519 dma_wait=460734 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9749 handoff=12321 fill_total=386899 producer_total=408969 dma_wait=467368 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4511 handoff=3386 fill_total=386233 producer_total=394130 dma_wait=460712 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8891 handoff=10680 fill_total=386898 producer_total=406469 dma_wait=466798 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5675 handoff=4844 fill_total=386267 producer_total=396786 dma_wait=460722 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=9888 fill_total=386934 producer_total=405899 dma_wait=467140 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3872 fill_total=386288 producer_total=395526 dma_wait=460885 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386886 producer_total=408275 dma_wait=467542 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5363 handoff=3872 fill_total=390617 producer_total=399852 dma_wait=460925 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386892 producer_total=408095 dma_wait=467509 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5183 handoff=4052 fill_total=386270 producer_total=395505 dma_wait=460532 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386910 producer_total=408113 dma_wait=467500 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4054 fill_total=386279 producer_total=395513 dma_wait=460521 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386916 producer_total=408305 dma_wait=467137 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=4235 fill_total=386255 producer_total=395856 dma_wait=460700 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3563 fill_total=385908 producer_total=394843 dma_wait=460706 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9749 handoff=12324 fill_total=386776 producer_total=408849 dma_wait=467509 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3377 fill_total=386407 producer_total=395156 dma_wait=460914 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8777 handoff=11841 fill_total=386775 producer_total=407393 dma_wait=467320 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5853 handoff=3869 fill_total=390817 producer_total=400539 dma_wait=460727 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=9891 fill_total=386775 producer_total=405929 dma_wait=467512 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=6 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=5515 fill_total=386398 producer_total=396917 dma_wait=460701 stall=0 cache_stall=0
+PRODUCER detail=1 repeat=7 block=0 psram_read=251521 psram_warm=10534 encode=166851 sram_write=45925 descriptor=9561 handoff=11820 fill_total=479690 producer_total=501071 dma_wait=467137 stall=4859 cache_stall=240987
+PRODUCER detail=1 repeat=7 block=1 psram_read=251526 psram_warm=10541 encode=167225 sram_write=45928 descriptor=4997 handoff=3871 fill_total=477644 producer_total=486512 dma_wait=460533 stall=2424 cache_stall=240985
+PRODUCER detail=1 repeat=7 block=2 psram_read=251526 psram_warm=10539 encode=167028 sram_write=45929 descriptor=9753 handoff=11637 fill_total=479399 producer_total=500789 dma_wait=466969 stall=4377 cache_stall=240987
+PRODUCER detail=1 repeat=7 block=3 psram_read=251526 psram_warm=10539 encode=167058 sram_write=45936 descriptor=5369 handoff=3871 fill_total=477482 producer_total=486722 dma_wait=460313 stall=2423 cache_stall=240987
+PRODUCER detail=1 repeat=7 block=4 psram_read=251525 psram_warm=10538 encode=167069 sram_write=45934 descriptor=9750 handoff=11637 fill_total=479441 producer_total=500828 dma_wait=466969 stall=4375 cache_stall=240987
+PRODUCER detail=1 repeat=7 block=5 psram_read=251525 psram_warm=10540 encode=166948 sram_write=45936 descriptor=5372 handoff=4051 fill_total=477374 producer_total=486797 dma_wait=460136 stall=2425 cache_stall=240985
+PRODUCER detail=1 repeat=7 block=6 psram_read=251526 psram_warm=10536 encode=166769 sram_write=45933 descriptor=9750 handoff=11151 fill_total=479138 producer_total=500039 dma_wait=459715 stall=4374 cache_stall=240990
+PRODUCER detail=1 repeat=7 block=7 psram_read=251528 psram_warm=10539 encode=167112 sram_write=45942 descriptor=5192 handoff=4721 fill_total=477056 producer_total=486969 dma_wait=467974 stall=1935 cache_stall=240989
+PRODUCER detail=1 repeat=7 block=8 psram_read=251527 psram_warm=10539 encode=167055 sram_write=45939 descriptor=5011 handoff=3735 fill_total=477973 producer_total=486719 dma_wait=460690 stall=2913 cache_stall=240988
+PRODUCER detail=1 repeat=7 block=9 psram_read=251526 psram_warm=10538 encode=166912 sram_write=45933 descriptor=9561 handoff=12321 fill_total=478794 producer_total=500676 dma_wait=467335 stall=3885 cache_stall=240988
+PRODUCER detail=1 repeat=7 block=10 psram_read=251525 psram_warm=10543 encode=167255 sram_write=45942 descriptor=4876 handoff=3750 fill_total=477686 producer_total=486312 dma_wait=460358 stall=2421 cache_stall=240982
+PRODUCER detail=1 repeat=7 block=11 psram_read=251527 psram_warm=10539 encode=166970 sram_write=45939 descriptor=9264 handoff=10491 fill_total=479345 producer_total=499100 dma_wait=467545 stall=4370 cache_stall=240988
+PRODUCER detail=1 repeat=7 block=12 psram_read=251525 psram_warm=10543 encode=167356 sram_write=45942 descriptor=5312 handoff=5030 fill_total=477791 producer_total=488133 dma_wait=460733 stall=2425 cache_stall=240982
+PRODUCER detail=1 repeat=7 block=13 psram_read=251525 psram_warm=10539 encode=167063 sram_write=45937 descriptor=9261 handoff=10068 fill_total=479438 producer_total=498767 dma_wait=467350 stall=4374 cache_stall=240986
+PRODUCER detail=1 repeat=7 block=14 psram_read=251519 psram_warm=10538 encode=167068 sram_write=45936 descriptor=5372 handoff=3872 fill_total=477485 producer_total=486729 dma_wait=460517 stall=2424 cache_stall=240981
+PRODUCER detail=1 repeat=7 block=15 psram_read=251528 psram_warm=10542 encode=167220 sram_write=45939 descriptor=9753 handoff=11454 fill_total=479600 producer_total=500807 dma_wait=467182 stall=4371 cache_stall=240986
+PRODUCER detail=1 repeat=7 block=16 psram_read=251527 psram_warm=10541 encode=167120 sram_write=45939 descriptor=5183 handoff=4235 fill_total=477551 producer_total=486969 dma_wait=460355 stall=2424 cache_stall=240986
+PRODUCER detail=1 repeat=7 block=17 psram_read=251526 psram_warm=10540 encode=167238 sram_write=45942 descriptor=9384 handoff=11637 fill_total=479615 producer_total=500636 dma_wait=467317 stall=4369 cache_stall=240986
+PRODUCER detail=1 repeat=7 block=18 psram_read=251522 psram_warm=10534 encode=167042 sram_write=45921 descriptor=5006 handoff=4057 fill_total=477443 producer_total=486506 dma_wait=460521 stall=2424 cache_stall=240988
+PRODUCER detail=1 repeat=7 block=19 psram_read=251524 psram_warm=10535 encode=167016 sram_write=45931 descriptor=9753 handoff=11637 fill_total=479381 producer_total=500771 dma_wait=467515 stall=4375 cache_stall=240989
+PRODUCER detail=1 repeat=7 block=20 psram_read=251527 psram_warm=10538 encode=166927 sram_write=45936 descriptor=5192 handoff=4235 fill_total=477353 producer_total=486780 dma_wait=460730 stall=2425 cache_stall=240989
+PRODUCER detail=1 repeat=7 block=21 psram_read=251515 psram_warm=10532 encode=166924 sram_write=45936 descriptor=9747 handoff=11820 fill_total=479276 producer_total=500843 dma_wait=467710 stall=4369 cache_stall=240983
+PRODUCER detail=1 repeat=7 block=22 psram_read=251526 psram_warm=10542 encode=167215 sram_write=45929 descriptor=5369 handoff=3872 fill_total=477638 producer_total=486879 dma_wait=460877 stall=2426 cache_stall=240984
+PRODUCER detail=1 repeat=7 block=23 psram_read=251526 psram_warm=10539 encode=167128 sram_write=45929 descriptor=5184 handoff=3563 fill_total=477548 producer_total=486295 dma_wait=460356 stall=2426 cache_stall=240987
+PRODUCER detail=1 repeat=7 block=24 psram_read=251521 psram_warm=10532 encode=166767 sram_write=45922 descriptor=9753 handoff=12324 fill_total=478629 producer_total=500706 dma_wait=467539 stall=3887 cache_stall=240989
+PRODUCER detail=1 repeat=7 block=25 psram_read=251530 psram_warm=10542 encode=167405 sram_write=45940 descriptor=5191 handoff=3194 fill_total=477839 producer_total=486224 dma_wait=460689 stall=2422 cache_stall=240988
+PRODUCER detail=1 repeat=7 block=26 psram_read=251527 psram_warm=10541 encode=167140 sram_write=45939 descriptor=8589 handoff=11841 fill_total=479519 producer_total=499949 dma_wait=467338 stall=4372 cache_stall=240986
+PRODUCER detail=1 repeat=7 block=27 psram_read=251523 psram_warm=10538 encode=166985 sram_write=45936 descriptor=5483 handoff=3869 fill_total=477407 producer_total=486759 dma_wait=460867 stall=2425 cache_stall=240985
+PRODUCER detail=1 repeat=7 block=28 psram_read=251526 psram_warm=10542 encode=167215 sram_write=45929 descriptor=9075 handoff=9696 fill_total=479585 producer_total=498356 dma_wait=467725 stall=4373 cache_stall=240984
+PRODUCER detail=1 repeat=7 block=29 psram_read=251527 psram_warm=10537 encode=167070 sram_write=45936 descriptor=5369 handoff=5524 fill_total=477497 producer_total=488390 dma_wait=460533 stall=2427 cache_stall=240990
+PRODUCER detail=1 repeat=8 block=0 psram_read=251528 psram_warm=10541 encode=167314 sram_write=45940 descriptor=9567 handoff=12006 fill_total=479696 producer_total=501269 dma_wait=467338 stall=4373 cache_stall=240987
+PRODUCER detail=1 repeat=8 block=1 psram_read=251524 psram_warm=10538 encode=167213 sram_write=45934 descriptor=5183 handoff=4234 fill_total=477638 producer_total=487055 dma_wait=460313 stall=2429 cache_stall=240986
+PRODUCER detail=1 repeat=8 block=2 psram_read=251522 psram_warm=10537 encode=171827 sram_write=45939 descriptor=9564 handoff=11637 fill_total=484196 producer_total=505397 dma_wait=466969 stall=4371 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=3 psram_read=251525 psram_warm=10539 encode=166949 sram_write=45936 descriptor=4826 handoff=4048 fill_total=477374 producer_total=486248 dma_wait=460313 stall=2425 cache_stall=240986
+PRODUCER detail=1 repeat=8 block=4 psram_read=251527 psram_warm=10540 encode=166984 sram_write=45939 descriptor=9567 handoff=11817 fill_total=479360 producer_total=500744 dma_wait=467332 stall=4370 cache_stall=240987
+PRODUCER detail=1 repeat=8 block=5 psram_read=251527 psram_warm=10543 encode=167214 sram_write=45939 descriptor=5192 handoff=4234 fill_total=477647 producer_total=487073 dma_wait=460548 stall=2424 cache_stall=240984
+PRODUCER detail=1 repeat=8 block=6 psram_read=251525 psram_warm=10539 encode=167093 sram_write=45934 descriptor=9381 handoff=11154 fill_total=479462 producer_total=499997 dma_wait=459725 stall=4371 cache_stall=240986
+PRODUCER detail=1 repeat=8 block=7 psram_read=256005 psram_warm=10538 encode=167014 sram_write=45939 descriptor=5192 handoff=4721 fill_total=481433 producer_total=491346 dma_wait=468304 stall=1937 cache_stall=245467
+PRODUCER detail=1 repeat=8 block=8 psram_read=251527 psram_warm=10540 encode=167066 sram_write=45926 descriptor=5191 handoff=3563 fill_total=477973 producer_total=486727 dma_wait=460343 stall=2914 cache_stall=240987
+PRODUCER detail=1 repeat=8 block=9 psram_read=251525 psram_warm=10540 encode=167310 sram_write=45931 descriptor=9384 handoff=12507 fill_total=479196 producer_total=501087 dma_wait=466945 stall=3890 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=10 psram_read=251525 psram_warm=10541 encode=167223 sram_write=45937 descriptor=4879 handoff=3750 fill_total=477650 producer_total=486279 dma_wait=460348 stall=2424 cache_stall=240984
+PRODUCER detail=1 repeat=8 block=11 psram_read=251525 psram_warm=10541 encode=167225 sram_write=45939 descriptor=8892 handoff=10497 fill_total=479597 producer_total=498986 dma_wait=467494 stall=4367 cache_stall=240984
+PRODUCER detail=1 repeat=8 block=12 psram_read=256180 psram_warm=10545 encode=167427 sram_write=45945 descriptor=5855 handoff=5030 fill_total=482519 producer_total=493404 dma_wait=460538 stall=2422 cache_stall=245635
+PRODUCER detail=1 repeat=8 block=13 psram_read=251531 psram_warm=10542 encode=167325 sram_write=45940 descriptor=9258 handoff=9705 fill_total=479714 producer_total=498677 dma_wait=467176 stall=4376 cache_stall=240989
+PRODUCER detail=1 repeat=8 block=14 psram_read=251522 psram_warm=10537 encode=167142 sram_write=45939 descriptor=5186 handoff=3872 fill_total=477563 producer_total=486621 dma_wait=460697 stall=2423 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=15 psram_read=251526 psram_warm=10543 encode=167307 sram_write=45933 descriptor=9753 handoff=11640 fill_total=479678 producer_total=501071 dma_wait=467149 stall=4369 cache_stall=240983
+PRODUCER detail=1 repeat=8 block=16 psram_read=251526 psram_warm=10538 encode=167013 sram_write=45931 descriptor=4826 handoff=3872 fill_total=477434 producer_total=486132 dma_wait=460697 stall=2426 cache_stall=240988
+PRODUCER detail=1 repeat=8 block=17 psram_read=255804 psram_warm=10541 encode=167208 sram_write=45939 descriptor=9747 handoff=11637 fill_total=483863 producer_total=505247 dma_wait=467500 stall=4371 cache_stall=245263
+PRODUCER detail=1 repeat=8 block=18 psram_read=251519 psram_warm=10533 encode=166903 sram_write=45931 descriptor=5186 handoff=3872 fill_total=477311 producer_total=486369 dma_wait=460697 stall=2425 cache_stall=240986
+PRODUCER detail=1 repeat=8 block=19 psram_read=251529 psram_warm=10537 encode=166913 sram_write=45933 descriptor=9753 handoff=11637 fill_total=479285 producer_total=500675 dma_wait=466969 stall=4373 cache_stall=240992
+PRODUCER detail=1 repeat=8 block=20 psram_read=251526 psram_warm=10537 encode=166950 sram_write=45936 descriptor=4826 handoff=3872 fill_total=477374 producer_total=486072 dma_wait=460907 stall=2425 cache_stall=240989
+PRODUCER detail=1 repeat=8 block=21 psram_read=251523 psram_warm=10538 encode=167130 sram_write=45939 descriptor=9561 handoff=11820 fill_total=479501 producer_total=500882 dma_wait=467362 stall=4371 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=22 psram_read=255745 psram_warm=10543 encode=167273 sram_write=45942 descriptor=5006 handoff=3872 fill_total=481925 producer_total=490803 dma_wait=460697 stall=2422 cache_stall=245202
+PRODUCER detail=1 repeat=8 block=23 psram_read=251525 psram_warm=10540 encode=167146 sram_write=45939 descriptor=5184 handoff=3563 fill_total=477572 producer_total=486319 dma_wait=460719 stall=2422 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=24 psram_read=251522 psram_warm=10537 encode=167148 sram_write=45939 descriptor=9567 handoff=12507 fill_total=479031 producer_total=501105 dma_wait=467353 stall=3885 cache_stall=240985
+PRODUCER detail=1 repeat=8 block=25 psram_read=251530 psram_warm=10541 encode=167218 sram_write=45934 descriptor=4999 handoff=3563 fill_total=477644 producer_total=486206 dma_wait=460551 stall=2421 cache_stall=240989
+PRODUCER detail=1 repeat=8 block=26 psram_read=251526 psram_warm=10539 encode=167064 sram_write=45939 descriptor=8778 handoff=11829 fill_total=479438 producer_total=500045 dma_wait=467338 stall=4370 cache_stall=240987
+PRODUCER detail=1 repeat=8 block=27 psram_read=251529 psram_warm=10541 encode=167114 sram_write=50656 descriptor=5855 handoff=4048 fill_total=482261 producer_total=492164 dma_wait=460723 stall=2421 cache_stall=240988
+PRODUCER detail=1 repeat=8 block=28 psram_read=251520 psram_warm=10532 encode=166767 sram_write=45922 descriptor=8895 handoff=9510 fill_total=479114 producer_total=497519 dma_wait=466957 stall=4373 cache_stall=240988
+PRODUCER detail=1 repeat=8 block=29 psram_read=251525 psram_warm=10540 encode=167158 sram_write=45942 descriptor=5372 handoff=5335 fill_total=477587 producer_total=488294 dma_wait=460704 stall=2422 cache_stall=240985
+PRODUCER detail=0 repeat=9 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386775 producer_total=407978 dma_wait=467164 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=4234 fill_total=386419 producer_total=396020 dma_wait=460716 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386781 producer_total=407984 dma_wait=466984 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4048 fill_total=386413 producer_total=395465 dma_wait=460716 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11640 fill_total=391434 producer_total=412454 dma_wait=467506 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5186 handoff=3871 fill_total=386411 producer_total=395468 dma_wait=460506 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11154 fill_total=386778 producer_total=407498 dma_wait=459740 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4823 handoff=4535 fill_total=386423 producer_total=395781 dma_wait=468337 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5185 handoff=3563 fill_total=385810 producer_total=394558 dma_wait=460506 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9563 handoff=12321 fill_total=386884 producer_total=408768 dma_wait=467362 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4882 handoff=3386 fill_total=386294 producer_total=394562 dma_wait=460697 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=10866 fill_total=386913 producer_total=407042 dma_wait=467332 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5852 handoff=4844 fill_total=386243 producer_total=396939 dma_wait=460885 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=9888 fill_total=386895 producer_total=406046 dma_wait=467170 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4054 fill_total=386273 producer_total=395516 dma_wait=460536 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=13955 handoff=11823 fill_total=386892 producer_total=412670 dma_wait=466957 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=3871 fill_total=386309 producer_total=395546 dma_wait=460683 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9566 handoff=11637 fill_total=386916 producer_total=408119 dma_wait=467317 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4237 fill_total=386237 producer_total=395663 dma_wait=460515 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11637 fill_total=386907 producer_total=407924 dma_wait=467332 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4235 fill_total=386276 producer_total=395691 dma_wait=460690 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11637 fill_total=386913 producer_total=407930 dma_wait=467527 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5181 handoff=4235 fill_total=386269 producer_total=395685 dma_wait=460547 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5006 handoff=3377 fill_total=385911 producer_total=394294 dma_wait=460704 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12507 fill_total=386752 producer_total=408645 dma_wait=466945 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5000 handoff=3572 fill_total=386395 producer_total=394967 dma_wait=460527 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8777 handoff=11841 fill_total=386769 producer_total=407387 dma_wait=467533 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5853 handoff=3869 fill_total=386410 producer_total=396132 dma_wait=460867 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=9696 fill_total=386790 producer_total=405749 dma_wait=467695 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=9 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=5332 fill_total=386429 producer_total=396941 dma_wait=460505 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=0 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9743 handoff=11640 fill_total=391452 producer_total=412835 dma_wait=467497 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=1 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5181 handoff=4234 fill_total=386413 producer_total=395828 dma_wait=460701 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=2 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9758 handoff=11826 fill_total=386754 producer_total=408338 dma_wait=467134 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=3 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=3871 fill_total=386413 producer_total=395651 dma_wait=460368 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=4 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11460 fill_total=386784 producer_total=407996 dma_wait=467497 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=5 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5366 handoff=4234 fill_total=386393 producer_total=395993 dma_wait=460503 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=6 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11331 fill_total=386769 producer_total=407852 dma_wait=459380 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=7 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=4535 fill_total=386401 producer_total=395940 dma_wait=468319 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=8 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5372 handoff=3563 fill_total=385800 producer_total=394735 dma_wait=460676 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=9 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9572 handoff=12321 fill_total=386935 producer_total=408828 dma_wait=467365 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=10 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4883 handoff=3386 fill_total=386254 producer_total=394523 dma_wait=460344 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=11 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9071 handoff=10680 fill_total=391587 producer_total=411338 dma_wait=467323 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=12 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5490 handoff=5030 fill_total=386278 producer_total=396798 dma_wait=460325 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=13 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9077 handoff=9885 fill_total=386886 producer_total=405848 dma_wait=466768 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=14 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5181 handoff=4235 fill_total=386260 producer_total=395676 dma_wait=460557 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=15 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9380 handoff=11457 fill_total=386910 producer_total=407747 dma_wait=467530 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=16 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4235 fill_total=386270 producer_total=395694 dma_wait=460700 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=17 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386904 producer_total=408293 dma_wait=467134 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=18 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5004 handoff=3872 fill_total=386284 producer_total=395160 dma_wait=460694 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=19 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386922 producer_total=408311 dma_wait=466969 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=20 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5180 handoff=4235 fill_total=386282 producer_total=395697 dma_wait=460715 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=21 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9752 handoff=11637 fill_total=386916 producer_total=408305 dma_wait=467182 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=22 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5189 handoff=4235 fill_total=390632 producer_total=400056 dma_wait=460517 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=23 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5186 handoff=3563 fill_total=385917 producer_total=394666 dma_wait=460548 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=24 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9386 handoff=12507 fill_total=386746 producer_total=408639 dma_wait=467320 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=25 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=4999 handoff=3563 fill_total=386390 producer_total=394952 dma_wait=460323 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=26 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=8591 handoff=11652 fill_total=386769 producer_total=407012 dma_wait=467512 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=27 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5852 handoff=4048 fill_total=386417 producer_total=396317 dma_wait=460871 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=28 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=9263 handoff=9696 fill_total=386781 producer_total=405740 dma_wait=467545 stall=0 cache_stall=0
+PRODUCER detail=0 repeat=10 block=29 psram_read=0 psram_warm=0 encode=0 sram_write=0 descriptor=5367 handoff=5332 fill_total=386431 producer_total=397130 dma_wait=460923 stall=0 cache_stall=0
+PRODUCER detail=1 repeat=11 block=0 psram_read=251520 psram_warm=10529 encode=166922 sram_write=45936 descriptor=9384 handoff=11637 fill_total=479765 producer_total=500786 dma_wait=467527 stall=4858 cache_stall=240991
+PRODUCER detail=1 repeat=11 block=1 psram_read=255935 psram_warm=10539 encode=167149 sram_write=45942 descriptor=5186 handoff=4048 fill_total=481985 producer_total=491219 dma_wait=460721 stall=2420 cache_stall=245396
+PRODUCER detail=1 repeat=11 block=2 psram_read=251524 psram_warm=10541 encode=167105 sram_write=45939 descriptor=9753 handoff=11637 fill_total=479480 producer_total=500870 dma_wait=467317 stall=4371 cache_stall=240983
+PRODUCER detail=1 repeat=11 block=3 psram_read=251525 psram_warm=10540 encode=167178 sram_write=45937 descriptor=5183 handoff=3871 fill_total=477605 producer_total=486659 dma_wait=460533 stall=2425 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=4 psram_read=251527 psram_warm=10538 encode=167118 sram_write=45932 descriptor=9747 handoff=11820 fill_total=479489 producer_total=501056 dma_wait=467137 stall=4374 cache_stall=240989
+PRODUCER detail=1 repeat=11 block=5 psram_read=251526 psram_warm=10540 encode=167078 sram_write=45940 descriptor=5006 handoff=4057 fill_total=477506 producer_total=486569 dma_wait=460704 stall=2422 cache_stall=240986
+PRODUCER detail=1 repeat=11 block=6 psram_read=255758 psram_warm=10538 encode=166896 sram_write=45928 descriptor=9753 handoff=11151 fill_total=483491 producer_total=504395 dma_wait=459755 stall=4371 cache_stall=245220
+PRODUCER detail=1 repeat=11 block=7 psram_read=251523 psram_warm=10543 encode=167199 sram_write=45934 descriptor=5005 handoff=4544 fill_total=477138 producer_total=486687 dma_wait=468154 stall=1939 cache_stall=240980
+PRODUCER detail=1 repeat=11 block=8 psram_read=251527 psram_warm=10542 encode=167066 sram_write=45936 descriptor=5374 handoff=3377 fill_total=477982 producer_total=486733 dma_wait=460511 stall=2911 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=9 psram_read=251525 psram_warm=10542 encode=167080 sram_write=45939 descriptor=9570 handoff=12321 fill_total=478968 producer_total=500859 dma_wait=467137 stall=3882 cache_stall=240983
+PRODUCER detail=1 repeat=11 block=10 psram_read=251523 psram_warm=10537 encode=166932 sram_write=45936 descriptor=4513 handoff=3564 fill_total=477353 producer_total=485430 dma_wait=460538 stall=2425 cache_stall=240986
+PRODUCER detail=1 repeat=11 block=11 psram_read=255983 psram_warm=10542 encode=167382 sram_write=45935 descriptor=9075 handoff=10866 fill_total=484217 producer_total=504158 dma_wait=467329 stall=4375 cache_stall=245441
+PRODUCER detail=1 repeat=11 block=12 psram_read=251527 psram_warm=10542 encode=167453 sram_write=45943 descriptor=5855 handoff=4840 fill_total=477890 producer_total=488585 dma_wait=460521 stall=2425 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=13 psram_read=251524 psram_warm=10540 encode=167118 sram_write=45939 descriptor=9075 handoff=10068 fill_total=479492 producer_total=498635 dma_wait=467335 stall=4371 cache_stall=240984
+PRODUCER detail=1 repeat=11 block=14 psram_read=251524 psram_warm=10539 encode=167187 sram_write=45938 descriptor=5183 handoff=3872 fill_total=477614 producer_total=486669 dma_wait=460724 stall=2426 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=15 psram_read=251525 psram_warm=10536 encode=166786 sram_write=45933 descriptor=9741 handoff=11637 fill_total=479150 producer_total=500528 dma_wait=468949 stall=4370 cache_stall=240989
+PRODUCER detail=1 repeat=11 block=16 psram_read=251523 psram_warm=10539 encode=166976 sram_write=45933 descriptor=5369 handoff=4235 fill_total=477395 producer_total=486999 dma_wait=460312 stall=2424 cache_stall=240984
+PRODUCER detail=1 repeat=11 block=17 psram_read=251524 psram_warm=10539 encode=167059 sram_write=45931 descriptor=9750 handoff=11637 fill_total=479426 producer_total=500813 dma_wait=467539 stall=4373 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=18 psram_read=251522 psram_warm=10537 encode=167026 sram_write=45937 descriptor=5183 handoff=3872 fill_total=477446 producer_total=486501 dma_wait=460694 stall=2424 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=19 psram_read=251528 psram_warm=10537 encode=167063 sram_write=45936 descriptor=9381 handoff=11457 fill_total=479438 producer_total=500276 dma_wait=467512 stall=4374 cache_stall=240991
+PRODUCER detail=1 repeat=11 block=20 psram_read=251526 psram_warm=10540 encode=167030 sram_write=45939 descriptor=5192 handoff=4235 fill_total=477461 producer_total=486888 dma_wait=460532 stall=2426 cache_stall=240986
+PRODUCER detail=1 repeat=11 block=21 psram_read=251524 psram_warm=10537 encode=166782 sram_write=45933 descriptor=9564 handoff=11637 fill_total=479150 producer_total=500351 dma_wait=467137 stall=4374 cache_stall=240987
+PRODUCER detail=1 repeat=11 block=22 psram_read=251524 psram_warm=10537 encode=167073 sram_write=45934 descriptor=5006 handoff=4057 fill_total=477497 producer_total=486560 dma_wait=460326 stall=2429 cache_stall=240987
+PRODUCER detail=1 repeat=11 block=23 psram_read=251528 psram_warm=10543 encode=167214 sram_write=45934 descriptor=5184 handoff=3563 fill_total=477641 producer_total=486388 dma_wait=460734 stall=2422 cache_stall=240985
+PRODUCER detail=1 repeat=11 block=24 psram_read=251525 psram_warm=10544 encode=167447 sram_write=45940 descriptor=9384 handoff=12507 fill_total=479343 producer_total=501234 dma_wait=467170 stall=3887 cache_stall=240981
+PRODUCER detail=1 repeat=11 block=25 psram_read=251527 psram_warm=10541 encode=167223 sram_write=45939 descriptor=4999 handoff=3563 fill_total=477650 producer_total=486212 dma_wait=460521 stall=2420 cache_stall=240986
+PRODUCER detail=1 repeat=11 block=26 psram_read=251528 psram_warm=10540 encode=167066 sram_write=45936 descriptor=8592 handoff=11826 fill_total=479441 producer_total=499859 dma_wait=467356 stall=4371 cache_stall=240988
+PRODUCER detail=1 repeat=11 block=27 psram_read=251524 psram_warm=10534 encode=166842 sram_write=45936 descriptor=5669 handoff=4048 fill_total=477263 producer_total=486980 dma_wait=460523 stall=2427 cache_stall=240990
+PRODUCER detail=1 repeat=11 block=28 psram_read=251525 psram_warm=10539 encode=167258 sram_write=45942 descriptor=9072 handoff=9696 fill_total=479633 producer_total=498401 dma_wait=467365 stall=4369 cache_stall=240986
+PRODUCER detail=1 repeat=11 block=29 psram_read=251521 psram_warm=10534 encode=166985 sram_write=45939 descriptor=5183 handoff=5521 fill_total=477404 producer_total=488108 dma_wait=460518 stall=2425 cache_stall=240987
+Operation peer progress=29592
+Producer profile: Ok(360)
+Operation elapsed_us=8233291 state=Faulted
+APP passes after operation=1
+APP work=44699 shared_checks=1 renders=0 render_max_cycles=0 irq_count=0 irq_max_cycles=0
+APP passes=1 chunks=512 max_cycles=156913 histogram=[0, 0, 8, 504, 0, 0]
+Completed: operation_ok=true; reset required; no retry

@@ -1,0 +1,9 @@
+baseline source tree: 0ceca47 (built from equivalent 715dc9d merge tree worktree /tmp/inkplate-pr107-src)
+baseline ELF sha256: 4d2e33e60245e220dd03c5025623e11df58a39e2b0b10ed0fa0e424abc0619e1
+candidate firmware commit: 768296a (base 0ceca47, /tmp/inkplate-opt-producer)
+candidate ELF sha256: 9ae7874dbf34cae1d8179fb00fd8f86e9dc0c599ee8857880ceb4b6b608787e1
+Cargo.lock sha256 (both builds): bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe
+exploration source commit: db5124a (branch exp/producer-staged-read, opt-level "s" base b9d7fe5)
+exploration ELF sha256: da24763f01ae50dfdbc81ad6e51d4b7e51a971ed72f7cdf091516c29e0589b0e
+exploration Cargo.lock sha256: a3cedbf3e66e1bccfb7666cabc980473356adf4ef6213950e9dee6b94c81c8eb
+board: Inkplate 5 Gen 2 ESP32 v3.1 40 MHz 4 MB flash MAC d0:ef:76:05:69:98
