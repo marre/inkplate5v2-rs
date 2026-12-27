@@ -7,8 +7,9 @@ import json
 import re
 from pathlib import Path
 
-ACTIVE = {"Stress", "Render", "Cpu", "Irq"}
+ACTIVE = {"Stress", "Render", "Bounded", "Cpu", "Irq"}
 RENDER_CHUNKS = 72
+BOUNDED_CHUNKS = 720
 BOUNDS = (24000, 60000, 120000, 240000, 480000)
 STATS = r"chunks: (\d+), max_cycles: (\d+), histogram: \[([0-9, ]+)\]"
 PRO = r"PRO passes=(\d+) elapsed_us=(\d+) stats=Stats \{ " + STATS + r" \}"
@@ -48,7 +49,7 @@ def parse(text):
     one(r"Chip revision: 3\.1\b", text)
     one(r"Completed: operation_ok=true; reset required; no retry", text)
     mode, operation, irq, mapping = one(
-        r"Mode=(Single|Idle|Stress|Render|Cpu|Irq) operation=(Memory|Soak|Normal|Invert|Fixture|Deadline) IRQ=(true|false) mapping=(Normal|Evenodd|LowHigh)", text
+        r"Mode=(Single|Idle|Stress|Render|Bounded|Cpu|Irq) operation=(Memory|Soak|Normal|Invert|Fixture|Deadline|Paced|PacedInvert) IRQ=(true|false) mapping=(Normal|Evenodd|LowHigh)", text
     )
     require((mode == "Single") == (mapping == "Normal"), "invalid core/mapping combination")
     one(r"PSRAM mode=" + mapping + r" capacity=4194304 requested=40MHz", text)
@@ -87,7 +88,7 @@ def parse(text):
     require((memory_progress > 0) == (mode in ACTIVE), "unexpected memory peer progress")
     if mode != "Single":
         app_passes, app_chunks, app_cycles, app_hist = one(APP, text)
-        app_passes = int(app_passes)
+        app_passes, app_chunks, app_cycles = map(int, (app_passes, app_chunks, app_cycles))
         work, shared, renders, render_cycles, irq_count, irq_cycles = map(int, one(
             r"APP work=(\d+) shared_checks=(\d+) renders=(\d+) render_max_cycles=(\d+) irq_count=(\d+) irq_max_cycles=(\d+)", text
         ))
@@ -96,15 +97,27 @@ def parse(text):
             require(app_passes == 1, "unexpected APP PSRAM passes")
         if mode == "Render":
             require(work == app_passes * RENDER_CHUNKS, "APP render progress/pass mismatch")
+        elif mode == "Bounded":
+            require(work == app_passes, "APP bounded chunk progress mismatch")
         elif mode in {"Idle", "Stress"}:
             require(work == app_passes, "APP progress/pass mismatch")
         else:
             require(work > app_passes, "no APP workload progress")
-        require(renders == (app_passes if mode == "Render" else 0), "render count mismatch")
-        require((render_cycles > 0) == (mode == "Render"), "render timing mismatch")
+        require(
+            renders == (app_passes if mode in {"Render", "Bounded"} else 0),
+            "render count mismatch",
+        )
+        require(
+            (render_cycles > 0) == (mode in {"Render", "Bounded"}),
+            "render timing mismatch",
+        )
         require(irq_count == (work - app_passes if mode == "Irq" else 0), "IRQ acknowledgement mismatch")
         require((0 < irq_cycles < 240000) if mode == "Irq" else irq_cycles == 0, "IRQ timing mismatch")
-        result["app"] = stats(app_chunks, app_cycles, app_hist, app_passes * 512)
+        if mode == "Bounded":
+            require(app_chunks == 0 and app_cycles == 0, "unexpected bounded sweep stats")
+            require(all(int(value) == 0 for value in app_hist.split(",")), "bounded sweep histogram")
+        else:
+            result["app"] = stats(app_chunks, app_cycles, app_hist, app_passes * 512)
         result.update(app_passes=app_passes, app_work=work, render_max_us=render_cycles / 240,
                       irq_count=irq_count, irq_max_us=irq_cycles / 240)
 
@@ -129,7 +142,72 @@ def parse(text):
     else:
         require(not windows and pro_passes == 8, "unexpected memory pass count")
 
-    if operation in {"Normal", "Invert", "Fixture", "Deadline"}:
+    if operation in {"Paced", "PacedInvert"}:
+        require(mode in {"Render", "Bounded"}, "paced operation requires render workload")
+        progress = int(one(r"Operation peer progress=(\d+)", text))
+        require(progress > 0, "unexpected operation peer progress")
+        result["operation_elapsed_us"] = int(one(r"Operation elapsed_us=(\d+) state=Faulted", text))
+        result["operation_peer_progress"] = progress
+        paced = one(
+            r"Paced: Ok\(ExplicitPacedReport \{ phases: (\d+), blocks: (\d+), windows: (\d+), "
+            r"elapsed_us: (\d+), max_refill_us: (\d+), min_margin_us: (\d+), max_late_us: (\d+), "
+            r"max_handoff_us: (\d+) \}\); wall_us=(\d+); frame_ok=true; shared_ok=true; "
+            r"shared_final_ok=true; window_failed=false; sample_overflow=false",
+            text,
+        )
+        phases, blocks, windows, active_us, max_refill, min_margin, max_late, max_handoff, wall_us = map(int, paced)
+        require(phases > 0 and blocks == phases * 30 and windows > 0, "invalid paced report totals")
+        require(active_us >= 60_000_000 and wall_us >= active_us, "paced duration below bound")
+        require(0 < min_margin <= 1911 and max_refill <= 1911, "paced producer margin failed")
+        require(max_late <= 20 and max_handoff <= 250, "paced launch/handoff guard failed")
+        phase_lines = re.findall(
+            r"PACED phase=(\d+) blocks=(\d+) elapsed_us=(\d+) max_refill_us=(\d+) min_margin_us=(\d+) "
+            r"max_late_us=(\d+) max_handoff_us=(\d+) pads=([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{2})/([0-9a-f]{2})",
+            text,
+        )
+        require(len(phase_lines) == phases, "paced phase sample count mismatch")
+        phase_max_refill = phase_min_margin = phase_max_late = phase_max_handoff = 0
+        phase_blocks = 0
+        phase_total_us = 0
+        for expected, line in enumerate(phase_lines):
+            number, sample_blocks, phase_us, refill, margin, late, handoff = map(int, line[:7])
+            pads = tuple(int(value, 16) for value in line[7:])
+            require(number == expected and sample_blocks == 30 and phase_us > 0, "invalid paced phase")
+            require(pads == (2, 2, 10, 10, 2), "paced pads mismatch")
+            require(0 < margin <= 1911 and refill <= 1911, "paced phase producer margin failed")
+            require(late <= 20 and handoff <= 250, "paced phase launch/handoff guard failed")
+            phase_blocks += sample_blocks
+            phase_total_us += phase_us
+            phase_max_refill = max(phase_max_refill, refill)
+            phase_min_margin = phase_min_margin or margin
+            phase_min_margin = min(phase_min_margin, margin)
+            phase_max_late = max(phase_max_late, late)
+            phase_max_handoff = max(phase_max_handoff, handoff)
+        require(phase_blocks == blocks, "paced block totals mismatch")
+        require(phase_total_us <= active_us, "paced phase time exceeds active time")
+        require(
+            (phase_max_refill, phase_min_margin, phase_max_late, phase_max_handoff)
+            == (max_refill, min_margin, max_late, max_handoff),
+            "paced phase aggregates disagree with report",
+        )
+        app_windows = one(
+            r"Paced APP windows=(\d+) stored_progress=\[([0-9, ]*)\] chunks_total=(\d+) chunks_per_s=(\d+)",
+            text,
+        )
+        stored_windows, stored_progress, chunks_total = int(app_windows[0]), app_windows[1], int(app_windows[2])
+        require(stored_windows == windows, "paced APP window count mismatch")
+        deltas = [int(value) for value in stored_progress.split(",") if value.strip()]
+        require(len(deltas) == min(windows, 16), "paced APP progress list mismatch")
+        require(all(delta > 0 for delta in deltas), "APP made no progress in a paced window")
+        require(sum(deltas) == chunks_total and chunks_total > 0, "paced APP chunks mismatch")
+        require(progress >= chunks_total, "operation peer progress below window total")
+        result["paced"] = {
+            "phases": phases, "blocks": blocks, "windows": windows, "active_us": active_us,
+            "max_refill_us": max_refill, "min_margin_us": min_margin,
+            "max_late_us": max_late, "max_handoff_us": max_handoff,
+            "app_chunks": chunks_total,
+        }
+    elif operation in {"Normal", "Invert", "Fixture", "Deadline"}:
         progress = int(one(r"Operation peer progress=(\d+)", text))
         require((progress > 0) == (mode in ACTIVE), "unexpected operation peer progress")
         result["operation_elapsed_us"] = int(one(r"Operation elapsed_us=(\d+) state=Faulted", text))

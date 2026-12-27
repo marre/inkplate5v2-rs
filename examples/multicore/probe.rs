@@ -11,7 +11,13 @@ pub const SOAK_WINDOWS: u32 = 60;
 pub const SOAK_WINDOW_MS: u64 = 5_000;
 pub const RENDER_ROWS_PER_CHUNK: usize = 10;
 pub const RENDER_CHUNKS: usize = inkplate5v2::HEIGHT / RENDER_ROWS_PER_CHUNK;
+pub const BOUNDED_ROWS_PER_CHUNK: usize = 1;
+pub const BOUNDED_CHUNKS: usize = inkplate5v2::HEIGHT / BOUNDED_ROWS_PER_CHUNK;
+pub const BOUNDED_PAUSE_CYCLES: u32 = 24_000_000;
 pub const PROFILE_PAIRS: u16 = 6;
+pub const PACED_DURATION_MS: u64 = 60_000;
+pub const PACED_WINDOW_MS: u64 = 5_000;
+pub const PACED_MAX_PHASES: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -19,13 +25,17 @@ pub enum Mode {
     Idle,
     Stress,
     Render,
+    Bounded,
     Cpu,
     Irq,
 }
 
 impl Mode {
     pub fn active(self) -> bool {
-        matches!(self, Self::Stress | Self::Render | Self::Cpu | Self::Irq)
+        matches!(
+            self,
+            Self::Stress | Self::Render | Self::Bounded | Self::Cpu | Self::Irq
+        )
     }
 }
 
@@ -38,6 +48,8 @@ pub enum Operation {
     Fixture,
     Deadline,
     Producer,
+    Paced,
+    PacedInvert,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +70,7 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation, Mapping)> {
         "IDLE" => Mode::Idle,
         "STRESS" => Mode::Stress,
         "RENDER" => Mode::Render,
+        "BOUNDED" => Mode::Bounded,
         "CPU" => Mode::Cpu,
         "IRQ" => Mode::Irq,
         _ => return None,
@@ -70,8 +83,15 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation, Mapping)> {
         "FIXTURE" => Operation::Fixture,
         "DEADLINE" => Operation::Deadline,
         "PRODUCER" => Operation::Producer,
+        "PACED" => Operation::Paced,
+        "PACED_INVERT" => Operation::PacedInvert,
         _ => return None,
     };
+    if matches!(operation, Operation::Paced | Operation::PacedInvert)
+        && !matches!(mode, Mode::Render | Mode::Bounded)
+    {
+        return None;
+    }
     let mapping = match (mode, parts.next()) {
         (Mode::Single, None) => Mapping::Normal,
         (Mode::Single, Some(_)) => return None,
@@ -83,6 +103,16 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation, Mapping)> {
         return None;
     }
     Some((mode, operation, mapping))
+}
+
+/// FNV-1a checksum used only to detect accidental framebuffer mutation.
+pub fn checksum(bytes: &[u8]) -> u64 {
+    let mut state = 0xcbf2_9ce4_8422_2325u64;
+    for &byte in bytes {
+        state ^= u64::from(byte);
+        state = state.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    state
 }
 
 /// Distinguish every word address in a sweep, and every sweep at an address.
