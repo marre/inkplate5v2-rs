@@ -166,16 +166,17 @@ def parse(text):
             text,
         )
         require(len(phase_lines) == phases, "paced phase sample count mismatch")
-        phase_max_refill = phase_min_margin = phase_max_late = phase_max_handoff = phase_blocks = 0
+        phase_max_refill = phase_min_margin = phase_max_late = phase_max_handoff = 0
+        phase_blocks = 0
         phase_total_us = 0
         for expected, line in enumerate(phase_lines):
-            number, phase_blocks, phase_us, refill, margin, late, handoff = map(int, line[:7])
+            number, sample_blocks, phase_us, refill, margin, late, handoff = map(int, line[:7])
             pads = tuple(int(value, 16) for value in line[7:])
-            require(number == expected and phase_blocks == 30 and phase_us > 0, "invalid paced phase")
+            require(number == expected and sample_blocks == 30 and phase_us > 0, "invalid paced phase")
             require(pads == (2, 2, 10, 10, 2), "paced pads mismatch")
             require(0 < margin <= 1911 and refill <= 1911, "paced phase producer margin failed")
             require(late <= 20 and handoff <= 250, "paced phase launch/handoff guard failed")
-            phase_blocks += phase_blocks
+            phase_blocks += sample_blocks
             phase_total_us += phase_us
             phase_max_refill = max(phase_max_refill, refill)
             phase_min_margin = phase_min_margin or margin

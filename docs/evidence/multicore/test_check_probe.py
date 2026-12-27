@@ -156,6 +156,32 @@ class ProbeLogTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     parse(log.replace(report, bad))
 
+    def test_paced_more_than_two_phases(self):
+        render = DUAL.replace("Mode=Stress", "Mode=Render").replace(
+            "APP work=6 shared_checks=6 renders=0 render_max_cycles=0",
+            "APP work=432 shared_checks=6 renders=6 render_max_cycles=24000",
+        ).replace("operation=Memory", "operation=Paced")
+        report = (
+            "Operation peer progress=864\n"
+            "Paced: Ok(ExplicitPacedReport { phases: 3, blocks: 90, windows: 12, elapsed_us: 60000000, "
+            "max_refill_us: 1620, min_margin_us: 250, max_late_us: 2, max_handoff_us: 194 }); "
+            "wall_us=60500000; frame_ok=true; shared_ok=true; shared_final_ok=true; "
+            "window_failed=false; sample_overflow=false\n"
+            "Paced APP windows=12 stored_progress=[72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72] "
+            "chunks_total=864 chunks_per_s=14\n"
+            "PACED phase=0 blocks=30 elapsed_us=20000000 max_refill_us=1600 min_margin_us=260 "
+            "max_late_us=1 max_handoff_us=190 pads=02/02/0a/0a/02\n"
+            "PACED phase=1 blocks=30 elapsed_us=20000000 max_refill_us=1620 min_margin_us=250 "
+            "max_late_us=2 max_handoff_us=194 pads=02/02/0a/0a/02\n"
+            "PACED phase=2 blocks=30 elapsed_us=20000000 max_refill_us=1610 min_margin_us=255 "
+            "max_late_us=1 max_handoff_us=191 pads=02/02/0a/0a/02\n"
+            "Operation elapsed_us=60500000 state=Faulted\n"
+        )
+        log = render.replace("Completed:", report + "Completed:")
+        self.assertEqual(parse(log)["paced"]["blocks"], 90)
+        with self.assertRaises(ValueError):
+            parse(log.replace("blocks: 90", "blocks: 91"))
+
     def test_soak_requires_all_windows(self):
         lines = []
         for i in range(1, 61):
