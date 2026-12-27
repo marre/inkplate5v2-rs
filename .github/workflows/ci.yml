@@ -134,6 +134,8 @@ jobs:
           sha256sum tools/defmt-hal-probe/Cargo.lock
       - name: Build panel-off multicore probe
         run: cargo build --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build compact native16 producer/transport probe
+        run: cargo build --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Record and audit multicore diagnostic ELF
         run: |
           mkdir -p multicore-artifact

@@ -136,6 +136,11 @@ impl FusedPhase {
     }
 
     #[inline(always)]
+    pub(crate) fn wire_tables(&self) -> (&[u8; 256], &[u8; 256]) {
+        (&self.low, &self.high)
+    }
+
+    #[inline(always)]
     pub(crate) fn fill_active(&self, source: &[u8; ROW_BYTES], row: &mut [u8; ROW_STREAM_BYTES]) {
         for (pair, dest) in source
             .as_chunks::<2>()

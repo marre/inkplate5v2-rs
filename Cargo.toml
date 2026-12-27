@@ -23,6 +23,8 @@ demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 diagnostics = ["demo"]
 # Opt-in versioned serial identity/session for the diagnostics demo only.
 hil = ["diagnostics"]
+# Issue #138 experimental compact native16/native8 producer and transport surfaces.
+compact-native16 = ["diagnostics"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",
@@ -62,6 +64,10 @@ required-features = ["embassy"]
 [[example]]
 name = "multicore_probe"
 required-features = ["diagnostics"]
+
+[[example]]
+name = "compact_probe"
+required-features = ["compact-native16"]
 
 # Match the hardware-validated release build during timing equivalence testing.
 # Use level 2 throughout to satisfy the native HAL flash/cache-off requirements.

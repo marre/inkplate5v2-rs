@@ -76,6 +76,18 @@ mod dma_poll;
 #[allow(dead_code)]
 mod explicit_frame;
 
+#[allow(dead_code)]
+mod compact_frame;
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+mod compact_experiment;
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use compact_experiment::{
+    CompactBenchStat, CompactEncoder, CompactProducerError, producer_benchmark,
+};
+
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 mod transport;
 

@@ -23,13 +23,13 @@ pub(crate) fn pair_codes(phase: usize) -> Option<[u8; 256]> {
 }
 
 /// Reference positioned encoder used by host regression tests.
-#[cfg(test)]
+#[cfg(any(test, feature = "compact-native16"))]
 pub(crate) struct GrayPhase {
     high: [u8; 256],
     low: [u8; 256],
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "compact-native16"))]
 impl GrayPhase {
     pub(crate) fn new(phase: usize) -> Option<Self> {
         let low = pair_codes(phase)?;
