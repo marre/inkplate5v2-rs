@@ -44,7 +44,45 @@ impl WordKernel {
         row: &mut [u8; ROW_STREAM_BYTES],
     ) -> Option<()> {
         let words = active_words(row)?;
-        self.fill_words(phase, tables, source, words)
+        if (source.as_ptr() as usize) & 3 == 0 {
+            self.fill_words_forward(phase, tables, source, words)
+        } else {
+            self.fill_words(phase, tables, source, words)
+        }
+    }
+
+    #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+    #[allow(unsafe_code)]
+    fn fill_words_forward(
+        self,
+        _phase: &FusedPhase,
+        tables: &WordTables,
+        source: &[u8; ROW_BYTES],
+        words: &mut [u32; DRIVE_ROW_BYTES],
+    ) -> Option<()> {
+        debug_assert_eq!((source.as_ptr() as usize) & 3, 0);
+        for (input, dest) in source
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(words.as_chunks_mut::<4>().0.iter_mut().rev())
+        {
+            // SAFETY: fill checked the source row base is 4-byte aligned and
+            // ROW_BYTES is divisible by 4, so every 8-byte chunk is 4-byte
+            // aligned. Both aligned u32 reads are initialized and within the
+            // immutable row, and preserve LE byte order.
+            let lo = unsafe { core::ptr::read(input.as_ptr().cast::<u32>()) };
+            let hi = unsafe { core::ptr::read(input.as_ptr().add(4).cast::<u32>()) };
+            dest[0] = (tables.low[((hi >> 16) & 0xff) as usize] | tables.high[(hi >> 24) as usize])
+                .to_le();
+            dest[1] = (tables.low[(hi & 0xff) as usize] | tables.high[((hi >> 8) & 0xff) as usize])
+                .to_le();
+            dest[2] = (tables.low[((lo >> 16) & 0xff) as usize] | tables.high[(lo >> 24) as usize])
+                .to_le();
+            dest[3] = (tables.low[(lo & 0xff) as usize] | tables.high[((lo >> 8) & 0xff) as usize])
+                .to_le();
+        }
+        Some(())
     }
 
     #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
@@ -123,7 +161,11 @@ mod tests {
 
     #[test]
     fn every_quad_in_all_four_positions_and_all_phases() {
-        let mut input = [0; ROW_BYTES];
+        #[repr(align(4))]
+        struct AlignedRow([u8; ROW_BYTES]);
+        let mut aligned_input = AlignedRow([0; ROW_BYTES]);
+        assert_eq!(aligned_input.0.as_ptr() as usize & 3, 0);
+        let input = &mut aligned_input.0;
         let mut logical = [0; DRIVE_ROW_BYTES];
         let mut expected = [0; ROW_STREAM_BYTES];
         let mut actual = Aligned([0; ROW_STREAM_BYTES]);
@@ -137,21 +179,53 @@ mod tests {
                     let quad = (start + i / 4 + (i % 4) * 15713) as u16;
                     *pair = quad.to_be_bytes();
                 }
-                reference.encode(&input, &mut logical);
+                reference.encode(input, &mut logical);
                 encode_drive(&logical, &mut expected);
                 actual.0.fill(0xff);
                 initialize_tail(&mut actual.0);
                 WordKernel::Positioned4
-                    .fill(&phase, &tables, &input, &mut actual.0)
+                    .fill(&phase, &tables, input, &mut actual.0)
                     .unwrap();
                 assert_eq!(actual.0, expected);
                 let mut words = [0; DRIVE_ROW_BYTES];
                 WordKernel::Positioned4
-                    .fill_words(&phase, &tables, &input, &mut words)
+                    .fill_words(&phase, &tables, input, &mut words)
                     .unwrap();
                 actual.0.fill(0xff);
                 initialize_tail(&mut actual.0);
                 WordKernel::write_words(&words, &mut actual.0).unwrap();
+                assert_eq!(actual.0, expected);
+            }
+        }
+    }
+    #[test]
+    fn unaligned_row_uses_byte_fallback_and_matches_reference() {
+        #[repr(align(16))]
+        struct RawBuffer([u8; ROW_BYTES + 16]);
+        let mut buffer = RawBuffer([0; ROW_BYTES + 16]);
+        assert_eq!(buffer.0.as_ptr() as usize & 15, 0);
+        let input: &mut [u8; ROW_BYTES] = (&mut buffer.0[1..1 + ROW_BYTES]).try_into().unwrap();
+        assert_ne!(input.as_ptr() as usize & 3, 0);
+        let mut logical = [0; DRIVE_ROW_BYTES];
+        let mut expected = [0; ROW_STREAM_BYTES];
+        let mut actual = Aligned([0; ROW_STREAM_BYTES]);
+        let mut tables = WordTables::EMPTY;
+        for index in 0..PHASES {
+            let phase = FusedPhase::new(index).unwrap();
+            let reference = GrayPhase::new(index).unwrap();
+            tables.prepare(&phase);
+            for start in (0..=u16::MAX as usize).step_by(DRIVE_ROW_BYTES / 4) {
+                for (i, pair) in input.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    let quad = (start + i / 4 + (i % 4) * 15713) as u16;
+                    *pair = quad.to_be_bytes();
+                }
+                reference.encode(input, &mut logical);
+                encode_drive(&logical, &mut expected);
+                actual.0.fill(0xff);
+                initialize_tail(&mut actual.0);
+                WordKernel::Positioned4
+                    .fill(&phase, &tables, input, &mut actual.0)
+                    .unwrap();
                 assert_eq!(actual.0, expected);
             }
         }
