@@ -76,9 +76,13 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           cargo build --manifest-path apps/config-demo/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
-      - name: Build Inkpanel network library on Xtensa
+      - name: Link Inkpanel firmware on Xtensa
         working-directory: apps/inkpanel
-        run: cargo build --locked --release --lib --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+        run: |
+          cargo build --locked --release --features device --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+          elf=target/xtensa-esp32-none-elf/release/inkpanel
+          sha256sum Cargo.lock "$elf"
+          readelf -W -l -S "$elf"
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo and record baseline ELF layout

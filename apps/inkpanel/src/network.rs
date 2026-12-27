@@ -296,7 +296,13 @@ pub async fn download<'a, 'b>(
             .with_authentication(auth);
         let mut controller = WifiController::new(
             wifi,
-            ControllerConfig::default().with_initial_config(Config::Station(station)),
+            ControllerConfig::default()
+                .with_static_rx_buf_num(6)
+                .with_dynamic_rx_buf_num(8)
+                .with_dynamic_tx_buf_num(4)
+                .with_rx_queue_size(6)
+                .with_tx_queue_size(4)
+                .with_initial_config(Config::Station(station)),
         )
         .map_err(|_| Failure::Wifi)?;
         let interface = Interface::try_station().ok_or(Failure::Wifi)?;

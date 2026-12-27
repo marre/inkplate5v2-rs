@@ -7,6 +7,7 @@ pub mod config;
 pub mod http;
 #[cfg(target_arch = "xtensa")]
 pub mod network;
+pub mod retained;
 pub mod schedule;
 pub mod serial;
 

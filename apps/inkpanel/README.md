@@ -2,7 +2,7 @@
 
 Inkpanel lives in its own Cargo workspace under apps/inkpanel so it can consume
 the local BSP and configuration journal without adding application dependencies
-to either library. This first stage implements portable polling policy only.
+to either library. The firmware targets one PRO CPU on the classic ESP32. It is experimental and has not been run on a board.
 
 ## Polling contract
 
@@ -46,7 +46,13 @@ Run from this directory with stable Rust and the repository's Xtensa setup.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo +esp build --locked --release --lib --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+node tests/site.mjs
+. "$HOME/export-esp.sh"
+cargo +esp build --locked --release --features device --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+elf=target/xtensa-esp32-none-elf/release/inkpanel
+espflash save-image --chip esp32 --flash-size 4mb --partition-table ../../crates/config-storage/partitions-4m.csv "$elf" target/inkpanel.bin
+sha256sum Cargo.lock "$elf" target/inkpanel.bin
+xtensa-esp32-elf-size -A "$elf"
 ```
 
 On 2026-12-27 a desktop curl GET of
@@ -54,11 +60,68 @@ https://marre.github.io/yesterink/latest.bin returned HTTP/2 200 with
 460800 bytes and ETag `"6b3134c7-70800"`. Repeating with that If-None-Match
 returned 304. CI uses synthetic fragments with no live endpoint dependency.
 
-Issue #130 still requires device integration of settings, Web Serial provisioning
-and Pages deployment, Embassy Wi-Fi/time/TLS and HTTP transport, RTC persistence including
-retry state, timer sleep and BSP integration. There is no flashable Inkpanel
-binary yet. Size, watchdog bounds, retention and electrical behavior remain
-unverified. Follow the repository's separate hardware authorization gates.
+## Installation and recovery
+
+Install protoc and espflash 4.7.0 in addition to the repository toolchain.
+The commands above are offline packaging steps. Do not connect a board
+without separate authorization. First check the actual partition table
+against [the 4 MiB layout](../../crates/config-storage/partitions-4m.csv)
+and use the [panel-off procedure](../config-demo/README.md) for missing
+or unverified layouts. Do not overwrite another application's data.
+An enabled existing configuration can activate the panel at boot.
+
+Only after approval for this exact image and a verified matching factory
+layout, the application-only installation command from this directory is
+`espflash write-bin --port PORT 0x10000 target/inkpanel.bin`. It can reset
+and start firmware. Preserve the bootloader, table and ink_cfg sectors.
+Never install a merged image at that offset. Verify settings after a
+routine reflash using a disabled test profile first.
+
+On reset the BSP performs power preflight before UART provisioning or
+Wi-Fi. Timer wakes skip the USB window. Disabled, missing or invalid settings
+leave Wi-Fi and refresh off with a 24-hour timer. Reset to enter the USB
+window again. Saving an enabled profile authorizes automatic operation on
+exit or timeout. Use a disabled profile to avoid automatic updates.
+A manual UPDATE runs once even if disabled. A failure during refresh can
+leave a partial image. The firmware holds the board, reports the fault over
+UART and stops. A valid interrupted-refresh marker blocks another scan even
+after reset. Stop testing, isolate power, inspect and perform the documented
+[hardware recovery and fresh boot procedure](../../docs/testing.md).
+RTC contents can be lost when power fails. Never infer rail state from reset.
+
+## Offline resource audit
+
+At source `ff0f270`, espflash 4.7.0 produced 1,860,640 bytes with image
+overhead in a 4,120,576-byte factory partition. The linked ELF reserved
+68,256 bytes for the stack, 98,304 bytes of reclaimed internal DRAM for the
+heap, 116,784 bytes BSS and 11,556 bytes initialized DRAM. Wi-Fi has six
+static and eight dynamic RX buffers, four dynamic TX buffers and queues of
+six and four. The internal heap also serves TLS, roots and RTOS allocation.
+Check the logged heap peak and measure stack high water under real certificate
+chains and radio load. Static fit cannot establish runtime margin.
+
+PSRAM Normal mode reserves 460,800 bytes of image and 40,960 scratch
+(8192/2048 TCP RX/TX, 20480/6144 TLS input/output and 4096 HTTP header).
+No allocator or atomics use that mapping. RTC slow memory stays powered
+in deep sleep. The 301-byte IPR1 slot (304 linked bytes) holds retry count,
+refresh marker, configuration identity, the 229-byte IPD1 record and a
+SHA-256 checksum. The RTC alarm holds the next wake. No journal save is
+part of polling. Reads can repair journal metadata.
+
+The RTC watchdog uses 30 seconds for provisioning, preflight and display,
+100 seconds for the bounded 75-second network phase and is disabled for
+deep sleep. TIMG1 timer0 supplies esp-rtos, TIMG0 LACT remains with HAL,
+TIMG1 WDT is untouched. UART0 uses GPIO1/3. The BSP takes the same I2C0,
+PGOOD GPIO34 and I2S1 DMA resources as the single-core Embassy example.
+Flash work finishes before PSRAM mapping and radio setup.
+
+Remaining gates require separate authorization, fresh boots and exact ELF,
+lock and serial evidence. Start with panel-off provisioning and reflash,
+then sleep/retention and network-only validation with bias inhibited.
+Only after those stages and explicit powered authorization check full
+refresh, verified shutdown, no-change and recovery. Measure sleep current,
+awake time and energy for success, unchanged and error cases. See
+[testing](../../docs/testing.md). No device or battery results are claimed.
 
 ## Settings migration
 
