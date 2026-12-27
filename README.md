@@ -2,6 +2,8 @@
 
 Native `no_std` Rust board support package (BSP) for the Soldered Inkplate 5 Gen 2, built on esp-hal 1.3.0 and embedded-graphics-core. The supported target is the classic ESP32 WROVER-E with the ED052TC4 1280 x 720, eight-shade panel.
 
+See [Inkpanel](apps/inkpanel/README.md) for the separate experimental HTTPS image display application, offline builds and USB configuration.
+
 **Status: pre-1.0, single-board bring-up.** The explicit 16-bit I2S1 DMA
 full-grayscale refresh path is implemented and has been exercised on one
 physical board (ESP32 revision v3.1, Normal single-core 40 MHz PSRAM, LUT4).
