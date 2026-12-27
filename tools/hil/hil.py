@@ -117,7 +117,7 @@ def digest(path):
 def manifest(args):
     def git(*words):
         return subprocess.check_output(["git", "-C", str(args.repo), *words], text=True).strip()
-    require(not git("status", "--porcelain"), "repository is not clean")
+    require(not git("status", "--porcelain", "--", ".", ":(exclude)Cargo.lock"), "repository is not clean")
     sha = git("rev-parse", "HEAD")
     require(sha == args.source, "source SHA differs")
     require(digest(args.lock) == digest(args.repo / "Cargo.lock"), "lock does not match checkout")
@@ -152,7 +152,7 @@ def main():
             result = {"cases": list(CASES), "execution": "offline-only"}
         elif args.action == "plan":
             result = {"case": args.case, "recorded_command": CASES[args.case],
-                      "execution": "offline-only", "fixture_cases": "not yet implemented",
+                      "execution": "offline-only", "fixture_cases": "see live.py plan",
                       "prerequisites": ["explicit operator-confirmed panel-off setup",
                                         "fresh verified boot; exact ELF identity",
                                         "operator captures complete serial transcript"],

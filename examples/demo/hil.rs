@@ -5,6 +5,7 @@
 pub enum Case {
     Normal,
     Invert,
+    Fixture,
 }
 
 impl Case {
@@ -12,6 +13,7 @@ impl Case {
         match self {
             Self::Normal => "logic-normal",
             Self::Invert => "logic-invert",
+            Self::Fixture => "pgood-fixture",
         }
     }
 
@@ -19,6 +21,7 @@ impl Case {
         match self {
             Self::Normal => b"ARM LOGIC NORMAL",
             Self::Invert => b"ARM LOGIC INVERT",
+            Self::Fixture => b"ARM PGOOD FIXTURE",
         }
     }
 }
@@ -107,6 +110,7 @@ impl Session {
         let case = match words.next() {
             Some("logic-normal") => Case::Normal,
             Some("logic-invert") => Case::Invert,
+            Some("pgood-fixture") => Case::Fixture,
             _ => return Outcome::Reject,
         };
         let Some(nonce) = words.next() else {
@@ -134,6 +138,20 @@ impl Session {
             _ => Outcome::Reject,
         }
     }
+}
+
+#[test]
+fn fixture_requires_its_own_challenge() {
+    let mut session = Session::default();
+    let ident = b"HIL IDENT pgood-fixture 0123456789abcdef0123456789abcdef";
+    let run = b"HIL RUN pgood-fixture 0123456789abcdef0123456789abcdef";
+    assert_eq!(session.accept(run, true, 0), Outcome::Reject);
+    assert!(matches!(session.accept(ident, true, 1), Outcome::Ready(_)));
+    let Outcome::Run(challenge) = session.accept(run, true, 2) else {
+        panic!("missing fixture challenge");
+    };
+    assert_eq!(challenge.case.command(), b"ARM PGOOD FIXTURE");
+    assert_eq!(session.accept(run, true, 3), Outcome::Reject);
 }
 
 #[cfg(test)]

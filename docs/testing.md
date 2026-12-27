@@ -338,3 +338,9 @@ Operator acceptance (2026-12-21): the device still looks good. Final-head
 This observation is qualitative, without a new ELF hash or separate optical
 measurement. The final refactored blocking ELF has panel-off evidence only;
 its powered regression remains a #86 follow-up. See the final async evidence.
+
+## USB panel-off regression
+
+Use the [HIL/1 procedure](hil.md) for offline builds, planning, isolation
+and separate manual acceptance. No shared access or automatic reset.
+A screen pass still requires inspection before any subsequent boot.
