@@ -46,3 +46,10 @@ path = "src/main.rs"
 required-features = ["device"]
 test = false
 bench = false
+
+[target.'cfg(not(target_arch = "xtensa"))'.dev-dependencies]
+rustls = {version="=0.23.49",default-features=false,features=["std"]}
+rustls-rustcrypto = {version="=0.1.0-pre.0",default-features=false,features=["alloc"]}
+embassy-futures = "0.1"
+tempfile = "3"
+webpki-roots = "=1.0.12"

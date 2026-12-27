@@ -10,6 +10,8 @@ pub mod network;
 pub mod retained;
 pub mod schedule;
 pub mod serial;
+#[cfg(any(target_arch = "xtensa", test))]
+mod tls;
 
 pub const FRAME: usize = 460_800;
 const MAX_TAG: usize = 128;
