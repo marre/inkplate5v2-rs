@@ -761,21 +761,15 @@ fn main() -> ! {
                         for item in &buffered {
                             let _ = writeln!(
                                 serial,
-                                "PRODUCER detail={} repeat={} block={} psram_read={} psram_warm={} encode={} sram_write={} descriptor={} handoff={} fill_total={} producer_total={} dma_wait={} stall={} cache_stall={}",
-                                item.detail as u8,
+                                "PRODUCER strategy={} repeat={} block={} fill={} descriptor={} handoff={} total={} wait={}",
+                                item.strategy,
                                 item.repeat,
                                 item.block,
-                                item.psram_read_cycles,
-                                item.psram_warm_cycles,
-                                item.encode_cycles,
-                                item.sram_write_cycles,
+                                item.fill_total_cycles,
                                 item.descriptor_cycles,
                                 item.handoff_cycles,
-                                item.fill_total_cycles,
                                 item.producer_total_cycles,
                                 item.dma_wait_cycles,
-                                item.stall_cycles,
-                                item.cache_stall_cycles,
                             );
                         }
                     }

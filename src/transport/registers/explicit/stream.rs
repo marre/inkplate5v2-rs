@@ -150,6 +150,118 @@ static mut PROFILE_SCRATCH: ProfileScratch = ProfileScratch {
     words: [0; DRIVE_ROW_BYTES],
 };
 
+#[cfg(feature = "diagnostics")]
+#[repr(align(4))]
+struct BlockScratch([u8; BLOCK_ROWS * ROW_BYTES]);
+
+#[cfg(feature = "diagnostics")]
+static mut BLOCK_SCRATCH: BlockScratch = BlockScratch([0; BLOCK_ROWS * ROW_BYTES]);
+
+#[cfg(feature = "diagnostics")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum FillStrategy {
+    Direct = 0,
+    StagedRowForward = 1,
+    StagedRowReverse = 2,
+    StagedBlockForward = 3,
+    DirectWordForward = 4,
+    DirectWordReverse = 5,
+}
+
+#[cfg(feature = "diagnostics")]
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+pub(super) fn fill_strategy(
+    slot: &mut Slot,
+    source: &[[u8; ROW_BYTES]],
+    phase: &FusedPhase,
+    tables: &crate::explicit_frame::word::WordTables,
+    strategy: FillStrategy,
+) -> Result<(), TransferError> {
+    let left = slot.left.as_chunks_mut::<ROW_STREAM_BYTES>().0.iter_mut();
+    let right = slot.right.as_chunks_mut::<ROW_STREAM_BYTES>().0.iter_mut();
+    if source.len() != BLOCK_ROWS {
+        return Err(TransferError::ExplicitStorage);
+    }
+    match strategy {
+        FillStrategy::Direct => {
+            for (input, row) in source.iter().zip(left.chain(right)) {
+                WordKernel::Positioned4
+                    .fill(phase, tables, input, row)
+                    .ok_or(TransferError::ExplicitEncoding)?;
+            }
+        }
+        FillStrategy::StagedRowForward | FillStrategy::StagedRowReverse => {
+            // SAFETY: CLAIMED gives the single PRO producer exclusive access
+            // to the diagnostic row scratch in internal SRAM.
+            let scratch = unsafe { &mut *core::ptr::addr_of_mut!(PROFILE_SCRATCH) };
+            for (input, row) in source.iter().zip(left.chain(right)) {
+                if strategy == FillStrategy::StagedRowForward {
+                    for (src, dst) in input
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .zip(scratch.source.as_chunks_mut::<8>().0.iter_mut())
+                    {
+                        *dst = *src;
+                    }
+                } else {
+                    for (src, dst) in input
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .rev()
+                        .zip(scratch.source.as_chunks_mut::<8>().0.iter_mut().rev())
+                    {
+                        *dst = *src;
+                    }
+                }
+                WordKernel::Positioned4
+                    .fill(phase, tables, &scratch.source, row)
+                    .ok_or(TransferError::ExplicitEncoding)?;
+            }
+        }
+        FillStrategy::StagedBlockForward => {
+            // SAFETY: CLAIMED gives the single PRO producer exclusive access
+            // to the diagnostic block scratch in internal SRAM.
+            let block = unsafe { &mut *core::ptr::addr_of_mut!(BLOCK_SCRATCH.0) };
+            for (input, staged) in source
+                .iter()
+                .zip(block.as_chunks_mut::<ROW_BYTES>().0.iter_mut())
+            {
+                for (src, dst) in input
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .zip(staged.as_chunks_mut::<8>().0.iter_mut())
+                {
+                    *dst = *src;
+                }
+            }
+            for (input, row) in block
+                .as_chunks::<ROW_BYTES>()
+                .0
+                .iter()
+                .zip(left.chain(right))
+            {
+                WordKernel::Positioned4
+                    .fill(phase, tables, input, row)
+                    .ok_or(TransferError::ExplicitEncoding)?;
+            }
+        }
+        FillStrategy::DirectWordForward | FillStrategy::DirectWordReverse => {
+            for (input, row) in source.iter().zip(left.chain(right)) {
+                if strategy == FillStrategy::DirectWordForward {
+                    WordKernel::Positioned4.fill_word_forward(phase, tables, input, row)
+                } else {
+                    WordKernel::Positioned4.fill_word_reverse(phase, tables, input, row)
+                }
+                .ok_or(TransferError::ExplicitEncoding)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
 pub(super) fn fill(
     slot: &mut Slot,

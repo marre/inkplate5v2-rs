@@ -36,6 +36,7 @@ pub const PRODUCER_BLOCKS: usize = HEIGHT / cadence::BLOCK_ROWS;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProducerProfileSample {
     pub detail: bool,
+    pub strategy: u8,
     pub repeat: u16,
     pub block: u16,
     pub psram_read_cycles: u32,

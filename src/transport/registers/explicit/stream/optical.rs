@@ -13,7 +13,7 @@ use super::super::{
     now_us, prepare, reset_stopped_cycles,
 };
 #[cfg(feature = "diagnostics")]
-use super::{FillProfile, cycle_count, fill_profiled};
+use super::{FillStrategy, cycle_count, fill_strategy};
 use super::{Slot, elapsed, fill, optical_timing, prepare_optical_timing};
 #[cfg(feature = "diagnostics")]
 use crate::explicit_frame::{PRODUCER_BLOCKS, ProducerProfileSample};
@@ -629,38 +629,35 @@ impl DetachedScan<'_> {
         let (timing_ptr, timing_bytes) = optical_timing();
         let expected = base.wrapping_add(count - 1) as u32;
         self.state = crate::transport::TransferState::Faulted;
+        const STRATEGIES: [FillStrategy; 6] = [
+            FillStrategy::Direct,
+            FillStrategy::StagedRowForward,
+            FillStrategy::StagedRowReverse,
+            FillStrategy::StagedBlockForward,
+            FillStrategy::DirectWordForward,
+            FillStrategy::DirectWordReverse,
+        ];
         let mut emitted = 0u32;
         for pair in 0..pairs {
-            let detail_first = pair.is_multiple_of(2);
-            for position in 0..2 {
-                let detail = if position == 0 {
-                    detail_first
-                } else {
-                    !detail_first
-                };
-                let repeat = pair.wrapping_mul(2).wrapping_add(position as u16);
+            for position in 0..STRATEGIES.len() {
+                let strategy = STRATEGIES[(position + pair as usize) % STRATEGIES.len()];
+                let repeat = pair
+                    .wrapping_mul(STRATEGIES.len() as u16)
+                    .wrapping_add(position as u16);
                 for block in 0..PRODUCER_BLOCKS {
                     let active = &mut slots[block % 2];
                     let source_block = &source[block * BLOCK_ROWS..(block + 1) * BLOCK_ROWS];
                     let mut sample = ProducerProfileSample {
-                        detail,
+                        detail: false,
+                        strategy: strategy as u8,
                         repeat,
                         block: block as u16,
                         ..Default::default()
                     };
 
                     let fill_start = cycle_count();
-                    if detail {
-                        let mut fill_stats = FillProfile::default();
-                        fill_profiled(active, source_block, &phase, &*tables, &mut fill_stats)
-                            .map_err(explicit)?;
-                        sample.psram_read_cycles = fill_stats.psram_read_cycles;
-                        sample.psram_warm_cycles = fill_stats.psram_warm_cycles;
-                        sample.encode_cycles = fill_stats.encode_cycles;
-                        sample.sram_write_cycles = fill_stats.sram_write_cycles;
-                    } else {
-                        fill(active, source_block, &phase, &*tables).map_err(explicit)?;
-                    }
+                    fill_strategy(active, source_block, &phase, &*tables, strategy)
+                        .map_err(explicit)?;
                     sample.fill_total_cycles = cycle_count().wrapping_sub(fill_start);
 
                     let prepare_start = cycle_count();

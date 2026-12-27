@@ -11,7 +11,7 @@ pub const SOAK_WINDOWS: u32 = 60;
 pub const SOAK_WINDOW_MS: u64 = 5_000;
 pub const RENDER_ROWS_PER_CHUNK: usize = 10;
 pub const RENDER_CHUNKS: usize = inkplate5v2::HEIGHT / RENDER_ROWS_PER_CHUNK;
-pub const PROFILE_PAIRS: u16 = 6;
+pub const PROFILE_PAIRS: u16 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

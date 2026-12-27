@@ -131,7 +131,7 @@ fn producer_commands_and_profile_parameters() {
         Some((Mode::Single, Operation::Producer, Mapping::Normal))
     );
     assert_eq!(command(b"ARM SINGLE PRODUCER EVENODD"), None);
-    assert_eq!(PROFILE_PAIRS, 6);
+    assert_eq!(PROFILE_PAIRS, 4);
 }
 
 #[test]
