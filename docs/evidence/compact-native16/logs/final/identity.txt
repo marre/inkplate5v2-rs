@@ -1,0 +1,27 @@
+Issue #138 final experimental evidence
+source_commit=ca9d77b932cafc8545290c37b727bc77e5f7fc16
+branch=experiment/138-compact-native16
+base_main=fb564ebffa73996eefbab53aa8a7f8c8b1cdbfd8
+features=compact-native16
+build_command=. "$HOME/export-esp.sh"; cargo +esp build --locked --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
+elf_sha256=a30b5b386feb9b6bab8876e19fe4a329161100c6b6c3e0bf38b6fcf8c15e88f2
+cargo_lock_sha256=53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66
+rustc_xtensa=rustc 1.100.0-dev (git 1bfe1e1) (esp toolchain from export-esp.sh)
+host_toolchain=rustc 1.100.0 (1bfe1e1 2026-11-13)
+board=ESP32 rev v3.1, 4MB flash, 240MHz CPU, PSRAM 4MiB Normal 40MHz
+flash_app_size=272,992 / 4,128,768 bytes (6.61%)
+elf_sections:
+  .rwtext=0x4640 (17,984 B) at 0x40080400
+  .text=0x32a13 (207,379 B)
+  .rodata=0x4ce8 (19,688 B)
+  .data=0x118c (4,492 B)
+  .bss=0x1ca60 (117,344 B)
+  .stack=0x12414 (74,772 B)
+native_static_symbols:
+  NATIVE_MEMORY=0x558 (1,368 B) internal DRAM at 0x3ffb7a70
+  SAMPLES=0x6540 (25,920 B) benchmark row-sample log at 0x3ffb1524
+  TIMING_BUFFER=0xffc (4,092 B)
+  OPTICAL_TABLES=0x800 (2,048 B)
+  fill_native16_active=0x145 B in .rwtext
+  fill_native8_active=0x152 B in .rwtext
+host_tests=194 default pass; 196 with feature pass; clippy clean default & feature

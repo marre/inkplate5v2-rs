@@ -187,6 +187,25 @@ only and is not used in the results table.
   rails, panel exposure, optical behavior or multicore qualification.
   Only the single-core, Wi-Fi-off, panel-off case was tested.
 
+## Final exact-HEAD re-measurement (source `ca9d77b`, ELF `a30b5b38…15e88f2`)
+
+The final branch build includes the shared sample-buffer refactor used by the
+later native transport benchmark, so code layout shifted slightly while the
+encoder logic stayed identical. Re-running the probe on a fresh boot gives the
+authoritative final numbers (raw log:
+[final-producer.log](../logs/final/final-producer.log)):
+
+| Encoder | Row cycles mean / p50 / p95 / p99 / max | 9×720 row sum / wall µs | LUT setup / tail cycles |
+| --- | --- | ---: | ---: |
+| Explicit | 14,877 / 14,849 / 14,849 / 16,313 / 16,313 | 401,695 / 407,547 | 314,414 / 5,339 |
+| Native8 | 15,107 / 15,078 / 15,078 / 16,540 / 16,540 | 407,893 / 413,498 | 215,325 / 505 |
+| Native16 | 14,801 / 14,773 / 14,773 / 16,237 / 16,237 | 399,643 / 405,386 | 222,570 / 1,495 |
+
+The conclusion is unchanged: native16/672 B is only ~0.5% faster than the
+1,536 B explicit encoder, native8 is slower, and changing-PSRAM source reads
+dominate producer cost. The earlier two-boot repeatability table and logs
+remain above as historical evidence from commit `751512f`.
+
 ## Reproduction
 
 ```sh

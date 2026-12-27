@@ -1,10 +1,18 @@
 # Issue #138: compact native16 BCK image transport and reduced explicit filler
 
-Status: **experimental feasibility/measurement ticket (in progress).** No
+Status: **experimental feasibility/measurement ticket — measurement complete
+on the experimental branch, draft PR open; no merge/production claim.** No
 production engine, public API, waveform, power lifecycle or guard was changed.
 No panel bias/OE/GMODE/SPV or powered mode switching is authorized or claimed.
 Digital logic-only evidence and host/target benchmarks are distinct from
 physical timing, analog rail and optical qualification.
+
+Final exact-HEAD measurement source: commit
+`ca9d77b932cafc8545290c37b727bc77e5f7fc16`, branch
+`experiment/138-compact-native16`, ELF
+`a30b5b386feb9b6bab8876e19fe4a329161100c6b6c3e0bf38b6fcf8c15e88f2`, feature
+`compact-native16`. Identity, toolchain, lock hash, ELF sections/symbols and
+raw serial/flash logs: [final identity](logs/final/identity.txt).
 
 This page is the working record for issue #138. It records the baseline and
 source audit first, then the milestones in ticket order, including negative
@@ -35,20 +43,55 @@ commit `7d67ff7`), `esp-bootloader-esp-idf =0.7.0`, and PAC `esp32 =0.43.0`
   toolchain, revisited prior evidence, audited pinned esp-hal 1.3.0 / PAC /
   ESP-IDF v5.4.2+v4.4.8 classic-ESP32 I2S/i80 clock, lane, reset, FIFO,
   descriptor and callback semantics (above).
-- [x] **Step 2: compact encoders and producer-only benchmark** (commit
-  `751512f`, ELF `ea7b0f94…216b87`): host-verified 336-byte native8 and
-  672-byte native16/SPH encoders; full-frame changing-PSRAM device benchmark
-  repeated on two fresh boots. Details and negative producer result:
-  [producer evidence](producer/README.md). Explicit 61.99 µs/row, native16
-  61.64 µs/row (-0.57%), native8 62.90 µs/row (+1.47%): PSRAM source reads
-  dominate, so compact output width does not materially reduce producer
-  time. No transport/DMA, routing, clock sweep, reduced filler or hybrid
-  result is claimed yet.
-- [ ] **Step 3: detached native16 finite-row transport.**
-- [ ] **Step 4: routed logic-only native16 qualification.**
-- [ ] **Step 5: explicit reduced-filler control.**
-- [ ] **Step 6: native clock sweep and comparison.**
-- [ ] **Step 7: hybrid feasibility design/host model.**
+- [x] **Step 2: compact encoders and producer-only benchmark** (initial commit
+  `751512f`, initial ELF `ea7b0f94…216b87`; final exact-HEAD rerun in
+  [final producer log](logs/final/final-producer.log)): host-verified 336-byte
+  native8 and 672-byte native16/SPH encoders; full-frame changing-PSRAM device
+  benchmark repeated on two fresh boots. Details and negative producer result:
+  [producer evidence](producer/README.md). Final exact-HEAD 9×720 row sums:
+  explicit 401,695 µs, native8 407,893 µs, native16 399,643 µs (native16 only
+  ~0.5% faster than explicit; PSRAM source reads dominate).
+- [x] **Step 3: detached native16 finite-row transport**:
+  [detached transport evidence](detached-transport/README.md). Final 16 MHz
+  9×720 overlapped-changing 712,541 µs (~109.7 µs/row mean, p99 160.3 µs,
+  max 168.4 µs); sequential 802,409 µs (~123.6 µs/row); prefilled floor
+  39,399 µs for 720 rows (~54.5 µs/row). Decision: **negative/marginal-stop**
+  (>70 µs marginal threshold; descriptor/reset savings upper-bounded far below
+  the needed reduction; full reset preserved).
+- [x] **Step 4: routed logic-only native16 qualification**:
+  [routed logic evidence](routed-logic/README.md). 1, 2, 32, 720 and 6,480
+  changing rows pass normal/inverted and repeated cold boots with per-row
+  `CL=336`, `SPH-low=320`, `LE=1` and exact expected `D0/D1` gated counts,
+  zero selector-handover counts, verified release and terminal Faulted.
+  Diagnostic instrumentation makes routed 6480 rows 2,436,935 µs vs detached
+  712,541 µs (2.42×), not a production timing result; no analog/optical claim.
+- [x] **Step 5: explicit reduced-filler control**:
+  [reduced filler evidence](reduced-filler/README.md). Final 9-phase 270-block
+  rows wall and minimum margins: baseline 79.625 µs target 570,743 µs / 336 µs;
+  77 µs 553,739–553,741 µs / 272 µs; 75 µs 540,773 µs / 224–225 µs; 72 µs
+  521,340 µs / 153 µs. All guards/deadlines preserved, max late 1 µs, max
+  handoff 185–187 µs, pads pass, verified cleanup; repeated boots match.
+  Decision: **positive lower-risk candidate** (72 µs saves ~8.66% of the nine
+  image row groups; separate waveform/optical qualification still required).
+- [x] **Step 6: native clock sweep and comparison**:
+  [clock sweep evidence](clock-sweep/README.md). Readback-verified 16 MHz
+  (`CLKM_CONF 0x104005`), 13.33 MHz (`0x104006`) and 8 MHz (`0x10400a`) with
+  identical profile registers; prefilled floor scales 54.47→56.34→70.83 µs,
+  but overlapped-changing 6,480 rows stays ~712.5 ms at every clock
+  (producer-bound); native8 transport stopped after encoder measurement, no
+  split 320+16 investigation (prerequisites not met).
+- [x] **Step 7: hybrid feasibility design/host model**:
+  [hybrid design](hybrid-design.md). No hybrid implementation or powered mode
+  switching. Documents the HAL-owned runtime-clock blocker, checked transition
+  sequence/idle/fault rules, actual SRAM (`.bss` 117,344 B; explicit 73,728 B
+  arena plus native `NATIVE_MEMORY` 1,368 B remain linked — no 72 KiB reclaim
+  claim) and recommendation to prefer the reduced explicit filler candidate.
+
+Final source and host checks: `cargo fmt --check` clean; 194 default host
+tests and 196 host tests with `compact-native16` pass; clippy `-D warnings`
+clean in both configurations; target build of `compact_probe` passes (one
+pre-existing dead `parallel` field warning). CI workflow adds host compact
+feature checks and the target `compact_probe` build.
 
 ## Scope and non-goals (from the ticket)
 

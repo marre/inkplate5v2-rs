@@ -15,6 +15,7 @@
   exact `8f74f1a` diagnostics ELF, full flash backup, two fresh-boot P1.7/
   GPIO34 panel-off fixture runs, same-ELF POLLED vs IRQ powered A/B profiles
   and transaction breakdown, and the documented remaining fixture limits.
+- [Issue #138 compact native16 and reduced filler](compact-native16/README.md) — baseline/source audit, producer-only encoders (negative result), detached native16 transport (negative/marginal-stop), routed logic-only PCNT qualification, 8/13.33/16 MHz clock sweep, reduced-filler controls (72 µs candidate), hybrid design/SRAM accounting; exact `ca9d77b` ELF and raw logs.
 - [Issue #87 PGOOD IRQ-shadow device verification](pgood-irq/README.md) —
   exact `b4c27ce` diagnostics/ordinary ELFs, fresh-boot logic-only checks,
   three same-boot diagnostics refreshes with `SupervisionReport` metrics,

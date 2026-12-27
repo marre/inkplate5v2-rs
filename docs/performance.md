@@ -233,3 +233,32 @@ compact encoding, not a transport verdict; it does not establish sustained
 native row cadence, DMA overlap, guards or optical equivalence. Full path,
 error-injection/host checks, ELF/IRAM audit and raw logs:
 [producer evidence](evidence/compact-native16/producer/README.md).
+
+### Final exact-HEAD #138 measurements (source `ca9d77b`, ELF `a30b5b38…15e88f2`)
+
+Final rerun with `compact_probe` (`compact-native16`) on the exact branch HEAD:
+producer 9×720 row sums were explicit 401,695 µs, native8 407,893 µs,
+native16 399,643 µs (code-layout shift only; conclusion unchanged). Detached
+native16 finite-row transport (16 MHz, two 672 B slots, full checked
+reset/stop/start per row) measured 712,541 µs for 6,480 overlapped-changing
+rows (~109.7 µs/row mean, p99 160.3 µs, max 168.4 µs), 802,409 µs sequential
+(~123.6 µs/row), and 39,399 µs for 720 overlapped-prefilled rows (~54.5 µs
+floor). Clock sweep readbacks were 16 MHz `CLKM_CONF=0x104005`, 13.33 MHz
+`0x104006`, 8 MHz `0x10400a`; overlapped-changing 6,480 rows stayed ~712.5 ms
+at all three clocks while the prefilled floor scaled 54.47→56.34→70.83 µs.
+Routed logic-only qualification passed 1/2/32/720/6,480 changing rows in
+normal and inverted modes with exact per-row CL 336, SPH-low 320, LE 1,
+expected D0/D1 gates, zero handover counts and verified release; its diagnostic
+instrumentation (PCNT + per-row reference/slot checks) expanded 6,480 rows to
+2,436,935 µs (2.42× detached) and is not a production timing result.
+
+The independent explicit reduced-filler logic-only control (same 24-row slots
+and 16 MHz profile, unchanged guards/deadlines, slot gap kept at 209 µs)
+measured 9-phase 270-block rows walls / minimum margins of baseline 79.625 µs:
+570,743 µs / 336 µs; 77 µs: 553,739–553,741 µs / 272 µs; 75 µs: 540,773 µs /
+224–225 µs; 72 µs: 521,340 µs / 153 µs (max refill 1,515–1,516 µs, max late
+1 µs, max handoff 185–187 µs, pads/cleanup pass, repeated boots within 0–2 µs).
+Decision: native16 transport is negative/marginal-stop; reduced explicit
+filler at 72 µs is the positive lower-risk candidate for separate waveform/
+optical review. No optical, analog or powered-mode-switch claim is made.
+Full evidence and logs: [issue #138 evidence](evidence/compact-native16/README.md).
