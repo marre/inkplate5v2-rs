@@ -87,7 +87,7 @@ def slow_sequences(samples, metric, threshold_us):
 def parse(text, threshold_us=BLOCK_US):
     require("FAIL:" not in text, "firmware reported FAIL")
     one(r"^Completed: operation_ok=true; reset required; no retry$", text)
-    one(r"^Producer profile: Ok\(\d+\)$", text)
+    reported = int(one(r"^Producer profile: Ok\((\d+)\)$", text))
     require(text.count("Initialize:") == 1, "expected exactly one boot")
     one(r"^Initialize: Ok\(\(\)\); state=Idle$", text)
     mode, irq, mapping = one(
@@ -136,18 +136,38 @@ def parse(text, threshold_us=BLOCK_US):
             "dma_wait": dma_wait,
             "stall": stall,
         })
+    require(
+        len(samples) == reported,
+        f"parsed {len(samples)} samples but firmware reported {reported}",
+    )
+    require(reported % 30 == 0, f"reported sample count {reported} is not whole blocks")
+    repeat_count = reported // 30
+    require(repeat_count % 2 == 0, f"reported repeat count {repeat_count} is not paired")
+    expected_repeats = list(range(repeat_count))
     detailed = [sample for sample in samples if sample["detail"]]
     raw = [sample for sample in samples if not sample["detail"]]
     require(detailed and raw, "missing detailed or raw samples")
-    detail_repeats = sorted({sample["repeat"] for sample in detailed})
-    raw_repeats = sorted({sample["repeat"] for sample in raw})
-    require(detail_repeats and raw_repeats, "missing repeats")
-    for rows, repeats in ((detailed, detail_repeats), (raw, raw_repeats)):
-        expected = len(repeats) * 30
-        require(len(rows) == expected, f"expected {expected} samples, got {len(rows)}")
-        for repeat in repeats:
-            blocks = sorted(sample["block"] for sample in rows if sample["repeat"] == repeat)
-            require(blocks == list(range(30)), f"incomplete repeat {repeat}")
+    require(
+        sorted({sample["repeat"] for sample in samples}) == expected_repeats,
+        "missing or unexpected repetitions",
+    )
+    for repeat in expected_repeats:
+        blocks = sorted(
+            sample["block"] for sample in samples if sample["repeat"] == repeat
+        )
+        require(blocks == list(range(30)), f"incomplete repeat {repeat}")
+    for pair in range(repeat_count // 2):
+        first, second = 2 * pair, 2 * pair + 1
+        flags = [
+            {sample["detail"] for sample in samples if sample["repeat"] == repeat}
+            for repeat in (first, second)
+        ]
+        require(all(len(flag) == 1 for flag in flags), f"mixed repeat pair {pair}")
+        require(flags[0] != flags[1], f"unpaired repetitions {first}/{second}")
+    require(
+        len(detailed) * 2 == reported and len(raw) * 2 == reported,
+        "detailed/raw sample counts are unbalanced",
+    )
 
     report = {
         "mode": mode,

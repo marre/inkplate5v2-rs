@@ -63,6 +63,8 @@ class ProducerAnalysisTests(unittest.TestCase):
             good.replace("psram_read=200000", "psram_read=200001", 1),
             good.replace("cache_stall=190000", "cache_stall=1", 1),
             good.replace("Mode=Single", "Mode=Stress"),
+            "\n".join(line for line in good.splitlines() if "detail=0" not in line),
+            good.replace("repeat=1", "repeat=2"),
         ):
             with self.subTest(log=bad[:80]):
                 with self.assertRaises(ValueError):
