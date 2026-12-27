@@ -241,4 +241,3 @@ candidate if #91 qualifies profile: 60 µs (127 ms nine-phase scan saving;
 derived full-refresh ~2.50→2.38 s). 80 MHz stable enough for separate #91
 qualification, not a production claim; restored verified 40 MHz default ELF.
 Earlier 40 MHz negative evidence remains valid. [80 MHz evidence](docs/evidence/compact-native16/psram80/README.md), [performance table](docs/performance.md).
-

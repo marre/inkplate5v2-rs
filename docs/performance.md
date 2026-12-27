@@ -385,4 +385,3 @@ Conclusions from the 40/80 matrix:
   retains only 97–98 µs margin; both are retained as measured evidence, not
   conservative recommendations. CKV-low dwell changes so optical equivalence
   is unqualified; no panel bias/OE/GMODE/SPV or powered test was performed.
-
