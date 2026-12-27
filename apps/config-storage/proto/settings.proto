@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+// Private Inkplate application schema. Never reuse removed tags or names.
+// Increase REVISION in src/lib.rs for every schema change. Use compatible
+// defaults; incompatible changes need a separately reviewed migration.
+message StoredSettings {
+    string ssid = 1;
+    string password = 2;
+    uint32 security = 3; // 0 auto, 1 WPA2, 2 WPA3
+    string origin = 4;
+    string device_id = 5;
+}
