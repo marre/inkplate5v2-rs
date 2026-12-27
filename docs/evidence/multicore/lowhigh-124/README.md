@@ -16,12 +16,18 @@ Board: Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash, MAC
   (`baseline-pr124.elf`), Cargo.lock
   `bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe`.
   Placement audit passed (handler/state/stack/gap symbols retained).
-- All retained logs were verified against the exact-main image boot segments
-  (IRAM load segment 22,624 bytes / flash map segment 160,672 bytes); 20
-  captures from a different unpromoted IRAM-wait ELF were excluded rather than
-  pooled into these distributions. All runs were fresh resets with no
-  automatic boot operation; no bias, OE, GMODE or SPV was requested; no panel
-  power was applied.
+- Exact source/ELF/lock identity, placement audit and flash log are in
+  [identity.txt](identity.txt), [placement.txt](placement.txt) and
+  [flash-baseline.log](flash-baseline.log). All 28 retained logs were
+  cross-checked against the exact-main boot image segment signatures (IRAM
+  load 22,624 bytes / flash map 160,672 bytes); boot segment sizes are a
+  useful cross-check, not sole proof of exact ELF identity. Twenty captures
+  from an exploratory IRAM-wait build remain in commit `0d9bf8b` history but
+  were excluded from all summaries/checkers and are retained only as
+  unqualified history because exact source/ELF/flash-session identity is not
+  established here; boot headers were not edited. All runs were fresh resets
+  with no automatic boot operation; no bias, OE, GMODE or SPV was requested;
+  no panel power was applied.
 - The probe's APP render workload owns its separate upper-half framebuffer,
   while the PRO framebuffer is in the lower half; shared immutable region and
   final word contents are checked by the existing memory sweep/soak code.
@@ -86,8 +92,8 @@ margin) in NORMAL and INVERT across 8 fresh boots after the 60-window soak.
   Restricted LowHigh RENDER success does not make unrestricted STRESS safe;
   STRESS remains a negative control.
 - No fail-closed startup readback failure occurred in the retained exact-main
-  runs. Captures from the unpromoted different ELF were excluded from this
-  evidence rather than reported as baseline failures.
+  runs. The excluded exploratory captures are marked unqualified above and are
+  not reported as baseline failures.
 - Handoff audit: block-1 `Handoff` errors report `us` since the first launch
   (target 2,120 us); values 2,131 and 2,140–2,145 exceed `SPIN_LATE_US=10` at
   the end of the bounded `before_start` slot wait (2,140–2,145 can also exceed
@@ -96,8 +102,8 @@ margin) in NORMAL and INVERT across 8 fresh boots after the 60-window soak.
   path issue, not fill latency. `now_us` and the HAL handler/state are already
   in `.rwtext`/internal data and are audited by the placement script; the
   slot-wait spin loop remains in flash-resident scan code. An exploratory
-  IRAM-wait-helper build produced a different ELF identity, did not reliably
-  eliminate residual Handoff events, and was excluded/not promoted;
+  IRAM-wait-helper build (excluded/unqualified, not promoted) did not reliably
+  eliminate residual Handoff events;
   interrupt/LACT lock or cache/interrupt interference on the timing-critical
   path still needs minimal instrumentation and perturbation accounting. No
   deadline, guard, LACT/clock setting or spin limit was relaxed.
