@@ -1,5 +1,8 @@
 # Embassy compatibility example (issue #88, step 1)
 
+Before flashing, apply the [mandatory layout check](testing.md#testing-and-hardware-validation).
+Historical commands that omit the partition table can destroy settings.
+
 Date: 2026-12-21. This is an opt-in demonstration that esp-hal 1.3.0 and the
 existing synchronous BSP driver work under a supported Embassy runtime. The
 later step-3 async display API is runtime-independent and uses Embassy only
@@ -124,7 +127,7 @@ cargo +esp build --release --example embassy_demo --features embassy \
 # Diagnostics build for panel-off logic checks and profiled refreshes
 cargo +esp build --release --example embassy_demo --features embassy,diagnostics \
   --target xtensa-esp32-none-elf -Zbuild-std=core
-espflash flash --chip esp32 --port /dev/ttyUSB0 \
+espflash flash --partition-table apps/config-storage/partitions-4m.csv --chip esp32 --port /dev/ttyUSB0 \
   target/xtensa-esp32-none-elf/release/examples/embassy_demo
 ```
 

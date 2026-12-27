@@ -1,5 +1,12 @@
 # Testing and hardware validation
 
+**Flash layout gate.** Before any flash command, verify the live table and
+capacity against the [4 MiB settings layout](../apps/config-storage/README.md#partition-table-and-flashing).
+Stop on mismatch or unknown layout. For routine replacements always pass
+`--partition-table apps/config-storage/partitions-4m.csv` from the repo root
+and verify the image fits the reduced factory slot. Historical commands
+without this flag can destroy settings.
+
 ## Verification levels
 
 | Level | Evidence | Proves |

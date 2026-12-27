@@ -1,5 +1,8 @@
 # Demo firmware
 
+Before flashing, apply the [mandatory layout check](testing.md#testing-and-hardware-validation).
+Historical commands that omit the partition table can destroy settings.
+
 The Cargo example `demo` is an application of the public BSP API. It uses one
 460,800-byte packed Gray4 framebuffer in PSRAM; the BSP owns the fixed board
 peripherals and persistent static internal DMA storage. No separate driver or
