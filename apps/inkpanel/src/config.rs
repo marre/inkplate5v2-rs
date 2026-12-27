@@ -81,6 +81,9 @@ pub fn interval(s: &Settings) -> Result<u16, Invalid> {
 
 /// Validate both schedule fields even when one is inactive.
 pub fn validate(s: &Settings) -> Result<Schedule, Invalid> {
+    if s.security == WifiSecurity::Wpa3 {
+        return Err(Invalid::Password);
+    }
     let minute = minute(s)?;
     let minutes = interval(s)?;
     if s.ssid.is_empty() || s.ssid.len() > 32 || s.ssid.chars().any(char::is_control) {
