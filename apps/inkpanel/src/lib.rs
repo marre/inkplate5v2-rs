@@ -14,8 +14,12 @@ type Hash = [u8; 32];
 const END: usize = 4 + 32 + 32 + 1 + MAX_TAG;
 pub type Record = [u8; END + 32];
 
+fn opaque(raw: &[u8]) -> &[u8] {
+    raw.strip_prefix(b"W/").unwrap_or(raw)
+}
+
 fn valid_tag(raw: &[u8]) -> bool {
-    let quoted = raw.strip_prefix(b"W/").unwrap_or(raw);
+    let quoted = opaque(raw);
     raw.len() <= MAX_TAG
         && matches!(quoted, [b'"', inner @ .., b'"'] if inner.iter().all(|&b| b == 0x21 || (0x23..=0x7e).contains(&b) || b >= 0x80))
 }
@@ -89,7 +93,13 @@ impl<'a> Poll<'a> {
                     return Err(Error::Header);
                 }
             } else if name.eq_ignore_ascii_case("content-length") {
-                if length.replace(value).is_some() || value != b"460800" {
+                if length.replace(value).is_some()
+                    || value
+                        .iter()
+                        .skip_while(|&&b| b == b'0')
+                        .copied()
+                        .ne(b"460800".iter().copied())
+                {
                     return Err(Error::Length);
                 }
             } else if name.eq_ignore_ascii_case("content-encoding") {
@@ -105,7 +115,7 @@ impl<'a> Poll<'a> {
             200 if length.is_none() => return Err(Error::Length),
             200 => (),
             304 if self.if_none_match().is_some()
-                && (tag.is_none() || tag == self.if_none_match()) => {}
+                && (tag.is_none() || tag.map(opaque) == self.if_none_match().map(opaque)) => {}
             _ => return Err(Error::Status),
         }
         let mut candidate = [0; END + 32];
@@ -198,6 +208,7 @@ impl Refresh<'_, '_> {
         Ok(())
     }
 }
+
 pub const fn empty_record() -> Record {
     [0; END + 32]
 }

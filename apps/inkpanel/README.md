@@ -9,7 +9,7 @@ to either library. This first stage implements portable polling policy only.
 Use one GET with identity encoding over authenticated HTTPS. The caller must
 bound DNS, connection, TLS and reads, validate hostname and chain, and pass
 all parsed response fields including duplicates. This library accepts a
-strict subset of HTTP with canonical Content-Length 460800 for 200 and no
+strict subset of HTTP with a decimal Content-Length of 460800 for 200 and no
 transfer coding. Reject malformed syntax upstream. Allow one absolute HTTPS
 redirect. Validate the destination independently and discard both validators
 across the redirect. A conditional 304 or equal SHA-256 means unchanged.

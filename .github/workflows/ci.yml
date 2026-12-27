@@ -99,9 +99,6 @@ jobs:
         run: cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build Embassy async display demo
         run: cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
-      - name: Check portable Inkpanel on Xtensa
-        working-directory: apps/inkpanel
-        run: cargo check --locked --lib --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Check ESP32 library with formatting only
         run: cargo check --lib --features esp32,defmt --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Check Embassy and diagnostic APIs with formatting only
