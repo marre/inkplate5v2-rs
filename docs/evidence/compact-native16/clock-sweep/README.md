@@ -1,7 +1,7 @@
 # Step 6: native clock sweep and comparison
 
-Source `ca9d77b932cafc8545290c37b727bc77e5f7fc16`, ELF
-`a30b5b38…15e88f2`, detached (pads parked; panel never powered). Logs:
+Source `7dace114e471c096f70f54a02d86a36e2cfe897b`, ELF
+`fc52f35d…546c5`, detached (pads parked; panel never powered). Logs:
 [16 MHz](../logs/final/final-native-clk16.log),
 [13.33 MHz](../logs/final/final-native-clk13.log),
 [8 MHz](../logs/final/final-native-clk8.log).
@@ -21,28 +21,28 @@ start-to-start CCOUNT mean, p99 and case wall):
 
 | Clock | Mode | Rows | Wall µs | Mean period µs | p50 / p95 / p99 / max cycles |
 | --- | --- | ---: | ---: | ---: | --- |
-| 16 MHz | SequentialPrefilled | 720 | 39,586 | 54.68 | 12,990 / 13,125 / 13,125 / 60,618 |
-| 16 MHz | OverlappedPrefilled | 720 | 39,399 | 54.47 | 12,990 / 13,125 / 13,125 / 23,946 |
-| 16 MHz | SequentialChanging | 720 | 89,037 | 123.57 | 28,455 / 35,268 / 37,785 / 38,610 |
-| 16 MHz | OverlappedChanging | 720 | 79,023 | 109.67 | 24,840 / 34,095 / 38,475 / 40,425 |
-| 13.33 MHz | SequentialPrefilled | 720 | 40,934 | 56.55 | 13,440 / 13,575 / 13,575 / 60,618 |
-| 13.33 MHz | OverlappedPrefilled | 720 | 40,748 | 56.34 | 13,440 / 13,575 / 13,575 / 23,946 |
-| 13.33 MHz | SequentialChanging | 720 | 90,587 | 125.72 | 29,040 / 35,661 / 38,235 / 39,060 |
-| 13.33 MHz | OverlappedChanging | 720 | 79,012 | 109.65 | 24,840 / 34,095 / 37,920 / 40,425 |
-| 8 MHz | SequentialPrefilled | 720 | 51,355 | 71.03 | 16,875 / 17,430 / 17,430 / 60,618 |
-| 8 MHz | OverlappedPrefilled | 720 | 51,178 | 70.83 | 16,875 / 17,430 / 17,430 / 26,796 |
-| 8 MHz | SequentialChanging | 720 | 101,087 | 140.30 | 32,760 / 39,363 / 42,060 / 42,750 |
-| 8 MHz | OverlappedChanging | 720 | 79,043 | 109.68 | 24,840 / 34,095 / 37,920 / 40,425 |
-| 16 MHz | SequentialChanging 9×720 | 6,480 | 802,409 | 123.62 | 28,530 / 34,515 / 37,350 / 37,698 |
-| 16 MHz | OverlappedChanging 9×720 | 6,480 | 712,541 | 109.72 | 24,840 / 34,035 / 38,475 / 40,425 |
-| 13.33 MHz | SequentialChanging 9×720 | 6,480 | 816,156 | 125.74 | 29,133 / 35,100 / 37,815 / 38,193 |
-| 13.33 MHz | OverlappedChanging 9×720 | 6,480 | 712,543 | 109.72 | 24,840 / 34,035 / 37,920 / 40,425 |
-| 8 MHz | SequentialChanging 9×720 | 6,480 | 911,473 | 140.45 | 32,895 / 38,700 / 41,505 / 42,138 |
-| 8 MHz | OverlappedChanging 9×720 | 6,480 | 712,666 | 109.72 | 24,840 / 34,035 / 37,920 / 40,425 |
+| 16 MHz | SequentialPrefilled | 720 | 39,582 | 54.67 | 12,990 / 13,125 / 13,125 / 60,135 |
+| 16 MHz | OverlappedPrefilled | 720 | 39,338 | 54.43 | 13,095 / 13,125 / 13,125 / 18,180 |
+| 16 MHz | SequentialChanging | 720 | 88,950 | 123.41 | 28,500 / 34,440 / 37,785 / 38,610 |
+| 16 MHz | OverlappedChanging | 720 | 79,057 | 109.70 | 24,840 / 33,735 / 37,710 / 40,155 |
+| 13.33 MHz | SequentialPrefilled | 720 | 40,930 | 56.55 | 13,440 / 13,575 / 13,575 / 60,135 |
+| 13.33 MHz | OverlappedPrefilled | 720 | 40,684 | 56.30 | 13,455 / 13,575 / 13,575 / 17,628 |
+| 13.33 MHz | SequentialChanging | 720 | 90,531 | 125.61 | 29,115 / 35,010 / 38,235 / 38,370 |
+| 13.33 MHz | OverlappedChanging | 720 | 79,051 | 109.68 | 24,840 / 33,735 / 37,710 / 40,155 |
+| 8 MHz | SequentialPrefilled | 720 | 51,333 | 71.00 | 16,875 / 17,430 / 17,430 / 60,135 |
+| 8 MHz | OverlappedPrefilled | 720 | 51,098 | 70.77 | 16,875 / 17,430 / 17,430 / 21,423 |
+| 8 MHz | SequentialChanging | 720 | 101,086 | 140.27 | 32,895 / 39,183 / 42,060 / 42,138 |
+| 8 MHz | OverlappedChanging | 720 | 79,069 | 109.69 | 24,840 / 33,735 / 37,710 / 40,155 |
+| 16 MHz | SequentialChanging 9×720 | 6,480 | 801,880 | 123.52 | 28,806 / 33,993 / 36,885 / 37,698 |
+| 16 MHz | OverlappedChanging 9×720 | 6,480 | 712,487 | 109.72 | 24,840 / 33,960 / 37,710 / 40,425 |
+| 13.33 MHz | SequentialChanging 9×720 | 6,480 | 816,344 | 125.75 | 29,391 / 34,401 / 37,800 / 38,739 |
+| 13.33 MHz | OverlappedChanging 9×720 | 6,480 | 712,515 | 109.72 | 24,840 / 33,960 / 37,710 / 40,425 |
+| 8 MHz | SequentialChanging 9×720 | 6,480 | 911,298 | 140.40 | 32,970 / 37,968 / 41,100 / 42,279 |
+| 8 MHz | OverlappedChanging 9×720 | 6,480 | 712,638 | 109.72 | 24,840 / 33,960 / 37,710 / 40,425 |
 
 Interpretation:
 
-- Prefilled transport floor scales with clock as expected: 54.5 µs,
+- Prefilled transport floor scales with clock as expected: 54.4 µs,
   56.3 µs, 70.8 µs per row at 16/13.33/8 MHz (the 16 MHz raw 336-word shift is
   21 µs, plus fixed reset/guard/wait/latch/handoff CPU work).
 - With changing PSRAM rows and overlap, the producer (~61.7 µs source-read

@@ -8,15 +8,17 @@ derived from the measured results.
 
 **Do not implement hybrid native16 integration under this ticket.** The
 detached transport is negative/marginal-stop: overlapped-changing 6,480 rows
-took 712,541 µs at 16 MHz (~109.7 µs/row mean; p99 38,475 cycles = 160.3 µs),
-vs the measured explicit reduced-filler control at 72 µs row target
-(521,340 µs for nine image phases, ~57.93 µs/row effective including slot
-gaps, min margin 153 µs). The native16 producer alone is ~61.7 µs/row, so
-there is no path to the ticket's ≤70 µs sustained threshold without changing
-the producer/cache regime, and the clock sweep shows no benefit from higher
-native CL in overlapped-changing mode. The reduced explicit filler is the
-lower-risk positive candidate for separate waveform/panel review; no optical
-authorization is implied by either result.
+took 712,487 µs at 16 MHz (~109.7 µs/row mean; p99 37,710 cycles = 157.1 µs,
+max 40,425 cycles = 168.4 µs), vs the measured explicit reduced-filler control
+at the 72 µs in-block row target (521,631 µs for nine image phases, ~80.5
+µs/row effective including the unchanged 209 µs slot gap per 24 rows, min
+margin 152 µs). The native16 producer alone is ~61.7 µs/row (PSRAM source
+fetch), so there is no path to the ticket's ≤70 µs sustained threshold without
+changing the producer/cache regime; the clock sweep shows no benefit from
+higher native CL in overlapped-changing mode and the PSRAM attribution
+controls confirm source/cache fetch dominates. The reduced explicit filler is
+the lower-risk positive candidate for separate waveform/panel review; no
+optical authorization is implied by either result.
 
 ## Preserved boundaries (if revisited later)
 
@@ -65,17 +67,18 @@ authorization is implied by either result.
   linked together, so both arenas/descriptors remain allocated unless the
   explicit engine is removed or an independently reviewed overlay is proven.
 
-## Actual linked SRAM / footprint (final ELF `a30b5b38…15e88f2`)
+## Actual linked SRAM / footprint (final ELF `fc52f35d…546c5`)
 
-- `.bss` total `0x1ca60` = 117,344 B; `.data` 4,492 B; `.stack` region
-  74,772 B; `.rwtext` 17,984 B; `.text` 207,379 B; app flash segment
-  272,992 / 4,128,768 B (6.61%).
+- `.bss` total `0x1d960` = 121,184 B; `.data` 4,616 B; `.stack` region
+  70,808 B; `.rwtext` 18,060 B; `.text` 219,667 B; app flash segment
+  285,280 / 4,128,768 B (6.91%).
 - Explicit proven engine storage remains linked: `claim_storages_6BUFFER`
   `0x12000` = 73,728 B plus descriptor arrays (≈8.6 KiB + 0.6 KiB);
   `OPTICAL_TABLES` 2,048 B; `TIMING_BUFFER` 4,092 B.
 - Compact native16 adds `NATIVE_MEMORY` 1,368 B (1,344 B two-slot arena +
-  two 12 B descriptors), plus benchmark-only `SAMPLES` 25,920 B (row-period
-  statistics; not a transport staging buffer). Output buffers in the
+  two 12 B descriptors), `ATTR_SCRATCH` 3,840 B bounded attribution scratch
+  (4-row source tile + store-control words), plus benchmark-only `SAMPLES`
+  25,920 B (row-period statistics; not a transport staging buffer). Output buffers in the
   benchmark/transport path are 1,536 B explicit, 672 B native16, 336 B
   native8; no heap allocator is installed.
 - Therefore a 72 KiB savings claim is explicitly rejected while both paths

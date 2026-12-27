@@ -234,31 +234,66 @@ native row cadence, DMA overlap, guards or optical equivalence. Full path,
 error-injection/host checks, ELF/IRAM audit and raw logs:
 [producer evidence](evidence/compact-native16/producer/README.md).
 
-### Final exact-HEAD #138 measurements (source `ca9d77b`, ELF `a30b5b38…15e88f2`)
+### Final exact-HEAD #138 measurements (source `7dace11`, ELF `fc52f35d…546c5`)
 
 Final rerun with `compact_probe` (`compact-native16`) on the exact branch HEAD:
-producer 9×720 row sums were explicit 401,695 µs, native8 407,893 µs,
-native16 399,643 µs (code-layout shift only; conclusion unchanged). Detached
+producer 9×720 row sums were explicit 401,693 µs, native8 407,621 µs,
+native16 399,402 µs (code-layout shift only; conclusion unchanged). Detached
 native16 finite-row transport (16 MHz, two 672 B slots, full checked
-reset/stop/start per row) measured 712,541 µs for 6,480 overlapped-changing
-rows (~109.7 µs/row mean, p99 160.3 µs, max 168.4 µs), 802,409 µs sequential
-(~123.6 µs/row), and 39,399 µs for 720 overlapped-prefilled rows (~54.5 µs
+reset/stop/start per row) measured 712,487 µs for 6,480 overlapped-changing
+rows (~109.7 µs/row mean, p99 157.1 µs, max 168.4 µs), 801,880 µs sequential
+(~123.5 µs/row), and 39,338 µs for 720 overlapped-prefilled rows (~54.4 µs
 floor). Clock sweep readbacks were 16 MHz `CLKM_CONF=0x104005`, 13.33 MHz
 `0x104006`, 8 MHz `0x10400a`; overlapped-changing 6,480 rows stayed ~712.5 ms
-at all three clocks while the prefilled floor scaled 54.47→56.34→70.83 µs.
+at all three clocks while the prefilled floor scaled 54.43→56.30→70.77 µs.
 Routed logic-only qualification passed 1/2/32/720/6,480 changing rows in
 normal and inverted modes with exact per-row CL 336, SPH-low 320, LE 1,
-expected D0/D1 gates, zero handover counts and verified release; its diagnostic
-instrumentation (PCNT + per-row reference/slot checks) expanded 6,480 rows to
-2,436,935 µs (2.42× detached) and is not a production timing result.
+expected D0/D1 gates, CL counter kept running across the selector handover and
+verified release; its diagnostic instrumentation (PCNT + per-row
+reference/slot checks) expanded 6,480 rows to 2,438,640 µs (3.42× detached,
+corrected from an earlier arithmetic slip) and is not a production timing
+result.
 
 The independent explicit reduced-filler logic-only control (same 24-row slots
 and 16 MHz profile, unchanged guards/deadlines, slot gap kept at 209 µs)
 measured 9-phase 270-block rows walls / minimum margins of baseline 79.625 µs:
-570,743 µs / 336 µs; 77 µs: 553,739–553,741 µs / 272 µs; 75 µs: 540,773 µs /
-224–225 µs; 72 µs: 521,340 µs / 153 µs (max refill 1,515–1,516 µs, max late
-1 µs, max handoff 185–187 µs, pads/cleanup pass, repeated boots within 0–2 µs).
+571,045 µs / 335 µs; 77 µs: 554,031 µs / 272 µs; 75 µs: 541,070–541,071 µs /
+224 µs; 72 µs: 521,631 µs / 152 µs (max refill 1,501 µs, max late 1 µs, max
+handoff 188–191 µs, pads/cleanup pass, repeated boots match within ≤1 µs).
+Effective row cadence including the 209 µs slot gap is 88.12 µs/row baseline
+and 80.50 µs/row at the 72 µs in-block target; the derived full-refresh
+projection (~2.51 s → ~2.46 s, or -1.97%) assumes the 49 uniform/clean/park
+frames and setup/shutdown are unchanged and is not a measured full refresh.
+
+Focused PSRAM attribution on the same ELF (rotated fresh-boot
+`BENCH PSRAM 0/1/2`): changing-PSRAM explicit encode 62.02 µs/row vs read-only
+aligned checksum 50.69 µs, copy 51.52 µs, warm/repeated cached encode
+~20.0 µs/row, SRAM checksum 8.80 µs, store-only 3.53 µs; 4-row SRAM staging
+end-to-end 71.53 µs/row (+15.0%) and 4-row tile encode-only 20.31 µs/row plus
+334.4 ms total staging (474.8 ms wall) are net losses vs direct 408.3 ms.
+Cold-after-draw 720-row pass retained: mean 64.57 vs 62.02 µs/row (p99
+101.8 µs, dirty-cache writeback cost not hidden). Active explicit production
+baseline: max refill 1,501 µs, min margin 335 µs, effective 88.12 µs/row;
+native16 active-DMA producer mean 61.78 µs vs CPU-only 61.63 µs. PSRAM/cache
+source fetch dominates; no narrow safe code optimization was found (no-op/
+no-go; 80 MHz historical #70/#72 context only, no production clock change).
 Decision: native16 transport is negative/marginal-stop; reduced explicit
 filler at 72 µs is the positive lower-risk candidate for separate waveform/
 optical review. No optical, analog or powered-mode-switch claim is made.
-Full evidence and logs: [issue #138 evidence](evidence/compact-native16/README.md).
+Full evidence and logs:
+[issue #138 evidence](evidence/compact-native16/README.md) and
+[PSRAM attribution](evidence/compact-native16/psram-attribution/README.md).
+
+### Comparative decision table (measured and derived)
+
+| Candidate | Measured 9×720 row walls | Effective cadence | Worst producer/transport margin | SRAM / switching cost | Decision |
+| --- | ---: | ---: | ---: | --- | --- |
+| Current explicit baseline (logic-only active DMA, 24-row 79.625 µs in-block / 2120 µs slot) | 571,045 µs (270 blocks) | 88.12 µs/row incl. slots | max refill 1,501 µs (62.54 µs/row block bound), min margin 335 µs; max late 1 µs, handoff 188 µs | existing explicit 73,728 B arena + descriptors/tables linked; no new cost | baseline |
+| Reduced-filler explicit (72 µs in-block / 1937 µs slot, same guards) | 521,631 µs (270 blocks) | 80.50 µs/row incl. slots | max refill 1,501 µs, min margin 152 µs; max late 1 µs, handoff 189 µs | +0 arena cost; derived full-refresh ~2.46 s (unverified) | positive lower-risk candidate; optical review pending |
+| Native16 compact transport (16 MHz, two 672 B slots, full reset/stop/start) | 712,487 µs measured (detached, overlapped changing; p99 157.1 µs, max 168.4 µs) | 109.72 µs/row measured | producer ~61.7 µs/row; no positive cadence margin at ≤70 µs (non-overlapped handoff/guards make sustained >70) | +1,368 B native arena + descriptors/IRAM code; hybrid clock-switch/ownership design not implemented (HAL runtime clock blocker); both arenas remain linked, no 72 KiB reclaim | negative/marginal-stop; do not proceed to powered hybrid |
+| PSRAM attribution controls (CPU-only) | direct 408,304 µs; staged 469,519 µs; tile 474,837 µs; checksum 333,062 µs | direct 62.02 µs/row; cached/SRAM ~20.0 µs/row | active native16 producer mean 61.78 vs CPU-only 61.63 µs | `ATTR_SCRATCH` 3,840 B scratch; scratch 25,920 B sample log; no new architecture | no-op/no-go on encoder; source-fetch bound |
+
+Measured entries are explicitly tagged above; derived full-refresh projections
+assume unchanged 49 uniform/clean/park passes and shutdown and remain
+unverified. All panel-off/logic-only; no analog, optical, powered mode-switch
+or multicore claim.

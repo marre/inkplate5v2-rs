@@ -1,7 +1,7 @@
 # Step 3: detached native16 finite-row transport
 
-Source `ca9d77b932cafc8545290c37b727bc77e5f7fc16`, ELF
-`a30b5b38…15e88f2`, feature `compact-native16`. Raw logs and identity:
+Source `7dace114e471c096f70f54a02d86a36e2cfe897b`, ELF
+`fc52f35d…546c5`, feature `compact-native16`. Raw logs and identity:
 [final identity](../logs/final/identity.txt),
 [16 MHz log](../logs/final/final-native-clk16.log),
 [13.33 MHz log](../logs/final/final-native-clk13.log),
@@ -46,27 +46,27 @@ the period mean; `elapsed` is the whole case wall.
 
 | Mode | Rows | Elapsed | Mean period | p50 / p95 / p99 / max | Producer mean |
 | --- | ---: | ---: | ---: | --- | ---: |
-| Sequential prefill | 720 | 39,586 µs | 54.68 µs | 12,990 / 13,125 / 13,125 / 60,618 cy | — |
-| Overlapped prefill | 720 | 39,399 µs | 54.47 µs | 12,990 / 13,125 / 13,125 / 23,946 cy | — |
-| Sequential changing | 720 | 89,037 µs | 123.57 µs | 28,455 / 35,268 / 37,785 / 38,610 cy | 61.70 µs |
-| Overlapped changing | 720 | 79,023 µs | 109.67 µs | 24,840 / 34,095 / 38,475 / 40,425 cy | 61.70 µs |
-| Sequential changing, 9×720 | 6,480 | 802,409 µs | 123.62 µs | 28,530 / 34,515 / 37,350 / 37,698 cy | 61.73 µs |
-| Overlapped changing, 9×720 | 6,480 | 712,541 µs | 109.72 µs | 24,840 / 34,035 / 38,475 / 40,425 cy | 61.74 µs |
+| Sequential prefill | 720 | 39,582 µs | 54.67 µs | 12,990 / 13,125 / 13,125 / 60,135 cy | — |
+| Overlapped prefill | 720 | 39,338 µs | 54.43 µs | 13,095 / 13,125 / 13,125 / 18,180 cy | — |
+| Sequential changing | 720 | 88,950 µs | 123.41 µs | 28,500 / 34,440 / 37,785 / 38,610 cy | 61.64 µs |
+| Overlapped changing | 720 | 79,057 µs | 109.70 µs | 24,840 / 33,735 / 37,710 / 40,155 cy | 61.64 µs |
+| Sequential changing, 9×720 | 6,480 | 801,880 µs | 123.52 µs | 28,806 / 33,993 / 36,885 / 37,698 cy | 61.74 µs |
+| Overlapped changing, 9×720 | 6,480 | 712,487 µs | 109.72 µs | 24,840 / 33,960 / 37,710 / 40,425 cy | 61.74 µs |
 
-Overlapped-changing profiling means (cycles at 240 MHz): precheck 3.72 µs,
-reset 5.53 µs, descriptor prep 0.47 µs, FIFO/start 7.80 µs, EOF observation
-5.00 µs, drain wait 5.52 µs (EOF-to-idle observation 5.85 µs), stop/fence
-5.90 µs, CKV/LE guards 7.29 µs, producer 61.74 µs, non-overlapped handoff
-19.88 µs. Subphase measurements are overlapping/instrumented and are not
+Overlapped-changing profiling means (cycles at 240 MHz): precheck 3.70 µs,
+reset 5.50 µs, descriptor prep 0.43 µs, FIFO/start 7.77 µs, EOF observation
+5.03 µs, drain wait 5.57 µs (EOF-to-idle observation 5.90 µs), stop/fence
+5.98 µs, CKV/LE guards 7.22 µs, producer 61.74 µs, non-overlapped handoff
+19.68 µs. Subphase measurements are overlapping/instrumented and are not
 additive; the start-to-start mean is the end-to-end 109.72 µs.
 
 ## Investigation bounds and decision
 
-- Descriptor reuse can save at most the measured 0.47 µs/row preparation
-  cost. An individual/full reset investigation is bounded by the 5.53 µs
+- Descriptor reuse can save at most the measured 0.43 µs/row preparation
+  cost. An individual/full reset investigation is bounded by the 5.50 µs
   measured reset+verify cost; skipping the full reset previously failed at
   row 1 and was not reproduced. Even subtracting both upper bounds leaves
-  ~103.7 µs/row, still far above the ticket's 70 µs marginal threshold and
+  ~103.8 µs/row, still far above the ticket's 70 µs marginal threshold and
   50 µs strong-candidate threshold. The producer alone is ~61.7 µs (PSRAM
   source reads dominate), leaving <8.3 µs for all non-overlapped work to meet
   70 µs; observed handoff/guards/waits exceed that by a wide margin.
@@ -82,3 +82,6 @@ additive; the start-to-start mean is the end-to-end 109.72 µs.
   profiling, one boot per clock for the full sweep, no analog setup/hold,
   electrical or optical qualification; the 240 vs 320 XSTL period question
   remains open.
+
+Focused PSRAM attribution controls and active-DMA comparison are in
+[PSRAM attribution](../psram-attribution/README.md).

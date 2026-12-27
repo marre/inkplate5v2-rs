@@ -187,7 +187,7 @@ only and is not used in the results table.
   rails, panel exposure, optical behavior or multicore qualification.
   Only the single-core, Wi-Fi-off, panel-off case was tested.
 
-## Final exact-HEAD re-measurement (source `ca9d77b`, ELF `a30b5b38…15e88f2`)
+## Final exact-HEAD re-measurement (source `7dace11`, ELF `fc52f35d…546c5`)
 
 The final branch build includes the shared sample-buffer refactor used by the
 later native transport benchmark, so code layout shifted slightly while the
@@ -197,9 +197,9 @@ authoritative final numbers (raw log:
 
 | Encoder | Row cycles mean / p50 / p95 / p99 / max | 9×720 row sum / wall µs | LUT setup / tail cycles |
 | --- | --- | ---: | ---: |
-| Explicit | 14,877 / 14,849 / 14,849 / 16,313 / 16,313 | 401,695 / 407,547 | 314,414 / 5,339 |
-| Native8 | 15,107 / 15,078 / 15,078 / 16,540 / 16,540 | 407,893 / 413,498 | 215,325 / 505 |
-| Native16 | 14,801 / 14,773 / 14,773 / 16,237 / 16,237 | 399,643 / 405,386 | 222,570 / 1,495 |
+| Explicit | 14,877 / 14,849 / 14,849 / 16,310 / 16,310 | 401,693 / 407,778 | 310,527 / 5,832 |
+| Native8 | 15,097 / 15,078 / 15,078 / 16,054 / 16,054 | 407,621 / 413,324 | 210,978 / 991 |
+| Native16 | 14,792 / 14,773 / 14,773 / 15,750 / 15,750 | 399,402 / 405,395 | 227,007 / 1,009 |
 
 The conclusion is unchanged: native16/672 B is only ~0.5% faster than the
 1,536 B explicit encoder, native8 is slower, and changing-PSRAM source reads

@@ -18,12 +18,12 @@ I (39) boot: ## Label            Usage          Type ST Offset   Length
 I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
 I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
 I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
-I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=04de8h ( 19944) map
-I (80) esp_image: segment 1: paddr=00014e10 vaddr=3ffb0000 size=0118ch (  4492) load
-I (82) esp_image: segment 2: paddr=00015fa4 vaddr=40080000 size=04a58h ( 19032) load
-I (95) esp_image: segment 3: paddr=0001aa04 vaddr=00000000 size=05614h ( 22036) 
-I (103) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=32a14h (207380) map
-I (180) boot: Loaded app from partition at offset 0x10000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0508ch ( 20620) map
+I (80) esp_image: segment 1: paddr=000150b4 vaddr=3ffb0000 size=01208h (  4616) load
+I (82) esp_image: segment 2: paddr=000162c4 vaddr=40080000 size=04aa4h ( 19108) load
+I (95) esp_image: segment 3: paddr=0001ad70 vaddr=00000000 size=052a8h ( 21160) 
+I (103) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=35a14h (219668) map
+I (184) boot: Loaded app from partition at offset 0x10000
 Inkplate 5 Gen 2 compact native16 producer probe
 CPU clock: 240000000 Hz; single core; Wi-Fi off; RTC WDT 30 s stage0 ResetSystem
 No automatic panel power or scan
@@ -34,5 +34,5 @@ PSRAM capacity: 4194304 bytes; mode Normal
 PSRAM probe passed: 460800 bytes, mask 85, APP=false
 PSRAM probe passed: 460800 bytes, mask 170, APP=false
 Chart drawn (normal); board Idle; no panel power
-Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72
-Filler: Ok(ReducedFillerReport { target: Some(Baseline), extra_pairs: 890, row_nanos: 79625, block_us: 1911, slot_us: 2120, phases: 9, blocks: 270, max_refill_us: 1515, min_margin_us: 336, max_late_us: 1, max_handoff_us: 186, total_elapsed_us: 570743, min_phase_elapsed_us: 63405, max_phase_elapsed_us: 63429, pads_ok: true }); 1236320 us; state=Faulted
+Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72
+Filler: Ok(ReducedFillerReport { target: Some(Baseline), extra_pairs: 890, row_nanos: 79625, block_us: 1911, slot_us: 2120, phases: 9, blocks: 270, max_refill_us: 1501, min_margin_us: 335, max_late_us: 1, max_handoff_us: 188, total_elapsed_us: 571045, min_phase_elapsed_us: 63446, max_phase_elapsed_us: 63461, pads_ok: true }); 1236583 us; state=Faulted

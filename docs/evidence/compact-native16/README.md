@@ -8,9 +8,9 @@ Digital logic-only evidence and host/target benchmarks are distinct from
 physical timing, analog rail and optical qualification.
 
 Final exact-HEAD measurement source: commit
-`ca9d77b932cafc8545290c37b727bc77e5f7fc16`, branch
+`7dace114e471c096f70f54a02d86a36e2cfe897b`, branch
 `experiment/138-compact-native16`, ELF
-`a30b5b386feb9b6bab8876e19fe4a329161100c6b6c3e0bf38b6fcf8c15e88f2`, feature
+`fc52f35d632127d792efebf730fa329cc76c7e4c65aefad3bceea9d91fa546c5`, feature
 `compact-native16`. Identity, toolchain, lock hash, ELF sections/symbols and
 raw serial/flash logs: [final identity](logs/final/identity.txt).
 
@@ -49,46 +49,58 @@ commit `7d67ff7`), `esp-bootloader-esp-idf =0.7.0`, and PAC `esp32 =0.43.0`
   native8 and 672-byte native16/SPH encoders; full-frame changing-PSRAM device
   benchmark repeated on two fresh boots. Details and negative producer result:
   [producer evidence](producer/README.md). Final exact-HEAD 9×720 row sums:
-  explicit 401,695 µs, native8 407,893 µs, native16 399,643 µs (native16 only
+  explicit 401,693 µs, native8 407,621 µs, native16 399,402 µs (native16 only
   ~0.5% faster than explicit; PSRAM source reads dominate).
 - [x] **Step 3: detached native16 finite-row transport**:
   [detached transport evidence](detached-transport/README.md). Final 16 MHz
-  9×720 overlapped-changing 712,541 µs (~109.7 µs/row mean, p99 160.3 µs,
-  max 168.4 µs); sequential 802,409 µs (~123.6 µs/row); prefilled floor
-  39,399 µs for 720 rows (~54.5 µs/row). Decision: **negative/marginal-stop**
+  9×720 overlapped-changing 712,487 µs (~109.7 µs/row mean, p99 157.1 µs,
+  max 168.4 µs); sequential 801,880 µs (~123.5 µs/row); prefilled floor
+  39,338 µs for 720 rows (~54.4 µs/row). Decision: **negative/marginal-stop**
   (>70 µs marginal threshold; descriptor/reset savings upper-bounded far below
   the needed reduction; full reset preserved).
 - [x] **Step 4: routed logic-only native16 qualification**:
   [routed logic evidence](routed-logic/README.md). 1, 2, 32, 720 and 6,480
   changing rows pass normal/inverted and repeated cold boots with per-row
   `CL=336`, `SPH-low=320`, `LE=1` and exact expected `D0/D1` gated counts,
-  zero selector-handover counts, verified release and terminal Faulted.
-  Diagnostic instrumentation makes routed 6480 rows 2,436,935 µs vs detached
-  712,541 µs (2.42×), not a production timing result; no analog/optical claim.
+  selector-handover CL checked with the counter running, verified release and terminal Faulted.
+  Diagnostic instrumentation makes routed 6480 rows 2,438,640 µs vs detached
+  712,487 µs (3.42×, corrected from an earlier arithmetic slip), not a production timing result; no analog/optical claim.
+- [x] **Follow-up: focused PSRAM bottleneck attribution**:
+  [PSRAM attribution evidence](psram-attribution/README.md). Rotated-order
+  same-build controls: changing PSRAM explicit encode 62.02 µs/row vs
+  read-only aligned checksum 50.69 µs, copy 51.52 µs, warm/repeated cached
+  encode ~20.0 µs/row, SRAM checksum 8.80 µs, store-only 3.53 µs; 4-row SRAM
+  staging end-to-end 71.53 µs/row (+15.0%) is a net loss. Cold-after-draw
+  720-row pass retained (+2.55 µs/row mean, p99 101.8 µs); 3 rotations
+  repeatable. Active explicit production-control max refill 1501 µs, min
+  margin 335 µs; native16 active-DMA producer mean 61.78 µs vs CPU-only
+  61.63 µs. Largest actionable cost is PSRAM/cache source fetch; no narrow
+  code-only optimization identified (no-op/no-go; 80 MHz historical context
+  only, no production clock change).
 - [x] **Step 5: explicit reduced-filler control**:
   [reduced filler evidence](reduced-filler/README.md). Final 9-phase 270-block
-  rows wall and minimum margins: baseline 79.625 µs target 570,743 µs / 336 µs;
-  77 µs 553,739–553,741 µs / 272 µs; 75 µs 540,773 µs / 224–225 µs; 72 µs
-  521,340 µs / 153 µs. All guards/deadlines preserved, max late 1 µs, max
-  handoff 185–187 µs, pads pass, verified cleanup; repeated boots match.
-  Decision: **positive lower-risk candidate** (72 µs saves ~8.66% of the nine
+  rows wall and minimum margins: baseline 79.625 µs target 571,045 µs / 335 µs;
+  77 µs 554,031 µs / 272 µs; 75 µs 541,070–541,071 µs / 224 µs; 72 µs
+  521,631 µs / 152 µs. All guards/deadlines preserved, max late 1 µs, max
+  handoff 188–191 µs, pads pass, verified cleanup; repeated boots match.
+  Decision: **positive lower-risk candidate** (72 µs saves ~8.65% of the nine
   image row groups; separate waveform/optical qualification still required).
 - [x] **Step 6: native clock sweep and comparison**:
   [clock sweep evidence](clock-sweep/README.md). Readback-verified 16 MHz
   (`CLKM_CONF 0x104005`), 13.33 MHz (`0x104006`) and 8 MHz (`0x10400a`) with
-  identical profile registers; prefilled floor scales 54.47→56.34→70.83 µs,
+  identical profile registers; prefilled floor scales 54.43→56.30→70.77 µs,
   but overlapped-changing 6,480 rows stays ~712.5 ms at every clock
   (producer-bound); native8 transport stopped after encoder measurement, no
   split 320+16 investigation (prerequisites not met).
 - [x] **Step 7: hybrid feasibility design/host model**:
   [hybrid design](hybrid-design.md). No hybrid implementation or powered mode
   switching. Documents the HAL-owned runtime-clock blocker, checked transition
-  sequence/idle/fault rules, actual SRAM (`.bss` 117,344 B; explicit 73,728 B
-  arena plus native `NATIVE_MEMORY` 1,368 B remain linked — no 72 KiB reclaim
-  claim) and recommendation to prefer the reduced explicit filler candidate.
+  sequence/idle/fault rules, actual SRAM (`.bss` 121,184 B; explicit 73,728 B
+  arena plus native `NATIVE_MEMORY` 1,368 B and attribution scratch 3,840 B
+  remain linked — no 72 KiB reclaim claim) and recommendation to prefer the reduced explicit filler candidate.
 
-Final source and host checks: `cargo fmt --check` clean; 194 default host
-tests and 196 host tests with `compact-native16` pass; clippy `-D warnings`
+Final source and host checks: `cargo fmt --check` clean; 195 default host
+tests and 197 host tests with `compact-native16` pass; clippy `-D warnings`
 clean in both configurations; target build of `compact_probe` passes (one
 pre-existing dead `parallel` field warning). CI workflow adds host compact
 feature checks and the target `compact_probe` build.

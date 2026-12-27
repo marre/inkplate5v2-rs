@@ -1,7 +1,7 @@
 # Step 5: explicit reduced-filler control
 
-Source `ca9d77b932cafc8545290c37b727bc77e5f7fc16`, ELF
-`a30b5b38…15e88f2`, explicit 32 MHz/16-bit profile, logic-only lifecycle with
+Source `7dace114e471c096f70f54a02d86a36e2cfe897b`, ELF
+`fc52f35d…546c5`, explicit 32 MHz/16-bit profile, logic-only lifecycle with
 9 image phases (270 paced 24-row blocks, 6,480 rows). Raw logs:
 [baseline boot1](../logs/final/final-filler-79-boot1.log),
 [baseline boot2](../logs/final/final-filler-79-boot2.log),
@@ -38,29 +38,31 @@ producer lateness/guard failures and does not widen any bound.
 
 | Target | Block µs | Slot µs | Boot | 9-phase rows wall µs | Min phase / max phase µs | Max refill µs | Min margin µs | Max late µs | Max handoff µs | Pads |
 | ---: | ---: | ---: | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
-| Baseline | 1,911 | 2,120 | 1 | 570,743 | 63,405 / 63,429 | 1,515 | 336 | 1 | 186 | pass |
-| Baseline | 1,911 | 2,120 | 2 | 570,743 | 63,405 / 63,429 | 1,516 | 336 | 1 | 187 | pass |
-| 77 µs | 1,848 | 2,057 | 1 | 553,739 | 61,517 / 61,539 | 1,516 | 272 | 1 | 186 | pass |
-| 77 µs | 1,848 | 2,057 | 2 | 553,741 | 61,517 / 61,539 | 1,516 | 272 | 1 | 186 | pass |
-| 75 µs | 1,800 | 2,009 | 1 | 540,773 | 60,077 / 60,097 | 1,516 | 225 | 1 | 185 | pass |
-| 75 µs | 1,800 | 2,009 | 2 | 540,773 | 60,077 / 60,097 | 1,516 | 224 | 1 | 186 | pass |
-| 72 µs | 1,728 | 1,937 | 1 | 521,340 | 57,917 / 57,939 | 1,516 | 153 | 1 | 186 | pass |
-| 72 µs | 1,728 | 1,937 | 2 | 521,340 | 57,917 / 57,939 | 1,515 | 153 | 1 | 186 | pass |
+| Baseline | 1,911 | 2,120 | 1 | 571,045 | 63,446 / 63,461 | 1,501 | 335 | 1 | 188 | pass |
+| Baseline | 1,911 | 2,120 | 2 | 571,045 | 63,446 / 63,461 | 1,501 | 335 | 1 | 188 | pass |
+| 77 µs | 1,848 | 2,057 | 1 | 554,031 | 61,556 / 61,571 | 1,501 | 272 | 1 | 188 | pass |
+| 77 µs | 1,848 | 2,057 | 2 | 554,031 | 61,556 / 61,572 | 1,501 | 272 | 1 | 191 | pass |
+| 75 µs | 1,800 | 2,009 | 1 | 541,070 | 60,116 / 60,130 | 1,501 | 224 | 1 | 190 | pass |
+| 75 µs | 1,800 | 2,009 | 2 | 541,071 | 60,116 / 60,130 | 1,501 | 224 | 1 | 189 | pass |
+| 72 µs | 1,728 | 1,937 | 1 | 521,631 | 57,956 / 57,971 | 1,501 | 152 | 1 | 189 | pass |
+| 72 µs | 1,728 | 1,937 | 2 | 521,631 | 57,956 / 57,971 | 1,501 | 152 | 1 | 189 | pass |
 
 All runs ended `Faulted` with verified cleanup. The same-build baseline
-reproduces prior evidence: 570,743–570,744 µs wall for 9 image phases, max
-refill 1,515–1,516 µs, min margin 336 µs, max late 1 µs, max handoff 186–187 µs,
-~570.7 ms (earlier #124 ~572 ms). Working minimum margins stay positive at
-every target; 72 µs saves 49,403 µs (~8.66%) over the nine image row groups,
-with min margin reduced from 336 → 153 µs but still >150 µs. Repeated boots
-match within 0–2 µs and 1 µs margin, showing deterministic single-core
-repeatability.
+reproduces prior evidence: 571,045 µs wall for 9 image phases, max refill
+1,501 µs, min margin 335 µs, max late 1 µs, max handoff 188 µs, ~571.0 ms
+(earlier #124 ~572 ms; effective cadence 571,045/6480 = 88.12 µs/row and
+521,631/6480 = 80.50 µs/row at 72 µs including the 209 µs slot gap, while
+the in-block row target is 79.625/72 µs). Working minimum margins stay
+positive at every target; 72 µs saves 49,414 µs (~8.65%) over the nine image
+row groups, with min margin reduced from 335 → 152 µs but still >150 µs.
+Repeated boots match within 0–1 µs and 0–2 µs of elapsed/phase edge values,
+showing deterministic single-core repeatability.
 
 ## Decision and limits
 
 - **Positive lower-risk candidate** at all tested targets, strongest at 72 µs
-  (producer budget 1728 µs, measured worst refill 1516 µs, sustained min
-  margin 153 µs, no late/guard/pad failures; slot gap schedule shortened
+  (producer budget 1728 µs, measured worst refill 1501 µs, sustained min
+  margin 152 µs, no late/guard/pad failures; slot gap schedule shortened
   consistently by 183 µs while keeping the 209 µs nominal gap). This is the
   preferred follow-on candidate over native16 (which remains
   negative/marginal-stop and much slower in realistic overlap).
@@ -71,6 +73,7 @@ repeatability.
 - Only logic-only single-core normal-chart runs on the final ELF are claimed;
   the full 58-frame refresh (uniform/clean/park frames) still uses the proven
   explicit engine and is not altered by this experiment. A rough full-refresh
-  row-only saving is the measured 49.4 ms across the nine image phases; any
-  projection of total refresh time must include all unchanged phases and is
-  not claimed as measured full-refresh duration.
+  projection using the measured current baseline ~2,513 ms plus the 49.4 ms
+  nine-image-row saving (~2.51 s -> ~2.46 s, ~1.97%) is derived and unverified;
+  it assumes all 49 uniform/clean/park frames and setup/shutdown are unchanged
+  and is not claimed as a measured full-refresh duration.
