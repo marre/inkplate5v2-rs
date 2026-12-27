@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use super::samples;
 use crate::{
     Frame, HEIGHT, ROW_BYTES,
     compact_frame::{
@@ -13,7 +14,6 @@ use crate::{
     scanline::reverse_pixels,
     waveform::{DRIVE_ROW_BYTES, GrayPhase, PHASES},
 };
-use core::sync::atomic::{AtomicBool, Ordering};
 use esp_hal::{clock::cpu_clock, xtensa_lx::timer::get_cycle_count};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -109,9 +109,6 @@ impl PhaseRecord {
         max: 0,
     };
 }
-
-static BUSY: AtomicBool = AtomicBool::new(false);
-static mut SAMPLES: [u32; HEIGHT * PHASES] = [0; HEIGHT * PHASES];
 
 fn percentile_rank(percent: u32, rows: usize) -> usize {
     let scaled = percent as usize * rows;
@@ -615,14 +612,6 @@ fn bench_native16(
     Ok(())
 }
 
-#[allow(unsafe_code)]
-fn samples_mut() -> &'static mut [u32; HEIGHT * PHASES] {
-    // SAFETY: BUSY is held for the entire producer_benchmark call, so at most
-    // one invocation accesses this static storage. The reference does not
-    // escape the call and no interrupt handler or other core writes it.
-    unsafe { &mut *core::ptr::addr_of_mut!(SAMPLES) }
-}
-
 fn run(
     frame: Frame<'_>,
     on_stat: &mut dyn FnMut(CompactBenchStat),
@@ -633,7 +622,7 @@ fn run(
     }
     let cpu_hz = cpu_clock().as_hz();
     warm_source_cache(source_rows);
-    let samples = samples_mut();
+    let samples = samples::samples_mut();
     bench_explicit(source_rows, samples, cpu_hz, on_stat)?;
     bench_native8(source_rows, samples, cpu_hz, on_stat)?;
     bench_native16(source_rows, samples, cpu_hz, on_stat)?;
@@ -644,10 +633,10 @@ pub fn producer_benchmark(
     frame: Frame<'_>,
     on_stat: &mut dyn FnMut(CompactBenchStat),
 ) -> Result<(), CompactProducerError> {
-    if BUSY.swap(true, Ordering::AcqRel) {
+    if !samples::begin() {
         return Err(CompactProducerError::Busy);
     }
     let result = run(frame, on_stat);
-    BUSY.store(false, Ordering::Release);
+    samples::end();
     result
 }

@@ -24,6 +24,8 @@ use super::{
 use super::{OperationError, State, logic};
 #[cfg(any(test, feature = "diagnostics"))]
 use crate::explicit_frame::ProducerProfileSample;
+#[cfg(feature = "compact-native16")]
+use crate::explicit_frame::cadence::{ImageCadence, ReducedFillerReport, ReducedFillerTarget};
 #[cfg(test)]
 use crate::refresh_plan::FULL_FRAMES;
 #[cfg(any(test, feature = "diagnostics"))]
@@ -150,6 +152,11 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     fn optical_route_idle(&mut self) -> Result<(), Self::Error>;
     /// Claim the session DMA storage and establish the idle word.
     fn optical_begin_session(&mut self) -> Result<(), Self::Error>;
+    #[cfg(feature = "compact-native16")]
+    fn optical_begin_session_cadence(&mut self, cadence: ImageCadence) -> Result<(), Self::Error> {
+        let _ = cadence;
+        self.optical_begin_session()
+    }
     /// Prepare a frame's data/descriptors and switch CKV to checked GPIO low.
     fn optical_begin_frame(&mut self) -> Result<(), Self::Error>;
     fn optical_prepare_frame(
@@ -331,6 +338,16 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
         delay: &mut D,
         now_ms: &mut impl FnMut() -> u64,
     ) -> Result<(), ExplicitLogicError<I::Error, T::Error>> {
+        self.logic_only_start_with_cadence(delay, now_ms, None)
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    fn logic_only_start_with_cadence<D: DelayNs>(
+        &mut self,
+        delay: &mut D,
+        now_ms: &mut impl FnMut() -> u64,
+        cadence: Option<crate::explicit_frame::cadence::ImageCadence>,
+    ) -> Result<(), ExplicitLogicError<I::Error, T::Error>> {
         if self.state != State::Idle {
             return Err(ExplicitLogicError::Start(OperationError::InvalidState(
                 self.state,
@@ -356,7 +373,17 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
-        if let Err(primary) = self.scan.optical_begin_session() {
+        #[cfg(feature = "compact-native16")]
+        let begin = match cadence {
+            Some(cadence) => self.scan.optical_begin_session_cadence(cadence),
+            None => self.scan.optical_begin_session(),
+        };
+        #[cfg(not(feature = "compact-native16"))]
+        let begin = {
+            let _ = cadence;
+            self.scan.optical_begin_session()
+        };
+        if let Err(primary) = begin {
             let cleanup = self.cleanup(delay, &mut *now_ms, &mut || 0);
             return Err(ExplicitLogicError::Transport { primary, cleanup });
         }
@@ -648,6 +675,122 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             max_late_us: cycle.max_late_us,
             max_handoff_us: cycle.max_handoff_us,
         })
+    }
+
+    #[cfg(feature = "compact-native16")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn explicit_reduced_filler_check<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        target: ReducedFillerTarget,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+    ) -> Result<ReducedFillerReport, ExplicitLogicError<I::Error, T::Error>> {
+        let cadence =
+            target
+                .cadence()
+                .ok_or(ExplicitLogicError::Start(OperationError::InvalidState(
+                    State::Idle,
+                )))?;
+        let mut now_us = || 0u64;
+        self.logic_only_start_with_cadence(delay, &mut now_ms, Some(cadence))?;
+        macro_rules! sample_checked {
+            ($stage:expr, $expected:expr) => {{
+                let actual = match self.scan.optical_sample_pads() {
+                    Ok(actual) => actual,
+                    Err(primary) => {
+                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                        return Err(ExplicitLogicError::Transport { primary, cleanup });
+                    }
+                };
+                if actual != $expected {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Pads {
+                        stage: $stage,
+                        expected: $expected,
+                        actual,
+                        cleanup,
+                    });
+                }
+                actual
+            }};
+        }
+        macro_rules! scan_step {
+            ($call:expr) => {{
+                if let Err(primary) = $call {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Transport { primary, cleanup });
+                }
+            }};
+        }
+        let mut report = ReducedFillerReport {
+            target: Some(target),
+            extra_pairs: cadence.extra_pairs(),
+            row_nanos: target.row_nanos(),
+            block_us: target.block_us(),
+            slot_us: target.slot_us(),
+            min_margin_us: u64::MAX,
+            min_phase_elapsed_us: u64::MAX,
+            pads_ok: false,
+            ..Default::default()
+        };
+        let _ = sample_checked!(0, 0x02);
+        for phase in 0..crate::waveform::PHASES {
+            if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                return Err(ExplicitLogicError::Logic { primary, cleanup });
+            }
+            scan_step!(self.scan.optical_begin_frame());
+            let _ = sample_checked!(1, 0x02);
+            scan_step!(
+                self.scan
+                    .optical_prepare_frame(frame, FrameStep::Image(phase))
+            );
+            for &step in timing::FRAME_START {
+                if !matches!(step, Step::Spv(_)) {
+                    scan_step!(self.scan.optical_direct_step(step));
+                }
+            }
+            let _ = sample_checked!(2, 0x0a);
+            scan_step!(self.scan.optical_end_vertical());
+            let _ = sample_checked!(3, 0x0a);
+            let mut cycle = CycleReport {
+                min_margin_us: u64::MAX,
+                ..Default::default()
+            };
+            scan_step!(self.scan.optical_run_rows(
+                frame,
+                FrameStep::Image(phase),
+                phase,
+                &mut cycle,
+                &mut || false
+            ));
+            for &step in timing::FRAME_SETTLE {
+                scan_step!(self.scan.optical_direct_step(step));
+            }
+            let _ = sample_checked!(4, 0x02);
+            report.phases = report.phases.saturating_add(1);
+            report.blocks = report.blocks.saturating_add(cycle.blocks as u32);
+            report.max_refill_us = report.max_refill_us.max(cycle.max_refill_us);
+            report.min_margin_us = report.min_margin_us.min(cycle.min_margin_us);
+            report.max_late_us = report.max_late_us.max(cycle.max_late_us);
+            report.max_handoff_us = report.max_handoff_us.max(cycle.max_handoff_us);
+            report.total_elapsed_us = report.total_elapsed_us.saturating_add(cycle.elapsed_us);
+            report.min_phase_elapsed_us = report.min_phase_elapsed_us.min(cycle.elapsed_us);
+            report.max_phase_elapsed_us = report.max_phase_elapsed_us.max(cycle.elapsed_us);
+        }
+        scan_step!(self.scan.optical_begin_frame());
+        let _ = sample_checked!(5, 0x02);
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+            return Err(ExplicitLogicError::Logic { primary, cleanup });
+        }
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+        if !cleanup.verified() {
+            return Err(ExplicitLogicError::Shutdown(cleanup));
+        }
+        report.pads_ok = true;
+        Ok(report)
     }
 
     /// Diagnostics-only safe panel-off P1.7 fixture plus logic-only transport

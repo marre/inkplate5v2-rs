@@ -21,6 +21,8 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features diagnostics
+      - run: cargo +stable clippy --lib --tests --features compact-native16 -- -D warnings
+      - run: cargo +stable test --lib --tests --features compact-native16
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics

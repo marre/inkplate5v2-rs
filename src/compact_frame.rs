@@ -3,6 +3,8 @@
 //! Compact native8 (336 B) and native16/SPH (672 B) row encoders.
 //! Pure logic, portable/host-tested; no hardware access.
 
+#[cfg(any(test, feature = "compact-native16"))]
+use crate::scanline::reverse_pixels;
 use crate::{
     ROW_BYTES, explicit_frame::FusedPhase, scanline::PAD_BYTES, waveform::DRIVE_ROW_BYTES,
 };
@@ -149,6 +151,35 @@ pub(crate) fn fill_native16_active(
             dest[0] = (u32::from(d1) | (u32::from(d0) << 16)).to_le();
             dest[1] = (u32::from(d3) | (u32::from(d2) << 16)).to_le();
         }
+    }
+    Some(())
+}
+
+#[cfg(any(test, feature = "compact-native16"))]
+pub(crate) fn reference_native16(
+    phase_index: usize,
+    source: &[u8; ROW_BYTES],
+    out: &mut [u8; NATIVE16_ROW_BYTES],
+) -> Option<()> {
+    let reference = crate::waveform::GrayPhase::new(phase_index)?;
+    let mut logical = [0u8; DRIVE_ROW_BYTES];
+    reference.encode(source, &mut logical);
+    initialize_native16_tail(out);
+    for (logical_chunk, memory) in logical
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .rev()
+        .zip(out[..DRIVE_ROW_BYTES * 2].as_chunks_mut::<8>().0)
+    {
+        memory[0] = reverse_pixels(logical_chunk[2]);
+        memory[1] = 0;
+        memory[2] = reverse_pixels(logical_chunk[3]);
+        memory[3] = 0;
+        memory[4] = reverse_pixels(logical_chunk[0]);
+        memory[5] = 0;
+        memory[6] = reverse_pixels(logical_chunk[1]);
+        memory[7] = 0;
     }
     Some(())
 }

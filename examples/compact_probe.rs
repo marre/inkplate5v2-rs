@@ -17,7 +17,8 @@ use esp_hal::{
 };
 use inkplate5v2::{
     BoardResources, BoardState, CompactBenchStat, FRAME_BYTES, Framebuffer, Inkplate5V2,
-    PgoodInterruptResources, producer_benchmark,
+    NativeClock, NativeLogicStage, NativePadCounters, NativeRowCaseReport, NativeTimingStat,
+    PgoodInterruptResources, ReducedFillerTarget, producer_benchmark,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -33,6 +34,60 @@ fn probe(bytes: &mut [u8], mask: u8) -> bool {
     bytes.fill(mask);
     core::hint::black_box(&*bytes);
     bytes.iter().all(|&byte| byte == mask)
+}
+
+fn write_stat(serial: &mut impl Write, name: &str, stat: &NativeTimingStat) -> core::fmt::Result {
+    write!(
+        serial,
+        " {name}={}/{}/{}/{}/{}",
+        stat.samples,
+        stat.minimum_cycles(),
+        stat.mean_cycles(),
+        stat.max_cycles,
+        stat.sum_cycles
+    )
+}
+
+fn write_case(serial: &mut impl Write, report: &NativeRowCaseReport) {
+    let _ = write!(
+        serial,
+        "Bench Native16 mode={:?} phases={} rows={} elapsed_cycles={} elapsed_us={} validated={} cpu_hz={} row_bytes={} slot_storage={} budget_us={} max_producer_us={} missed={} row_samples={} p50_cycles={} p95_cycles={} p99_cycles={} clkm_conf={:#x} sample_rate_conf={:#x} fifo_conf={:#x} conf1={:#x}",
+        report.mode,
+        report.phases,
+        report.rows,
+        report.elapsed_cycles,
+        report.elapsed_us,
+        report.validated,
+        report.cpu_hz,
+        report.row_bytes,
+        report.slot_storage_bytes,
+        report.producer_budget_us,
+        report.max_producer_us,
+        report.missed_deadlines,
+        report.row_period_samples,
+        report.row_period_p50_cycles,
+        report.row_period_p95_cycles,
+        report.row_period_p99_cycles,
+        report.clkm_conf,
+        report.sample_rate_conf,
+        report.fifo_conf,
+        report.conf1
+    );
+    let _ = write!(serial, " stats(samples/min/mean/max/sum)");
+    let _ = write_stat(serial, "precheck", &report.precheck);
+    let _ = write_stat(serial, "reset", &report.reset);
+    let _ = write_stat(serial, "descriptor", &report.descriptor);
+    let _ = write_stat(serial, "start", &report.start);
+    let _ = write_stat(serial, "eof", &report.eof_wait);
+    let _ = write_stat(serial, "drain", &report.drain_wait);
+    let _ = write_stat(serial, "eof_idle", &report.eof_to_idle);
+    let _ = write_stat(serial, "stop", &report.stop);
+    let _ = write_stat(serial, "latch", &report.latch);
+    let _ = write_stat(serial, "producer", &report.producer);
+    let _ = write_stat(serial, "handoff", &report.handoff);
+    let _ = write_stat(serial, "period", &report.row_period);
+    let _ = write_stat(serial, "lut_setup", &report.lut_setup);
+    let _ = writeln!(serial);
 }
 
 #[main]
@@ -57,6 +112,67 @@ fn main() -> ! {
         "CPU clock: {cpu_hz} Hz; single core; Wi-Fi off; RTC WDT 30 s stage0 ResetSystem"
     );
     let _ = writeln!(serial, "No automatic panel power or scan");
+    let _ = writeln!(
+        serial,
+        "Select clock before initialize: CLK 16 | CLK 13 | CLK 8 | CLK EXP (default 16 after 2000 ms)"
+    );
+    let native_clock = {
+        let start = Instant::now();
+        let mut selected: Option<Option<NativeClock>> = None;
+        let mut boot_line = [0u8; 32];
+        let mut boot_len = 0usize;
+        let mut boot_overflow = false;
+        while selected.is_none() && start.elapsed().as_millis() < 2000 {
+            rtc.rwdt.feed();
+            if serial.read_ready() {
+                let mut byte = [0u8; 1];
+                if serial.read(&mut byte) != Ok(1) {
+                    boot_overflow = true;
+                    continue;
+                }
+                match byte[0] {
+                    b'\r' | b'\n' => {
+                        if !boot_overflow && boot_len != 0 {
+                            selected = match &boot_line[..boot_len] {
+                                b"CLK 16" => Some(Some(NativeClock::Mhz16)),
+                                b"CLK 13" => Some(Some(NativeClock::Mhz13_33)),
+                                b"CLK 8" => Some(Some(NativeClock::Mhz8)),
+                                b"CLK EXP" => Some(None),
+                                _ => {
+                                    let _ = writeln!(serial, "Invalid boot selection");
+                                    None
+                                }
+                            };
+                        }
+                        boot_len = 0;
+                        boot_overflow = false;
+                    }
+                    value if boot_len < boot_line.len() => {
+                        boot_line[boot_len] = value;
+                        boot_len += 1;
+                    }
+                    _ => boot_overflow = true,
+                }
+            } else {
+                delay.delay_millis(1);
+            }
+        }
+        let clock = selected.unwrap_or(Some(NativeClock::Mhz16));
+        if let Some(clock) = clock {
+            let _ = writeln!(serial, "Native CL selected: {clock:?}");
+        } else {
+            let _ = writeln!(serial, "Explicit 32 MHz clock selected");
+        }
+        clock
+    };
+
+    let mut pad_counters = NativePadCounters::new(
+        p.PCNT0_UNIT0,
+        p.PCNT0_UNIT1,
+        p.PCNT0_UNIT2,
+        p.PCNT0_UNIT3,
+        p.PCNT0_UNIT4,
+    );
 
     let resources = BoardResources {
         i2c: p.I2C0,
@@ -82,7 +198,10 @@ fn main() -> ! {
         }),
     };
     let mut board = Inkplate5V2::new(resources);
-    let result = board.initialize();
+    let result = match native_clock {
+        Some(clock) => board.initialize_native_clock(clock),
+        None => board.initialize(),
+    };
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
     if result.is_err() {
         let _ = writeln!(
@@ -137,7 +256,10 @@ fn main() -> ! {
         let mut byte = [0];
         let _ = serial.read(&mut byte);
     }
-    let _ = writeln!(serial, "Commands: STATUS | BENCH COMPACT");
+    let _ = writeln!(
+        serial,
+        "Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72"
+    );
 
     let mut line = [0u8; 32];
     let mut len = 0usize;
@@ -159,7 +281,146 @@ fn main() -> ! {
                     let _ = writeln!(serial, "Invalid command");
                 } else if len != 0 {
                     let command = &line[..len];
+                    macro_rules! logic_command {
+                        ($stage:expr, $inverted:expr) => {{
+                            if board.state() != BoardState::Idle {
+                                let _ = writeln!(
+                                    serial,
+                                    "Rejected: state={:?}; reset required",
+                                    board.state()
+                                );
+                            } else {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, $inverted);
+                                let start = Instant::now();
+                                let result = board.display().native16_logic_check(
+                                    fb.as_frame(),
+                                    $stage,
+                                    &mut pad_counters,
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Logic Native16: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }};
+                    }
                     match command {
+                        b"ARM NATIVE16 LOGIC NORMAL 1" => {
+                            logic_command!(NativeLogicStage::One, false)
+                        }
+                        b"ARM NATIVE16 LOGIC INVERT 1" => {
+                            logic_command!(NativeLogicStage::One, true)
+                        }
+                        b"ARM NATIVE16 LOGIC NORMAL 2" => {
+                            logic_command!(NativeLogicStage::TwoAsymmetric, false)
+                        }
+                        b"ARM NATIVE16 LOGIC INVERT 2" => {
+                            logic_command!(NativeLogicStage::TwoAsymmetric, true)
+                        }
+                        b"ARM NATIVE16 LOGIC NORMAL 32" => {
+                            logic_command!(NativeLogicStage::ThirtyTwo, false)
+                        }
+                        b"ARM NATIVE16 LOGIC INVERT 32" => {
+                            logic_command!(NativeLogicStage::ThirtyTwo, true)
+                        }
+                        b"ARM NATIVE16 LOGIC NORMAL 720" => {
+                            logic_command!(NativeLogicStage::SevenTwenty, false)
+                        }
+                        b"ARM NATIVE16 LOGIC INVERT 720" => {
+                            logic_command!(NativeLogicStage::SevenTwenty, true)
+                        }
+                        b"ARM NATIVE16 LOGIC NORMAL 6480" => {
+                            logic_command!(NativeLogicStage::Image, false)
+                        }
+                        b"ARM NATIVE16 LOGIC INVERT 6480" => {
+                            logic_command!(NativeLogicStage::Image, true)
+                        }
+                        b"ARM FILLER 79" => {
+                            if board.state() == BoardState::Idle {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, false);
+                                let start = Instant::now();
+                                let result = board.display().explicit_reduced_filler(
+                                    fb.as_frame(),
+                                    ReducedFillerTarget::Baseline,
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }
+                        b"ARM FILLER 77" => {
+                            if board.state() == BoardState::Idle {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, false);
+                                let start = Instant::now();
+                                let result = board.display().explicit_reduced_filler(
+                                    fb.as_frame(),
+                                    ReducedFillerTarget::Row77,
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }
+                        b"ARM FILLER 75" => {
+                            if board.state() == BoardState::Idle {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, false);
+                                let start = Instant::now();
+                                let result = board.display().explicit_reduced_filler(
+                                    fb.as_frame(),
+                                    ReducedFillerTarget::Row75,
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }
+                        b"ARM FILLER 72" => {
+                            if board.state() == BoardState::Idle {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, false);
+                                let start = Instant::now();
+                                let result = board.display().explicit_reduced_filler(
+                                    fb.as_frame(),
+                                    ReducedFillerTarget::Row72,
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }
                         b"STATUS" => {
                             let _ = writeln!(serial, "State: {:?}", board.state());
                         }
@@ -220,6 +481,25 @@ fn main() -> ! {
                             let _ = writeln!(
                                 serial,
                                 "Bench result: {result:?}; {elapsed_us} us; state={:?}",
+                                board.state()
+                            );
+                            while serial.read_ready() {
+                                let _ = serial.read(&mut byte);
+                            }
+                        }
+                        b"BENCH NATIVE16" if board.state() == BoardState::Idle => {
+                            rtc.rwdt.feed();
+                            let start = Instant::now();
+                            let result = board.display().native16_detached_benchmark(
+                                fb.as_frame(),
+                                &mut |report| {
+                                    write_case(&mut serial, &report);
+                                },
+                            );
+                            let elapsed_us = start.elapsed().as_micros();
+                            let _ = writeln!(
+                                serial,
+                                "Bench Native16 result: {result:?}; {elapsed_us} us; state={:?}",
                                 board.state()
                             );
                             while serial.read_ready() {

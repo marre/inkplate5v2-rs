@@ -347,6 +347,9 @@ pub(crate) mod refresh;
 #[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
 pub(crate) mod optical;
 
+#[cfg(any(test, all(feature = "compact-native16", target_arch = "xtensa")))]
+pub(crate) mod native16;
+
 #[cfg(any(test, all(feature = "esp32", target_arch = "xtensa")))]
 pub(crate) mod operation;
 

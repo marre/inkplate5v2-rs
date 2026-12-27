@@ -17,6 +17,9 @@ const EXPLICIT_DATA: [OutputSignal; 8] = [
     OutputSignal::I2S1O_DATA_15,
 ];
 
+#[cfg(feature = "compact-native16")]
+const NATIVE_DATA: [OutputSignal; 8] = EXPLICIT_DATA;
+
 fn detach(pin: &mut Flex<'_>, route: OutputSignal) {
     // Disable the output before switching its matrix route. The GPIO
     // latch is preloaded low, and the pad stays high impedance afterwards.
@@ -74,6 +77,58 @@ impl Pins<'_> {
         }
     }
 
+    #[cfg(feature = "compact-native16")]
+    fn route_native(&mut self) {
+        for pad in [&mut self.le, &mut self.ckv] {
+            pad.set_low();
+            pad.set_output_enable(true);
+        }
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            pad.set_low();
+            signal.connect_to(pad);
+            pad.set_output_enable(true);
+        }
+        self.sph.set_low();
+        OutputSignal::I2S1O_DATA_16.connect_to(&self.sph);
+        self.sph.set_output_enable(true);
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.connect_to(&self.cl);
+        self.cl.set_output_enable(true);
+    }
+
+    #[cfg(feature = "compact-native16")]
+    fn detach_native(&mut self) {
+        self.cl.set_low();
+        OutputSignal::I2S1O_BCK.disconnect_from(&self.cl);
+        self.cl.set_output_enable(false);
+        self.cl.set_low();
+        self.cl.set_input_enable(false);
+        detach(&mut self.sph, OutputSignal::I2S1O_DATA_16);
+        for (pad, signal) in self.data.iter_mut().zip(NATIVE_DATA) {
+            detach(pad, signal);
+        }
+        for pad in [&mut self.ckv, &mut self.le] {
+            pad.set_output_enable(false);
+            pad.set_low();
+            pad.set_input_enable(false);
+        }
+    }
+
+    #[cfg(feature = "compact-native16")]
+    pub(super) fn native_set_ckv_high(&mut self) {
+        self.ckv.set_high();
+    }
+
+    #[cfg(feature = "compact-native16")]
+    pub(super) fn native_latch_row(&mut self) {
+        self.ckv.set_low();
+        esp_hal::delay::Delay::new().delay_micros(1);
+        self.le.set_high();
+        esp_hal::delay::Delay::new().delay_micros(1);
+        self.le.set_low();
+        esp_hal::delay::Delay::new().delay_micros(1);
+    }
+
     /// Switch the explicit CKV pin from I2S DATA18 (held low by the idle
     /// pre-roll) to the GPIO latch, preloaded low, while software OE stays
     /// enabled. Both sources are low across the matrix switch.
@@ -115,7 +170,15 @@ impl DetachedScan<'_> {
         if self.explicit_routed {
             self.pins.detach_explicit();
         }
+        #[cfg(feature = "compact-native16")]
+        if self.native_routed {
+            self.pins.detach_native();
+        }
         self.explicit_routed = false;
+        #[cfg(feature = "compact-native16")]
+        {
+            self.native_routed = false;
+        }
         self.ckv_direct = false;
         stopped.map_err(RouteError::Stop)
     }
@@ -132,6 +195,24 @@ impl DetachedScan<'_> {
         self.explicit_routed = true;
         self.ckv_direct = false;
         self.pins.route_explicit()?;
+        self.state = TransferState::Ready;
+        Ok(())
+    }
+
+    #[cfg(feature = "compact-native16")]
+    pub(crate) fn route_native_idle(&mut self) -> Result<(), RouteError> {
+        if self.state != TransferState::Ready
+            || self.explicit_routed
+            || self.native_routed
+            || self.dma_pending
+            || self.native_clock.is_none()
+        {
+            return Err(RouteError::InvalidState);
+        }
+        self.state = TransferState::Faulted;
+        self.stop().map_err(RouteError::Stop)?;
+        self.native_routed = true;
+        self.pins.route_native();
         self.state = TransferState::Ready;
         Ok(())
     }

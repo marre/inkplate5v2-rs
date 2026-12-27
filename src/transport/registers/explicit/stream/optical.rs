@@ -14,7 +14,10 @@ use super::super::{
 };
 #[cfg(feature = "diagnostics")]
 use super::{FillProfile, cycle_count, fill_profiled};
-use super::{Slot, elapsed, fill, optical_timing, prepare_optical_timing};
+use super::{
+    Slot, elapsed, fill, optical_timing, optical_timing_cadence, prepare_optical_timing,
+    prepare_optical_timing_cadence,
+};
 #[cfg(feature = "diagnostics")]
 use crate::explicit_frame::{PRODUCER_BLOCKS, ProducerProfileSample};
 use crate::{
@@ -23,8 +26,8 @@ use crate::{
     explicit_frame::{
         FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES,
         cadence::{
-            BLOCK_ROWS, LaunchWait, ProgressWatch, SLOT_US, completion, launch_offsets,
-            launch_wait, paced_count, spin_result,
+            BLOCK_ROWS, LaunchWait, ProgressWatch, SLOT_US, completion, completion_with_budget,
+            launch_offsets, launch_wait, paced_count, spin_result,
         },
         encode_drive,
         word::WordTables,
@@ -107,7 +110,48 @@ impl DetachedScan<'_> {
         self.route_explicit_idle().map_err(ScanError::Route)
     }
 
-    fn optical_begin_session_scan(&mut self) -> Result<(), ScanError> {
+    fn current_timing(&self) -> (*mut u8, usize) {
+        #[cfg(feature = "compact-native16")]
+        if let Some(cadence) = self.explicit_cadence {
+            return optical_timing_cadence(cadence);
+        }
+        optical_timing()
+    }
+
+    fn image_block_us(&self) -> u64 {
+        #[cfg(feature = "compact-native16")]
+        {
+            self.explicit_block_us
+        }
+        #[cfg(not(feature = "compact-native16"))]
+        {
+            crate::explicit_frame::cadence::BLOCK_US
+        }
+    }
+
+    fn image_slot_us(&self) -> u64 {
+        #[cfg(feature = "compact-native16")]
+        {
+            self.explicit_slot_us
+        }
+        #[cfg(not(feature = "compact-native16"))]
+        {
+            SLOT_US
+        }
+    }
+
+    #[cfg(feature = "compact-native16")]
+    fn optical_begin_session_cadence_scan(
+        &mut self,
+        cadence: crate::explicit_frame::cadence::ImageCadence,
+    ) -> Result<(), ScanError> {
+        self.optical_begin_session_common(Some(cadence))
+    }
+
+    fn optical_begin_session_common(
+        &mut self,
+        cadence: Option<crate::explicit_frame::cadence::ImageCadence>,
+    ) -> Result<(), ScanError> {
         if self.state != crate::transport::TransferState::Ready
             || !self.explicit_routed
             || self.dma_pending
@@ -139,13 +183,39 @@ impl DetachedScan<'_> {
         if arena_len < SLOTS_BYTES || descriptor_count < HEIGHT {
             return Err(explicit(TransferError::ExplicitStorage));
         }
-        prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
+        #[cfg(feature = "compact-native16")]
+        if let Some(cadence) = cadence {
+            prepare_optical_timing_cadence(cadence)
+                .ok_or(explicit(TransferError::ExplicitStorage))?;
+            let block_us = cadence
+                .frame_nanos(BLOCK_ROWS)
+                .ok_or(explicit(TransferError::ExplicitStorage))?
+                / 1000;
+            self.explicit_cadence = Some(cadence);
+            self.explicit_block_us = block_us;
+            self.explicit_slot_us =
+                block_us.saturating_add(crate::explicit_frame::cadence::REDUCED_SLOT_GAP_US);
+        } else {
+            prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
+            self.explicit_cadence = None;
+            self.explicit_block_us = crate::explicit_frame::cadence::BLOCK_US;
+            self.explicit_slot_us = SLOT_US;
+        }
+        #[cfg(not(feature = "compact-native16"))]
+        {
+            let _ = cadence;
+            prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
+        }
         self.verify_stopped().map_err(stopped)?;
         reset_stopped_cycles();
         self.optical_session_active = true;
         self.run_idle_word(0x0100)?;
         self.state = crate::transport::TransferState::Ready;
         Ok(())
+    }
+
+    fn optical_begin_session_scan(&mut self) -> Result<(), ScanError> {
+        self.optical_begin_session_common(None)
     }
 
     fn run_idle_word(&mut self, word: u16) -> Result<(), ScanError> {
@@ -287,7 +357,7 @@ impl DetachedScan<'_> {
                     )
                     .map_err(explicit)?;
                 }
-                let (timing_ptr, timing_bytes) = optical_timing();
+                let (timing_ptr, timing_bytes) = self.current_timing();
                 slots[0]
                     .prepare_paced(BLOCK_ROWS, descriptors, timing_ptr, timing_bytes)
                     .map_err(explicit)?;
@@ -426,7 +496,9 @@ impl DetachedScan<'_> {
                 let (al, ar) = a.split_at_mut(HALF);
                 let (bl, br) = b.split_at_mut(HALF);
                 let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
-                let (timing_ptr, timing_bytes) = optical_timing();
+                let (timing_ptr, timing_bytes) = self.current_timing();
+                let block_us = self.image_block_us();
+                let slot_us = self.image_slot_us();
                 let count =
                     paced_count(BLOCK_ROWS).ok_or(explicit(TransferError::ExplicitStorage))?;
                 let blocks = HEIGHT / BLOCK_ROWS;
@@ -459,7 +531,7 @@ impl DetachedScan<'_> {
                             .map_err(explicit)?
                     };
                     let expected = base.wrapping_add(count - 1) as u32;
-                    let target = block as u64 * SLOT_US;
+                    let target = block as u64 * slot_us;
                     let launch = self
                         .start_checked_with(
                             descriptor,
@@ -516,7 +588,7 @@ impl DetachedScan<'_> {
                         regs.int_raw().read().bits(),
                         regs.state().read().bits(),
                     );
-                    let mut progress = ProgressWatch::new(launched.current);
+                    let mut progress = ProgressWatch::new_with_budget(launched.current, block_us);
                     if block + 1 < blocks {
                         let begin = now_us();
                         if block != 0 || phase_index != 0 {
@@ -573,9 +645,13 @@ impl DetachedScan<'_> {
                             observed,
                         }));
                     }
-                    completion(complete, true)
+                    completion_with_budget(complete, block_us)
                         .map_err(|reason| explicit(fault(reason, complete)))?;
                     cycle.blocks += 1;
+                }
+                #[cfg(feature = "compact-native16")]
+                if self.explicit_cadence.is_some() {
+                    cycle.elapsed_us = last_stop.unwrap_or(0).saturating_sub(origin.unwrap_or(0));
                 }
                 self.state = crate::transport::TransferState::Ready;
                 Ok(())
@@ -724,6 +800,12 @@ impl DetachedScan<'_> {
         }
         self.verify_stopped().map_err(stopped)?;
         self.optical_session_active = false;
+        #[cfg(feature = "compact-native16")]
+        {
+            self.explicit_cadence = None;
+            self.explicit_block_us = crate::explicit_frame::cadence::BLOCK_US;
+            self.explicit_slot_us = SLOT_US;
+        }
         self.state = crate::transport::TransferState::Ready;
         Ok(())
     }
@@ -740,6 +822,14 @@ impl ExplicitOpticalScan for ScanSlot<'_> {
 
     fn optical_begin_session(&mut self) -> Result<(), ScanError> {
         self.active()?.optical_begin_session_scan()
+    }
+
+    #[cfg(feature = "compact-native16")]
+    fn optical_begin_session_cadence(
+        &mut self,
+        cadence: crate::explicit_frame::cadence::ImageCadence,
+    ) -> Result<(), ScanError> {
+        self.active()?.optical_begin_session_cadence_scan(cadence)
     }
 
     fn optical_begin_frame(&mut self) -> Result<(), ScanError> {

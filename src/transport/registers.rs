@@ -299,3 +299,10 @@ impl DetachedScan<'_> {
 
 #[allow(unsafe_code)]
 mod explicit;
+
+#[cfg(feature = "compact-native16")]
+#[allow(unsafe_code)]
+mod native;
+
+#[cfg(feature = "compact-native16")]
+pub(crate) use native::NativeError;
