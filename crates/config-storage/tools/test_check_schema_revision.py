@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
+from unittest.mock import patch
 
-from check_schema_revision import check_new_schema, check_schema
+from check_schema_revision import check_new_schema, check_schema, find_base_schema
 
 PROTO = """syntax = "proto3";
 message StoredSettings {
@@ -119,6 +120,14 @@ class SchemaRevisionTests(unittest.TestCase):
     def test_revision_drop_rejected(self):
         with self.assertRaises(ValueError):
             self.check(lib=LIB.replace("= 1;", "= 0;"))
+
+    def test_relocated_schema_uses_legacy_base(self):
+        with patch("check_schema_revision.git_show_optional", side_effect=[None, PROTO]) as show:
+            self.assertEqual(find_base_schema(".", "base", "crates/config-storage"), ("apps/config-storage", PROTO))
+            self.assertEqual(show.call_count, 2)
+        with patch("check_schema_revision.git_show_optional", return_value=PROTO) as show:
+            self.assertEqual(find_base_schema(".", "base", "crates/config-storage"), ("crates/config-storage", PROTO))
+            self.assertEqual(show.call_count, 1)
 
     def test_new_schema(self):
         report = check_new_schema(PROTO, LIB, BUILD)

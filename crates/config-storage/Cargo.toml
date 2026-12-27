@@ -1,0 +1,30 @@
+[package]
+name = "inkplate-config-storage"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# Standalone reusable library: no HAL, board, radio or BSP dependency.
+[workspace]
+
+[dependencies]
+embedded-storage = "0.3"
+embedded-storage-async = "0.4"
+embassy-embedded-hal = { version = "=0.6.0", default-features = false }
+embassy-futures = "0.1"
+sequential-storage = { version = "=8.0.2", default-features = false }
+heapless = "0.9"
+micropb = { version = "=0.7.0", default-features = false, features = ["encode", "decode", "enable-64bit", "nesting-limit", "container-heapless-0-9"] }
+
+[build-dependencies]
+micropb-gen = { version = "=0.7.0", default-features = false }
+
+[profile.release]
+opt-level = 2
+debug = true
+lto = "fat"
+codegen-units = 1
+
+[profile.dev]
+opt-level = 2

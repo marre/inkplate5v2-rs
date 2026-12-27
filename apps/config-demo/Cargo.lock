@@ -863,6 +863,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkplate-config-demo"
+version = "0.1.0"
+dependencies = [
+ "esp-bootloader-esp-idf",
+ "esp-hal",
+ "heapless",
+ "inkplate-config-storage",
+]
+
+[[package]]
 name = "inkplate-config-storage"
 version = "0.1.0"
 dependencies = [
@@ -870,8 +880,6 @@ dependencies = [
  "embassy-futures",
  "embedded-storage",
  "embedded-storage-async",
- "esp-bootloader-esp-idf",
- "esp-hal",
  "heapless",
  "micropb",
  "micropb-gen",
