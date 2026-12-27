@@ -1234,9 +1234,12 @@ impl<'d> DetachedScan<'d> {
             cl_before_disconnect: probe.counts().cl,
             ..NativeReleaseReport::default()
         };
+        probe.resume_cl();
         self.pins.cl.set_low();
         OutputSignal::I2S1O_BCK.disconnect_from(&self.pins.cl);
+        Delay::new().delay_micros(1);
         release.handover_high = self.pins.cl.is_high();
+        probe.pause();
         release.cl_after_disconnect = probe.counts().cl;
         detach_native_pin(&mut self.pins.sph, OutputSignal::I2S1O_DATA_16);
         for (pin, signal) in self.pins.data.iter_mut().zip(NATIVE_DATA) {

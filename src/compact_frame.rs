@@ -184,6 +184,45 @@ pub(crate) fn reference_native16(
     Some(())
 }
 
+pub(crate) fn attribution_checksum(row: &[u8; ROW_BYTES]) -> u32 {
+    let mut acc = 0u32;
+    for chunk in row.as_chunks::<4>().0 {
+        acc = acc.wrapping_add(u32::from_le_bytes(*chunk)).rotate_left(7);
+    }
+    acc
+}
+
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+#[allow(unsafe_code)]
+pub(crate) unsafe fn attribution_checksum_aligned(row: *const u8) -> u32 {
+    // SAFETY: caller supplies a valid, initialized pointer to ROW_BYTES bytes,
+    // aligned to four bytes; each u32 read stays inside that immutable row and
+    // no reference or pointer escapes.
+    let mut acc = 0u32;
+    for index in 0..ROW_BYTES / 4 {
+        let word = u32::from_le(unsafe { core::ptr::read(row.add(index * 4).cast::<u32>()) });
+        acc = acc.wrapping_add(word).rotate_left(7);
+    }
+    acc
+}
+
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+#[allow(unsafe_code)]
+pub(crate) unsafe fn attribution_copy_aligned(src: *const u8, dst: *mut u8) -> u32 {
+    // SAFETY: caller supplies valid initialized src and dst regions of
+    // ROW_BYTES bytes, both four-byte aligned and non-overlapping; each u32
+    // read/write stays inside those regions and neither pointer escapes.
+    let mut acc = 0u32;
+    for index in 0..ROW_BYTES / 4 {
+        let word = u32::from_le(unsafe { core::ptr::read(src.add(index * 4).cast::<u32>()) });
+        unsafe {
+            core::ptr::write(dst.add(index * 4).cast::<u32>(), word.to_le());
+        }
+        acc = acc.wrapping_add(word).rotate_left(7);
+    }
+    acc
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -418,6 +457,46 @@ mod tests {
             }
             assert_eq!(WIDTH, 1280);
             assert_eq!(DRIVE_ROW_BYTES, 320);
+        }
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn attribution_aligned_checksum_and_copy_match_safe_reference() {
+        #[repr(align(4))]
+        struct AlignedRow([u8; ROW_BYTES]);
+        let mut source = AlignedRow([0; ROW_BYTES]);
+        let mut dest = AlignedRow([0; ROW_BYTES]);
+        for pattern in [0x00u8, 0xff, 0xaa, 0x55] {
+            source.0.fill(pattern);
+            for (index, byte) in source.0.iter_mut().enumerate() {
+                *byte = byte.wrapping_add((index as u8).wrapping_mul(37));
+            }
+            let expected = attribution_checksum(&source.0);
+            let checksum = unsafe { attribution_checksum_aligned(source.0.as_ptr()) };
+            assert_eq!(checksum, expected);
+            dest.0.fill(0xcc);
+            let copied =
+                unsafe { attribution_copy_aligned(source.0.as_ptr(), dest.0.as_mut_ptr()) };
+            assert_eq!(copied, expected);
+            assert_eq!(dest.0, source.0);
+        }
+        let mut bytes = vec![0; FRAME_BYTES];
+        let mut fb = Framebuffer::new(&mut bytes).unwrap();
+        crate::cycle_pattern::draw(&mut fb, true);
+        for row in fb.as_frame().as_bytes().as_chunks::<ROW_BYTES>().0 {
+            source.0.copy_from_slice(row);
+            let expected = attribution_checksum(&source.0);
+            assert_eq!(
+                unsafe { attribution_checksum_aligned(source.0.as_ptr()) },
+                expected
+            );
+            dest.0.fill(0);
+            assert_eq!(
+                unsafe { attribution_copy_aligned(source.0.as_ptr(), dest.0.as_mut_ptr()) },
+                expected
+            );
+            assert_eq!(dest.0, source.0);
         }
     }
 }

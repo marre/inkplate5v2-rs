@@ -13,6 +13,7 @@ use embedded_hal::{delay::DelayNs, i2c::I2c};
 
 pub(crate) trait NativeLogicProbe {
     fn begin(&mut self);
+    fn resume_cl(&mut self);
     fn pause(&mut self);
     fn disconnect(&mut self);
     fn counts(&self) -> PadCountValues;

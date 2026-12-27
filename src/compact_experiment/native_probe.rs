@@ -53,6 +53,10 @@ impl NativeLogicProbe for NativePadCounters<'_> {
         }
     }
 
+    fn resume_cl(&mut self) {
+        self.cl.resume();
+    }
+
     fn pause(&mut self) {
         for unit in [
             &self.sph_low,

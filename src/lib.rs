@@ -33,7 +33,10 @@ pub use board::Native16LogicFailure;
 
 #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
 #[doc(hidden)]
-pub use compact_experiment::NativePadCounters;
+pub use compact_experiment::{
+    NativePadCounters, PsramAttributionError, PsramControl, PsramControlStat,
+    psram_attribution_benchmark,
+};
 
 #[cfg(feature = "compact-native16")]
 #[doc(hidden)]

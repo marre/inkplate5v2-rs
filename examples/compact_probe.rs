@@ -18,7 +18,7 @@ use esp_hal::{
 use inkplate5v2::{
     BoardResources, BoardState, CompactBenchStat, FRAME_BYTES, Framebuffer, Inkplate5V2,
     NativeClock, NativeLogicStage, NativePadCounters, NativeRowCaseReport, NativeTimingStat,
-    PgoodInterruptResources, ReducedFillerTarget, producer_benchmark,
+    PgoodInterruptResources, ReducedFillerTarget, producer_benchmark, psram_attribution_benchmark,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -258,7 +258,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72"
+        "Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72"
     );
 
     let mut line = [0u8; 32];
@@ -281,6 +281,58 @@ fn main() -> ! {
                     let _ = writeln!(serial, "Invalid command");
                 } else if len != 0 {
                     let command = &line[..len];
+                    macro_rules! psram_bench {
+                        ($rotation:expr) => {{
+                            if board.state() != BoardState::Idle {
+                                let _ = writeln!(
+                                    serial,
+                                    "Rejected: state={:?}; reset required",
+                                    board.state()
+                                );
+                            } else {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, false);
+                                let start = Instant::now();
+                                let result = psram_attribution_benchmark(
+                                    fb.as_frame(),
+                                    $rotation,
+                                    &mut |stat| {
+                                        let _ = writeln!(
+                                            serial,
+                                            "Psram control={:?} rotation={} rows={} row_sum_cycles={} row_elapsed_us={} wall_cycles={} wall_us={} mean_cycles={} p50_cycles={} p95_cycles={} p99_cycles={} max_cycles={} lut_setup_cycles={} staging_cycles={} source_bytes={} cold_after_draw={} validated={} cpu_hz={}",
+                                            stat.control,
+                                            stat.rotation,
+                                            stat.rows,
+                                            stat.row_cycles_sum,
+                                            stat.row_elapsed_us,
+                                            stat.wall_cycles,
+                                            stat.wall_us,
+                                            stat.mean_cycles,
+                                            stat.p50_cycles,
+                                            stat.p95_cycles,
+                                            stat.p99_cycles,
+                                            stat.max_cycles,
+                                            stat.lut_setup_cycles,
+                                            stat.staging_cycles,
+                                            stat.source_bytes,
+                                            stat.cold_after_draw,
+                                            stat.validated,
+                                            stat.cpu_hz
+                                        );
+                                    },
+                                );
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Psram result: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }};
+                    }
                     macro_rules! logic_command {
                         ($stage:expr, $inverted:expr) => {{
                             if board.state() != BoardState::Idle {
@@ -311,6 +363,9 @@ fn main() -> ! {
                         }};
                     }
                     match command {
+                        b"BENCH PSRAM 0" => psram_bench!(0),
+                        b"BENCH PSRAM 1" => psram_bench!(1),
+                        b"BENCH PSRAM 2" => psram_bench!(2),
                         b"ARM NATIVE16 LOGIC NORMAL 1" => {
                             logic_command!(NativeLogicStage::One, false)
                         }
