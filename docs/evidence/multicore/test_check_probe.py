@@ -85,6 +85,25 @@ class ProbeLogTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     parse(bad)
 
+    def test_bounded_mode_progress_units(self):
+        bounded = DUAL.replace("Mode=Stress", "Mode=Bounded").replace(
+            "APP work=6 shared_checks=6 renders=0 render_max_cycles=0",
+            "APP work=6 shared_checks=6 renders=6 render_max_cycles=24000",
+        ).replace(
+            "APP passes=6 chunks=3072 max_cycles=24000 histogram=[3072, 0, 0, 0, 0, 0]",
+            "APP passes=6 chunks=0 max_cycles=0 histogram=[0, 0, 0, 0, 0, 0]",
+        )
+        row = parse(bounded)
+        self.assertEqual(row["app_work"], 6)
+        for bad in (
+            bounded.replace("APP work=6", "APP work=5"),
+            bounded.replace("shared_checks=6", "shared_checks=5"),
+            bounded.replace("chunks=0 max_cycles=0", "chunks=1 max_cycles=24000"),
+        ):
+            with self.subTest(log=bad):
+                with self.assertRaises(ValueError):
+                    parse(bad)
+
     def test_fault_fixtures(self):
         deadline = DUAL.replace("operation=Memory", "operation=Deadline").replace(
             "Completed:",
@@ -102,6 +121,40 @@ class ProbeLogTests(unittest.TestCase):
         self.assertEqual(parse(fixture)["fixture_edge_observe_us"], [10, 20])
         with self.assertRaises(ValueError):
             parse(fixture.replace("cleanup_verified: true", "cleanup_verified: false"))
+
+    def test_paced_report_and_phase_lines(self):
+        render = DUAL.replace("Mode=Stress", "Mode=Render").replace(
+            "APP work=6 shared_checks=6 renders=0 render_max_cycles=0",
+            "APP work=432 shared_checks=6 renders=6 render_max_cycles=24000",
+        ).replace("operation=Memory", "operation=Paced")
+        report = (
+            "Operation peer progress=864\n"
+            "Paced: Ok(ExplicitPacedReport { phases: 2, blocks: 60, windows: 12, elapsed_us: 60000000, "
+            "max_refill_us: 1620, min_margin_us: 250, max_late_us: 1, max_handoff_us: 194 }); "
+            "wall_us=60500000; frame_ok=true; shared_ok=true; shared_final_ok=true; "
+            "window_failed=false; sample_overflow=false\n"
+            "Paced APP windows=12 stored_progress=[72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72] "
+            "chunks_total=864 chunks_per_s=14\n"
+            "PACED phase=0 blocks=30 elapsed_us=30000000 max_refill_us=1600 min_margin_us=260 "
+            "max_late_us=1 max_handoff_us=190 pads=02/02/0a/0a/02\n"
+            "PACED phase=1 blocks=30 elapsed_us=30000000 max_refill_us=1620 min_margin_us=250 "
+            "max_late_us=1 max_handoff_us=194 pads=02/02/0a/0a/02\n"
+            "Operation elapsed_us=60500000 state=Faulted\n"
+        )
+        log = render.replace("Completed:", report + "Completed:")
+        row = parse(log)
+        self.assertEqual(row["paced"]["phases"], 2)
+        self.assertEqual(row["paced"]["app_chunks"], 864)
+        for bad in (
+            report.replace("phases: 2", "phases: 3"),
+            report.replace("min_margin_us: 250", "min_margin_us: 0"),
+            report.replace("pads=02/02/0a/0a/02", "pads=02/02/0a/0a/0a"),
+            report.replace("chunks_total=864", "chunks_total=863"),
+            report.replace("window_failed=false", "window_failed=true"),
+        ):
+            with self.subTest(log=bad):
+                with self.assertRaises(ValueError):
+                    parse(log.replace(report, bad))
 
     def test_soak_requires_all_windows(self):
         lines = []

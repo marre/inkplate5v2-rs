@@ -1,0 +1,6 @@
+base main: a09b7f6c71198fef667f4177fe8d6059270a2a54
+paced diagnostic ELF sha256: 0995f85d00a0bee6b44fc16371a826c956fa7eac4f21968e6dd2fff4764a1de0
+Cargo.lock sha256: bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe
+build: cargo +esp build --locked --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+board: Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash, MAC d0:ef:76:05:69:98, /dev/ttyUSB0
+toolchain: cargo +stable 1.100.1, +esp 1.100.0-nightly (860c29730 2026-11-16), espflash 4.7.0

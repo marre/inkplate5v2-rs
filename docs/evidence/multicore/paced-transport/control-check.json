@@ -1,0 +1,88 @@
+{
+  "scope": "digital diagnostic logs only, not hardware qualification",
+  "results": [
+    {
+      "mode": "Bounded",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2648966,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 736.6625,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.741666666666667,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app_passes": 52,
+      "app_work": 52,
+      "render_max_us": 1966.3958333333333,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 690805,
+      "operation_peer_progress": 6,
+      "logic": {
+        "min_margin_us": 213,
+        "max_refill_us": 1627,
+        "max_late_us": 1,
+        "max_handoff_us": 184
+      },
+      "file": "docs/evidence/multicore/paced-transport/logs/bounded-normal-lowhigh-1.log"
+    },
+    {
+      "mode": "Bounded",
+      "operation": "Invert",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2648966,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 736.6625,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.741666666666667,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app_passes": 52,
+      "app_work": 52,
+      "render_max_us": 1966.3958333333333,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 690806,
+      "operation_peer_progress": 6,
+      "logic": {
+        "min_margin_us": 213,
+        "max_refill_us": 1628,
+        "max_late_us": 1,
+        "max_handoff_us": 186
+      },
+      "file": "docs/evidence/multicore/paced-transport/logs/bounded-invert-lowhigh-1.log"
+    }
+  ],
+  "errors": []
+}

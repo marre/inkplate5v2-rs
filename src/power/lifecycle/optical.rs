@@ -60,6 +60,56 @@ pub struct ExplicitLogicReport {
 }
 
 #[cfg(any(test, feature = "diagnostics"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct PacedPhaseSample {
+    pub phase: u32,
+    pub blocks: u32,
+    pub elapsed_us: u32,
+    pub max_refill_us: u32,
+    pub min_margin_us: u32,
+    pub max_late_us: u32,
+    pub max_handoff_us: u32,
+    pub idle_pads: u8,
+    pub begin_pads: u8,
+    pub vertical_pads: u8,
+    pub handover_pads: u8,
+    pub rows_pads: u8,
+}
+
+#[cfg(any(test, feature = "diagnostics"))]
+impl PacedPhaseSample {
+    pub const EMPTY: Self = Self {
+        phase: 0,
+        blocks: 0,
+        elapsed_us: 0,
+        max_refill_us: 0,
+        min_margin_us: 0,
+        max_late_us: 0,
+        max_handoff_us: 0,
+        idle_pads: 0,
+        begin_pads: 0,
+        vertical_pads: 0,
+        handover_pads: 0,
+        rows_pads: 0,
+    };
+}
+
+#[cfg(any(test, feature = "diagnostics"))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct ExplicitPacedReport {
+    pub phases: u32,
+    pub blocks: u64,
+    pub windows: u32,
+    pub elapsed_us: u64,
+    pub max_refill_us: u64,
+    pub min_margin_us: u64,
+    pub max_late_us: u64,
+    pub max_handoff_us: u64,
+}
+
+#[cfg(any(test, feature = "diagnostics"))]
 #[derive(Debug)]
 pub(crate) enum ExplicitLogicError<I, T> {
     Start(OperationError<I, T>),
@@ -77,6 +127,7 @@ pub(crate) enum ExplicitLogicError<I, T> {
         actual: u8,
         cleanup: Cleanup<I, T>,
     },
+    WindowAbort(Cleanup<I, T>),
     Shutdown(Cleanup<I, T>),
 }
 
@@ -314,6 +365,152 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
         Ok(())
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn explicit_paced_transport<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        mut now_us: impl FnMut() -> u64,
+        duration_us: u64,
+        window_us: u64,
+        on_phase: &mut dyn FnMut(PacedPhaseSample),
+        on_window: &mut dyn FnMut() -> bool,
+    ) -> Result<ExplicitPacedReport, ExplicitLogicError<I::Error, T::Error>> {
+        if duration_us == 0 || window_us == 0 {
+            return Err(ExplicitLogicError::Start(OperationError::InvalidState(
+                State::Idle,
+            )));
+        }
+        self.logic_only_start(delay, &mut now_ms)?;
+        macro_rules! sample_checked {
+            ($stage:expr, $expected:expr) => {{
+                let actual = match self.scan.optical_sample_pads() {
+                    Ok(actual) => actual,
+                    Err(primary) => {
+                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                        return Err(ExplicitLogicError::Transport { primary, cleanup });
+                    }
+                };
+                if actual != $expected {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Pads {
+                        stage: $stage,
+                        expected: $expected,
+                        actual,
+                        cleanup,
+                    });
+                }
+                actual
+            }};
+        }
+        macro_rules! scan_step {
+            ($call:expr) => {{
+                if let Err(primary) = $call {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Transport { primary, cleanup });
+                }
+            }};
+        }
+        let start_us = now_us();
+        let mut next_window = start_us.saturating_add(window_us);
+        let mut report = ExplicitPacedReport {
+            min_margin_us: u64::MAX,
+            ..Default::default()
+        };
+        let mut phase = 0u32;
+        loop {
+            let phase_start = now_us();
+            let idle_pads = sample_checked!(0, 0x02);
+            scan_step!(self.scan.optical_begin_frame());
+            let begin_pads = sample_checked!(1, 0x02);
+            scan_step!(self.scan.optical_prepare_frame(frame, FrameStep::Image(0)));
+            for &step in timing::FRAME_START {
+                if !matches!(step, Step::Spv(_)) {
+                    scan_step!(self.scan.optical_direct_step(step));
+                }
+            }
+            let vertical_pads = sample_checked!(2, 0x0a);
+            scan_step!(self.scan.optical_end_vertical());
+            let handover_pads = sample_checked!(3, 0x0a);
+            let mut cycle = CycleReport {
+                min_margin_us: u64::MAX,
+                ..Default::default()
+            };
+            scan_step!(self.scan.optical_run_rows(
+                frame,
+                FrameStep::Image(0),
+                0,
+                &mut cycle,
+                &mut || false
+            ));
+            for &step in timing::FRAME_SETTLE {
+                scan_step!(self.scan.optical_direct_step(step));
+            }
+            let rows_pads = sample_checked!(4, 0x02);
+            if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                return Err(ExplicitLogicError::Logic { primary, cleanup });
+            }
+            let phase_end = now_us();
+            let active_elapsed = phase_end.saturating_sub(start_us);
+            let min_margin_us = if cycle.min_margin_us == u64::MAX {
+                0
+            } else {
+                cycle.min_margin_us
+            };
+            let clamp = |value: u64| value.min(u64::from(u32::MAX)) as u32;
+            on_phase(PacedPhaseSample {
+                phase,
+                blocks: clamp(cycle.blocks as u64),
+                elapsed_us: clamp(phase_end.saturating_sub(phase_start)),
+                max_refill_us: clamp(cycle.max_refill_us),
+                min_margin_us: clamp(min_margin_us),
+                max_late_us: clamp(cycle.max_late_us),
+                max_handoff_us: clamp(cycle.max_handoff_us),
+                idle_pads,
+                begin_pads,
+                vertical_pads,
+                handover_pads,
+                rows_pads,
+            });
+            report.phases = report.phases.saturating_add(1);
+            report.blocks = report.blocks.saturating_add(cycle.blocks as u64);
+            report.max_refill_us = report.max_refill_us.max(cycle.max_refill_us);
+            report.min_margin_us = report.min_margin_us.min(min_margin_us);
+            report.max_late_us = report.max_late_us.max(cycle.max_late_us);
+            report.max_handoff_us = report.max_handoff_us.max(cycle.max_handoff_us);
+            if phase_end >= next_window {
+                if !on_window() {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::WindowAbort(cleanup));
+                }
+                report.windows = report.windows.saturating_add(1);
+                next_window = next_window.saturating_add(window_us);
+            }
+            if active_elapsed >= duration_us {
+                report.elapsed_us = active_elapsed;
+                break;
+            }
+            phase = phase.saturating_add(1);
+        }
+        scan_step!(self.scan.optical_begin_frame());
+        let _second_begin_pads = sample_checked!(5, 0x02);
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+            return Err(ExplicitLogicError::Logic { primary, cleanup });
+        }
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+        if !cleanup.verified() {
+            return Err(ExplicitLogicError::Shutdown(cleanup));
+        }
+        if report.min_margin_us == u64::MAX {
+            report.min_margin_us = 0;
+        }
+        Ok(report)
     }
 
     #[cfg(any(test, feature = "diagnostics"))]
@@ -597,6 +794,7 @@ pub(crate) mod tests {
         transport_abort_on_irq: bool,
         signal_on_rows_supervision: Option<&'a Cell<bool>>,
         signal_on_begin_frame: Option<(usize, &'a Cell<bool>)>,
+        paced: bool,
     }
 
     impl<'a> MockOptical<'a> {
@@ -620,6 +818,7 @@ pub(crate) mod tests {
                 transport_abort_on_irq: false,
                 signal_on_rows_supervision: None,
                 signal_on_begin_frame: None,
+                paced: false,
             }
         }
     }
@@ -750,6 +949,12 @@ pub(crate) mod tests {
                 FrameStep::Uniform(_) => 1,
                 FrameStep::Image(_) => crate::HEIGHT / crate::explicit_frame::cadence::BLOCK_ROWS,
             };
+            if self.paced {
+                cycle.max_refill_us = 100;
+                cycle.min_margin_us = 50;
+                cycle.max_late_us = 1;
+                cycle.max_handoff_us = 100;
+            }
             Ok(())
         }
 
@@ -764,6 +969,14 @@ pub(crate) mod tests {
 
         fn optical_sample_pads(&mut self) -> Result<u8, Self::Error> {
             self.sample_calls += 1;
+            if self.paced {
+                let index = (self.sample_calls - 1) % 5;
+                return Ok(match index {
+                    0 | 1 | 4 => 0x02,
+                    2 | 3 => 0x0a,
+                    _ => 0xff,
+                });
+            }
             Ok(match self.sample_calls {
                 1 | 2 | 5 | 6 => 0x02,
                 3 | 4 => 0x0a,
@@ -994,6 +1207,125 @@ pub(crate) mod tests {
             c.explicit_logic_check(frame, &mut delay, || time.get())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn paced_transport_repeats_phases_and_ends_faulted_with_cleanup() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.scan.paced = true;
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        let tick = Cell::new(0u64);
+        let now_us = || {
+            tick.set(tick.get().saturating_add(150_000));
+            tick.get()
+        };
+        let mut phases = 0u32;
+        let mut pads_ok = true;
+        let mut on_phase = |sample: PacedPhaseSample| {
+            phases += 1;
+            pads_ok &= sample.blocks == 30
+                && sample.max_refill_us == 100
+                && sample.min_margin_us == 50
+                && sample.max_late_us == 1
+                && sample.max_handoff_us == 100
+                && sample.idle_pads == 0x02
+                && sample.begin_pads == 0x02
+                && sample.vertical_pads == 0x0a
+                && sample.handover_pads == 0x0a
+                && sample.rows_pads == 0x02;
+        };
+        let mut windows = 0u32;
+        let mut on_window = || {
+            windows += 1;
+            true
+        };
+        let report = c
+            .explicit_paced_transport(
+                frame,
+                &mut delay,
+                || time.get(),
+                now_us,
+                2_000_000,
+                500_000,
+                &mut on_phase,
+                &mut on_window,
+            )
+            .unwrap();
+        drop(on_phase);
+        drop(on_window);
+        assert!(report.phases > 1);
+        assert_eq!(report.phases, phases);
+        assert_eq!(report.blocks, u64::from(phases) * 30);
+        assert_eq!(report.windows, windows);
+        assert_eq!(report.max_refill_us, 100);
+        assert_eq!(report.min_margin_us, 50);
+        assert_eq!(report.max_late_us, 1);
+        assert_eq!(report.max_handoff_us, 100);
+        assert!(pads_ok);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.state(), State::Faulted);
+        assert!(
+            c.explicit_paced_transport(
+                frame,
+                &mut delay,
+                || time.get(),
+                || 0,
+                1,
+                1,
+                &mut |_| {},
+                &mut || true,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn paced_transport_window_abort_cleans_up_without_retry() {
+        let event = Cell::new(None);
+        let time = Cell::new(0u64);
+        let mut c = controller(&event);
+        c.scan.paced = true;
+        c.bus.forbid_bias = true;
+        c.bus.forbid_oe = true;
+        let mut delay = Delay(&time);
+        c.initialize(&mut delay, || time.get()).unwrap();
+        let bytes = frame_buffer();
+        let frame = Frame::from_bytes(&bytes).unwrap();
+        let tick = Cell::new(0u64);
+        let now_us = || {
+            tick.set(tick.get().saturating_add(150_000));
+            tick.get()
+        };
+        let mut windows = 0u32;
+        let error = c
+            .explicit_paced_transport(
+                frame,
+                &mut delay,
+                || time.get(),
+                now_us,
+                2_000_000,
+                500_000,
+                &mut |_| {},
+                &mut || {
+                    windows += 1;
+                    false
+                },
+            )
+            .unwrap_err();
+        match error {
+            ExplicitLogicError::WindowAbort(cleanup) => assert!(cleanup.verified()),
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(windows, 1);
+        assert_eq!(c.scan.quiesce_calls, 1);
+        assert_eq!(c.state(), State::Faulted);
     }
 
     #[test]

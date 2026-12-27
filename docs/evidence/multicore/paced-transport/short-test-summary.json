@@ -1,0 +1,173 @@
+{
+  "bounded-invert-lowhigh-1": {
+    "file": "bounded-invert-lowhigh-1.log",
+    "completed_ok": true,
+    "fail_marker": false,
+    "logic": {
+      "max_refill": 1628,
+      "margin": 213,
+      "late": 1,
+      "handoff": 186
+    },
+    "phase_lines": 0,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    }
+  },
+  "bounded-normal-lowhigh-1": {
+    "file": "bounded-normal-lowhigh-1.log",
+    "completed_ok": true,
+    "fail_marker": false,
+    "logic": {
+      "max_refill": 1627,
+      "margin": 213,
+      "late": 1,
+      "handoff": 184
+    },
+    "phase_lines": 0,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    }
+  },
+  "bounded-paced-lowhigh-invert-1": {
+    "file": "bounded-paced-lowhigh-invert-1.log",
+    "completed_ok": false,
+    "fail_marker": false,
+    "paced_failure": {
+      "block": 16,
+      "reason": "Handoff",
+      "us": 33940,
+      "late_us": 20
+    },
+    "phase_lines": 129,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    },
+    "phase_stats": {
+      "completed_phases": 129,
+      "completed_blocks": 3870,
+      "completed_phase_us": 9206554,
+      "max_refill_us": 1628,
+      "min_margin_us": 205,
+      "max_late_us": 3,
+      "max_handoff_us": 188
+    }
+  },
+  "bounded-paced-lowhigh-invert-2": {
+    "file": "bounded-paced-lowhigh-invert-2.log",
+    "completed_ok": false,
+    "fail_marker": false,
+    "paced_failure": {
+      "block": 28,
+      "reason": "Handoff",
+      "us": 59377,
+      "late_us": 17
+    },
+    "phase_lines": 20,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    },
+    "phase_stats": {
+      "completed_phases": 20,
+      "completed_blocks": 600,
+      "completed_phase_us": 1427153,
+      "max_refill_us": 1628,
+      "min_margin_us": 206,
+      "max_late_us": 1,
+      "max_handoff_us": 186
+    }
+  },
+  "bounded-paced-lowhigh-normal-1": {
+    "file": "bounded-paced-lowhigh-normal-1.log",
+    "completed_ok": false,
+    "fail_marker": false,
+    "paced_failure": {
+      "block": 27,
+      "reason": "Handoff",
+      "us": 57257,
+      "late_us": 17
+    },
+    "phase_lines": 188,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    },
+    "phase_stats": {
+      "completed_phases": 188,
+      "completed_blocks": 5640,
+      "completed_phase_us": 13417382,
+      "max_refill_us": 1629,
+      "min_margin_us": 206,
+      "max_late_us": 7,
+      "max_handoff_us": 191
+    }
+  },
+  "bounded-paced-lowhigh-normal-2": {
+    "file": "bounded-paced-lowhigh-normal-2.log",
+    "completed_ok": false,
+    "fail_marker": false,
+    "paced_failure": {
+      "block": 23,
+      "reason": "Handoff",
+      "us": 48771,
+      "late_us": 11
+    },
+    "phase_lines": 35,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 4738,
+      "over_20us": 0,
+      "over_250us": 0
+    },
+    "phase_stats": {
+      "completed_phases": 35,
+      "completed_blocks": 1050,
+      "completed_phase_us": 2497735,
+      "max_refill_us": 1628,
+      "min_margin_us": 207,
+      "max_late_us": 2,
+      "max_handoff_us": 186
+    }
+  },
+  "render-paced-lowhigh-1": {
+    "file": "render-paced-lowhigh-1.log",
+    "completed_ok": false,
+    "fail_marker": false,
+    "paced_failure": {
+      "block": 1,
+      "reason": "Handoff",
+      "us": 2140,
+      "late_us": 20
+    },
+    "phase_lines": 2,
+    "hal_map_episodes": 50,
+    "gap": {
+      "max_cycles": 5538,
+      "over_20us": 4,
+      "over_250us": 0
+    },
+    "phase_stats": {
+      "completed_phases": 2,
+      "completed_blocks": 60,
+      "completed_phase_us": 142484,
+      "max_refill_us": 1674,
+      "min_margin_us": 209,
+      "max_late_us": 1,
+      "max_handoff_us": 185
+    }
+  }
+}

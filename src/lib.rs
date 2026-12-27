@@ -45,7 +45,9 @@ pub use explicit_frame::cadence::CycleReport;
 pub use explicit_frame::{PRODUCER_BLOCKS, ProducerProfileSample};
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
-pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
+pub use power::lifecycle::optical::{
+    ExplicitLogicReport, ExplicitPacedReport, ExplicitRefreshReport, PacedPhaseSample,
+};
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 pub use power::supervision::SupervisionReport;

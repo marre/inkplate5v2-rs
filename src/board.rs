@@ -324,6 +324,38 @@ impl<'d> Display<'_, 'd> {
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
+    /// Diagnostics-only panel-off repeated paced image transport. Repeats the
+    /// production image phase cadence with APP running concurrently, calls
+    /// `on_window` at verified window boundaries, aborts on first failure and
+    /// always ends Faulted with checked cleanup. Never enables bias/OE/GMODE/
+    /// SPV. The caller must only supply a reporting/feed callback for
+    /// panel-off checks.
+    #[cfg(feature = "diagnostics")]
+    pub fn explicit_paced_transport(
+        &mut self,
+        frame: Frame<'_>,
+        duration_ms: u64,
+        window_ms: u64,
+        on_phase: &mut dyn FnMut(crate::PacedPhaseSample),
+        on_window: &mut dyn FnMut() -> bool,
+    ) -> Result<crate::ExplicitPacedReport, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        controller
+            .explicit_paced_transport(
+                frame,
+                &mut Delay::new(),
+                now_ms,
+                now_us,
+                duration_ms.saturating_mul(1_000),
+                window_ms.saturating_mul(1_000),
+                on_phase,
+                on_window,
+            )
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
     /// Diagnostics-only panel-off producer timing breakdown. Runs the
     /// explicit row producer sequentially without cadence starts or the
     /// production producer guard; always ends Faulted with checked cleanup.

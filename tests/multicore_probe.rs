@@ -4,9 +4,10 @@
 mod probe;
 
 use probe::{
-    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, PROFILE_PAIRS,
-    RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats,
-    command, progress_ok, sweep, verify, word,
+    BOUNDED_CHUNKS, BOUNDED_PAUSE_CYCLES, BOUNDED_ROWS_PER_CHUNK, CHUNK_WORDS, HALF_WORDS, Mapping,
+    Mode, Operation, PACED_DURATION_MS, PACED_MAX_PHASES, PACED_WINDOW_MS, PASSES, PRO_WORDS,
+    PROFILE_PAIRS, RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS,
+    SOAK_WINDOWS, Stats, checksum, command, progress_ok, sweep, verify, word,
 };
 
 #[test]
@@ -132,6 +133,44 @@ fn producer_commands_and_profile_parameters() {
     );
     assert_eq!(command(b"ARM SINGLE PRODUCER EVENODD"), None);
     assert_eq!(PROFILE_PAIRS, 6);
+}
+
+#[test]
+fn paced_commands_require_render_and_are_bounded() {
+    assert_eq!(
+        command(b"ARM RENDER PACED LOWHIGH"),
+        Some((Mode::Render, Operation::Paced, Mapping::LowHigh))
+    );
+    assert_eq!(
+        command(b"ARM RENDER PACED"),
+        Some((Mode::Render, Operation::Paced, Mapping::Evenodd))
+    );
+    assert_eq!(
+        command(b"ARM RENDER PACED_INVERT LOWHIGH"),
+        Some((Mode::Render, Operation::PacedInvert, Mapping::LowHigh))
+    );
+    assert_eq!(command(b"ARM IDLE PACED_INVERT"), None);
+    assert_eq!(
+        command(b"ARM BOUNDED PACED LOWHIGH"),
+        Some((Mode::Bounded, Operation::Paced, Mapping::LowHigh))
+    );
+    assert_eq!(
+        command(b"ARM BOUNDED PACED_INVERT LOWHIGH"),
+        Some((Mode::Bounded, Operation::PacedInvert, Mapping::LowHigh))
+    );
+    assert!(Mode::Bounded.active());
+    assert!(!progress_ok(Mode::Bounded, 1, 1));
+    assert_eq!(command(b"ARM SINGLE PACED"), None);
+    assert_eq!(command(b"ARM IDLE PACED LOWHIGH"), None);
+    assert_eq!(command(b"ARM STRESS PACED LOWHIGH"), None);
+    assert_eq!(command(b"ARM RENDER PACED LOWHIGH EXTRA"), None);
+    assert_eq!(PACED_DURATION_MS, 60_000);
+    assert_eq!(PACED_WINDOW_MS, 5_000);
+    assert_eq!(PACED_MAX_PHASES, 1024);
+    assert_eq!(BOUNDED_ROWS_PER_CHUNK, 1);
+    assert_eq!(BOUNDED_CHUNKS, 720);
+    assert_eq!(BOUNDED_PAUSE_CYCLES, 24_000_000);
+    assert_eq!(checksum(b"abc"), 0xe71fa2190541574b);
 }
 
 #[test]

@@ -27,12 +27,13 @@ use esp_hal::{
 };
 use inkplate5v2::{
     BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PRODUCER_BLOCKS,
-    PgoodInterruptResources, ProducerProfileSample, ROW_BYTES,
+    PacedPhaseSample, PgoodInterruptResources, ProducerProfileSample, ROW_BYTES,
 };
 use probe::{
-    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, PROFILE_PAIRS, RENDER_CHUNKS,
-    RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
-    sweep, verify, word,
+    BOUNDED_CHUNKS, BOUNDED_PAUSE_CYCLES, BOUNDED_ROWS_PER_CHUNK, HALF_WORDS, Mapping, Mode,
+    Operation, PACED_DURATION_MS, PACED_MAX_PHASES, PACED_WINDOW_MS, PASSES, PRO_WORDS,
+    PROFILE_PAIRS, RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS,
+    SOAK_WINDOWS, Stats, checksum, command, progress_ok, sweep, verify, word,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -56,6 +57,8 @@ static APP_MASK: AtomicU32 = AtomicU32::new(0);
 static APP_MAX: AtomicU32 = AtomicU32::new(0);
 static APP_CHUNKS: AtomicU32 = AtomicU32::new(0);
 static APP_HIST: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
+static mut PACED_SAMPLES: [PacedPhaseSample; PACED_MAX_PHASES] =
+    [PacedPhaseSample::EMPTY; PACED_MAX_PHASES];
 
 #[panic_handler]
 fn panic(_info: &PanicInfo<'_>) -> ! {
@@ -199,12 +202,28 @@ fn interrupt_batch(irq: &SoftwareInterrupt<'_, 2>) -> bool {
     true
 }
 
-fn render(data: &mut [u32], epoch: u32) -> bool {
+#[esp_hal::ram]
+fn spin_cycles(limit: u32) {
+    let start = cycles();
+    while cycles().wrapping_sub(start) < limit {
+        core::hint::spin_loop();
+    }
+}
+
+#[inline(never)]
+fn render_with(
+    data: &mut [u32],
+    epoch: u32,
+    rows_per_chunk: usize,
+    pause_cycles: u32,
+    shared: Option<&[u32]>,
+) -> bool {
     let start = cycles();
     let inverted = epoch & 1 != 0;
-    for chunk in 0..RENDER_CHUNKS {
-        let y_start = chunk * RENDER_ROWS_PER_CHUNK;
-        let y_end = y_start + RENDER_ROWS_PER_CHUNK;
+    let chunks = inkplate5v2::HEIGHT / rows_per_chunk;
+    for chunk in 0..chunks {
+        let y_start = chunk * rows_per_chunk;
+        let y_end = y_start + rows_per_chunk;
         let byte_start = y_start * ROW_BYTES;
         let byte_end = y_end * ROW_BYTES;
         {
@@ -234,9 +253,66 @@ fn render(data: &mut [u32], epoch: u32) -> bool {
             unsafe { core::ptr::write_volatile(value, word(HALF_WORDS + word_start + i, epoch)) };
         }
         APP_PROGRESS.fetch_add(1, Ordering::Release);
+        if let Some(shared) = shared {
+            let start_word = chunk * shared.len() / chunks;
+            let end_word = (chunk + 1) * shared.len() / chunks;
+            if end_word > start_word
+                && verify(&shared[start_word..end_word], PRO_WORDS + start_word, 0).is_err()
+            {
+                return false;
+            }
+        }
+        if pause_cycles != 0 && chunk + 1 < chunks {
+            spin_cycles(pause_cycles);
+        }
     }
     APP_RENDER_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
     APP_RENDER_COUNT.fetch_add(1, Ordering::Relaxed);
+    true
+}
+
+fn render(data: &mut [u32], epoch: u32) -> bool {
+    debug_assert_eq!(inkplate5v2::HEIGHT / RENDER_ROWS_PER_CHUNK, RENDER_CHUNKS);
+    render_with(data, epoch, RENDER_ROWS_PER_CHUNK, 0, None)
+}
+
+fn bounded_row(data: &mut [u32], row: usize, shared: &[u32]) -> bool {
+    debug_assert_eq!(inkplate5v2::HEIGHT / BOUNDED_ROWS_PER_CHUNK, BOUNDED_CHUNKS);
+    let y_start = row * BOUNDED_ROWS_PER_CHUNK;
+    let y_end = y_start + BOUNDED_ROWS_PER_CHUNK;
+    let byte_start = y_start * ROW_BYTES;
+    let byte_end = y_end * ROW_BYTES;
+    {
+        // SAFETY: aligned initialized words are exclusively borrowed for the
+        // byte view, then restored before the word restoration.
+        let bytes =
+            unsafe { core::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), FRAME_BYTES) };
+        let mut fb = Framebuffer::new(bytes).unwrap();
+        pattern::draw_rows(&mut fb, false, y_start, y_end);
+        for i in byte_start..byte_end {
+            let y = i / ROW_BYTES;
+            let x = i % ROW_BYTES * 2;
+            let expected = pattern::shade(x, y) << 4 | pattern::shade(x + 1, y);
+            // SAFETY: byte points to initialized, exclusively owned storage.
+            if unsafe { core::ptr::read_volatile(&fb.as_bytes()[i]) } != expected {
+                return false;
+            }
+        }
+    }
+    let start_word = row * shared.len() / BOUNDED_CHUNKS;
+    let end_word = (row + 1) * shared.len() / BOUNDED_CHUNKS;
+    if end_word > start_word
+        && verify(&shared[start_word..end_word], PRO_WORDS + start_word, 0).is_err()
+    {
+        return false;
+    }
+    let word_start = byte_start / 4;
+    let word_end = byte_end / 4;
+    for (i, value) in data[word_start..word_end].iter_mut().enumerate() {
+        // SAFETY: exclusive initialized word, after the byte borrow ended.
+        unsafe { core::ptr::write_volatile(value, word(HALF_WORDS + word_start + i, 0)) };
+    }
+    APP_PROGRESS.fetch_add(1, Ordering::Release);
     true
 }
 
@@ -257,29 +333,49 @@ fn peer(mode: Mode, mut irq: SoftwareInterrupt<'static, 2>) -> ! {
         // it does not overlap either CPU's mutable test region.
         let shared = unsafe { core::slice::from_raw_parts(ptr.sub(SHARED_WORDS), SHARED_WORDS) };
         let mut epoch = 0u32;
-        // First pass verifies PRO -> APP visibility in every dual-core mode.
-        loop {
-            if sweep(data, HALF_WORDS, epoch, &mut stats, cycles).is_err() {
-                FAILED.store(true, Ordering::Release);
-                break;
-            }
-            epoch = epoch.wrapping_add(1);
-            EPOCH.store(epoch, Ordering::Release);
-            if verify(shared, PRO_WORDS, 0).is_err() {
-                FAILED.store(true, Ordering::Release);
-                break;
-            }
-            APP_SHARED_COUNT.fetch_add(1, Ordering::Relaxed);
-            if mode == Mode::Render && !render(data, epoch) {
-                FAILED.store(true, Ordering::Release);
-                break;
-            }
-            if mode != Mode::Render {
-                APP_PROGRESS.fetch_add(1, Ordering::Release);
-            }
+        if mode == Mode::Bounded {
             READY.store(true, Ordering::Release);
-            if !matches!(mode, Mode::Stress | Mode::Render) || STOP.load(Ordering::Acquire) {
-                break;
+            let mut row = 0usize;
+            loop {
+                if STOP.load(Ordering::Acquire) {
+                    break;
+                }
+                let start = cycles();
+                if !bounded_row(data, row, shared) {
+                    FAILED.store(true, Ordering::Release);
+                    break;
+                }
+                APP_RENDER_MAX.fetch_max(cycles().wrapping_sub(start), Ordering::Relaxed);
+                APP_RENDER_COUNT.fetch_add(1, Ordering::Relaxed);
+                APP_SHARED_COUNT.fetch_add(1, Ordering::Relaxed);
+                spin_cycles(BOUNDED_PAUSE_CYCLES);
+                row = (row + 1) % BOUNDED_CHUNKS;
+            }
+        } else {
+            // First pass verifies PRO -> APP visibility in every other dual-core mode.
+            loop {
+                if sweep(data, HALF_WORDS, epoch, &mut stats, cycles).is_err() {
+                    FAILED.store(true, Ordering::Release);
+                    break;
+                }
+                epoch = epoch.wrapping_add(1);
+                EPOCH.store(epoch, Ordering::Release);
+                if verify(shared, PRO_WORDS, 0).is_err() {
+                    FAILED.store(true, Ordering::Release);
+                    break;
+                }
+                APP_SHARED_COUNT.fetch_add(1, Ordering::Relaxed);
+                if mode == Mode::Render && !render(data, epoch) {
+                    FAILED.store(true, Ordering::Release);
+                    break;
+                }
+                if mode != Mode::Render {
+                    APP_PROGRESS.fetch_add(1, Ordering::Release);
+                }
+                READY.store(true, Ordering::Release);
+                if !matches!(mode, Mode::Stress | Mode::Render) || STOP.load(Ordering::Acquire) {
+                    break;
+                }
             }
         }
     }
@@ -717,7 +813,10 @@ fn main() -> ! {
         // the prior word slice is out of scope and APP cannot access this half.
         let region = unsafe { core::slice::from_raw_parts_mut(ptr.cast::<u8>(), FRAME_BYTES) };
         let mut fb = Framebuffer::new(region).unwrap();
-        pattern::draw(&mut fb, operation == Operation::Invert);
+        pattern::draw(
+            &mut fb,
+            matches!(operation, Operation::Invert | Operation::PacedInvert),
+        );
         let before = APP_PROGRESS.load(Ordering::Acquire);
         let start = Instant::now();
         if operation == Operation::Fixture {
@@ -747,6 +846,131 @@ fn main() -> ! {
                 after.wrapping_sub(before)
             );
             let _ = writeln!(serial, "Deadline: {result:?}; verified={verified}");
+        } else if matches!(operation, Operation::Paced | Operation::PacedInvert) {
+            let frame_before = checksum(fb.as_bytes());
+            let mut received = 0usize;
+            let mut window_progress = [0u32; 16];
+            let mut windows = 0usize;
+            let mut last_progress = before;
+            let mut shared_ok = true;
+            let mut window_failed = false;
+            let mut sample_overflow = false;
+            let result = {
+                let samples_ptr = core::ptr::addr_of_mut!(PACED_SAMPLES);
+                let mut on_phase = |sample: PacedPhaseSample| {
+                    let index = sample.phase as usize;
+                    if index < PACED_MAX_PHASES {
+                        // SAFETY: the probe owns the static buffer and the
+                        // callback runs synchronously on PRO; each index is written once.
+                        unsafe {
+                            (*samples_ptr)[index] = sample;
+                        }
+                        received = received.max(index + 1);
+                    } else {
+                        sample_overflow = true;
+                    }
+                };
+                let mut on_window = || -> bool {
+                    if FAILED.load(Ordering::Acquire) {
+                        window_failed = true;
+                        return false;
+                    }
+                    let progress = APP_PROGRESS.load(Ordering::Acquire);
+                    if progress == last_progress {
+                        window_failed = true;
+                        return false;
+                    }
+                    let delta = progress.wrapping_sub(last_progress);
+                    if windows < window_progress.len() {
+                        window_progress[windows] = delta;
+                    }
+                    windows += 1;
+                    last_progress = progress;
+                    // SAFETY: this region is immutable after publication and APP only reads it.
+                    let shared =
+                        unsafe { core::slice::from_raw_parts(ptr.add(PRO_WORDS), SHARED_WORDS) };
+                    if verify(shared, PRO_WORDS, 0).is_err() {
+                        shared_ok = false;
+                        window_failed = true;
+                        return false;
+                    }
+                    rtc.rwdt.feed();
+                    true
+                };
+                board.display().explicit_paced_transport(
+                    fb.as_frame(),
+                    PACED_DURATION_MS,
+                    PACED_WINDOW_MS,
+                    &mut on_phase,
+                    &mut on_window,
+                )
+            };
+            let after = APP_PROGRESS.load(Ordering::Acquire);
+            let wall_us = start.elapsed().as_micros();
+            let frame_ok = checksum(fb.as_bytes()) == frame_before;
+            // SAFETY: shared region remains immutable and APP reads it concurrently.
+            let shared_final_ok = unsafe {
+                let shared = core::slice::from_raw_parts(ptr.add(PRO_WORDS), SHARED_WORDS);
+                verify(shared, PRO_WORDS, 0).is_ok()
+            };
+            operation_ok = result.as_ref().is_ok_and(|report| {
+                report.phases > 0
+                    && report.blocks > 0
+                    && report.windows > 0
+                    && report.min_margin_us > 0
+                    && report.min_margin_us != u64::MAX
+                    && report.max_late_us <= 20
+                    && report.max_handoff_us <= 250
+            }) && progress_ok(mode, before, after)
+                && frame_ok
+                && shared_ok
+                && shared_final_ok
+                && !sample_overflow
+                && !window_failed;
+            let _ = writeln!(
+                serial,
+                "Operation peer progress={}",
+                after.wrapping_sub(before)
+            );
+            let _ = writeln!(
+                serial,
+                "Paced: {result:?}; wall_us={wall_us}; frame_ok={frame_ok}; shared_ok={shared_ok}; shared_final_ok={shared_final_ok}; window_failed={window_failed}; sample_overflow={sample_overflow}"
+            );
+            let mut chunks = 0u32;
+            for index in 0..windows.min(window_progress.len()) {
+                chunks = chunks.wrapping_add(window_progress[index]);
+            }
+            let rate = if wall_us == 0 {
+                0
+            } else {
+                u64::from(chunks).saturating_mul(1_000_000) / wall_us
+            };
+            let _ = writeln!(
+                serial,
+                "Paced APP windows={windows} stored_progress={:?} chunks_total={chunks} chunks_per_s={rate}",
+                &window_progress[..windows.min(window_progress.len())]
+            );
+            // SAFETY: received entries were written by the synchronous callback above.
+            let samples = unsafe { &*core::ptr::addr_of!(PACED_SAMPLES) };
+            for index in 0..received {
+                let item = samples[index];
+                let _ = writeln!(
+                    serial,
+                    "PACED phase={} blocks={} elapsed_us={} max_refill_us={} min_margin_us={} max_late_us={} max_handoff_us={} pads={:02x}/{:02x}/{:02x}/{:02x}/{:02x}",
+                    item.phase,
+                    item.blocks,
+                    item.elapsed_us,
+                    item.max_refill_us,
+                    item.min_margin_us,
+                    item.max_late_us,
+                    item.max_handoff_us,
+                    item.idle_pads,
+                    item.begin_pads,
+                    item.vertical_pads,
+                    item.handover_pads,
+                    item.rows_pads,
+                );
+            }
         } else if operation == Operation::Producer {
             let mut buffered = [ProducerProfileSample::default(); PRODUCER_BLOCKS];
             let result = board.display().producer_profile(
@@ -817,7 +1041,11 @@ fn main() -> ! {
     let _ = writeln!(
         serial,
         "APP passes after operation={}",
-        EPOCH.load(Ordering::Acquire)
+        if mode == Mode::Bounded {
+            APP_SHARED_COUNT.load(Ordering::Acquire)
+        } else {
+            EPOCH.load(Ordering::Acquire)
+        }
     );
     if mode != Mode::Single {
         STOP.store(true, Ordering::Release);
@@ -835,11 +1063,20 @@ fn main() -> ! {
             IRQ_COUNT.load(Ordering::Relaxed),
             IRQ_MAX.load(Ordering::Relaxed)
         );
-        let epoch = EPOCH.load(Ordering::Acquire);
+        let epoch = if mode == Mode::Bounded {
+            0
+        } else {
+            EPOCH.load(Ordering::Acquire)
+        };
+        let passes = if mode == Mode::Bounded {
+            APP_SHARED_COUNT.load(Ordering::Acquire)
+        } else {
+            epoch
+        };
         let hist = core::array::from_fn::<_, 6, _>(|i| APP_HIST[i].load(Ordering::Relaxed));
         let _ = writeln!(
             serial,
-            "APP passes={epoch} chunks={} max_cycles={} histogram={hist:?}",
+            "APP passes={passes} chunks={} max_cycles={} histogram={hist:?}",
             APP_CHUNKS.load(Ordering::Relaxed),
             APP_MAX.load(Ordering::Relaxed)
         );

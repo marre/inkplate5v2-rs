@@ -79,6 +79,7 @@ regions.
 | IDLE | Relinquish upper half, then spin |
 | STRESS | Repeated 2 MiB read/verify/write passes and shared-region reads |
 | RENDER | STRESS plus native demo chart draw, byte readback and restoration in its private framebuffer |
+| BOUNDED | Render-only one-row draw/readback/restore chunks with a 100 ms internal-RAM pause and distributed shared verification; no 2 MiB stress sweep |
 | CPU | Internal-RAM deterministic compute batches, no further PSRAM work |
 | IRQ | Approximately 1 kHz acknowledged APP software interrupts; no further PSRAM work |
 
@@ -220,6 +221,7 @@ panel physically detached when possible, start with:
 | Safe fixture (IRQ only; stock unattached P1.7 required) | ARM SINGLE FIXTURE / ARM STRESS FIXTURE |
 | Intentional producer-deadline rejection | ARM SINGLE DEADLINE / ARM STRESS DEADLINE |
 | Producer phase timing (diagnostics only; never a deadline pass) | ARM SINGLE PRODUCER / ARM IDLE PRODUCER / ARM CPU PRODUCER / ARM STRESS PRODUCER / ARM RENDER PRODUCER; add EVENODD/LOWHIGH for multicore modes |
+| Sustained paced transport diagnostic (bounded 60 s per boot; aborts on first failure) | ARM RENDER PACED / ARM RENDER PACED_INVERT / ARM BOUNDED PACED / ARM BOUNDED PACED_INVERT; add EVENODD/LOWHIGH. RENDER is unrestricted; BOUNDED is the separate render-only workload. |
 
 Run each memory configuration at least three fresh boots before proceeding.
 Repeat multicore commands with the LOWHIGH suffix only after the Evenodd
@@ -258,6 +260,13 @@ missing controls. Synthetic tests only exercise the checker; no synthetic
 record counts as hardware evidence. The checker cannot establish that a log
 was captured on the named ELF: preserve source/lock/ELF identities, raw
 serial files and operator notes separately.
+
+Paced transport logs use the standard checker only for completed runs; an
+aborted paced run is expected to report a guard failure and is retained as
+negative evidence with its phase samples and clean cleanup. Bounded phase
+samples report per-phase refill/minimum-margin/launch/handoff maxima and are
+checked against the report totals and production limits. The standard checker
+does not count aborted paced runs as passes.
 
 Producer logs use a separate analyzer (the standard checker does not accept
 the PRODUCER operation), which computes detailed mean/maximum/percentiles,
@@ -310,3 +319,23 @@ error is a pre-start bounded slot-wait overshoot, distinct from ProducerLate.
 No powered multicore test, sustained paced-load soak, contention envelope or
 throttled RENDER workload is claimed yet; #103/#108 gates and supported-mode
 status are unchanged.
+
+### Paced transport diagnostic increment (#124)
+
+Exact short-test evidence for the diagnostics-only paced transport and bounded
+render workload is recorded in
+[evidence/multicore/paced-transport](evidence/multicore/paced-transport/README.md).
+`ARM RENDER PACED` and `ARM BOUNDED PACED` repeat the exact production
+image-phase paced sequence for at most 60 s per boot, verify pads/logic each
+phase, check APP progress and shared integrity before feeding the RTC WDT at
+5 s windows, and abort on the first failure without retry. Bounded single-phase
+NORMAL/INVERT controls passed (`operation_ok=true`, max refill 1627-1628 us,
+min margin 213 us, max handoff 184-186 us). Unrestricted RENDER paced failed at
+block 1 and four bounded NORMAL/INVERT paced boots failed pre-start Handoff
+after 20-188 completed phases (lateness 11-20 us; completed-phase max refill
+1628-1629 us, min margin 205-207 us). The mandatory 50 Hz level-4 WDT handler
+is the identified blocker; an exploratory IRAM wait helper and the 100 ms
+bounded pause did not remove the overshoot. No five-minute sustained paced
+qualification was achieved, no guards were widened, and `#124`/`#103` remain
+open. `#108` remains blocked on the separate LowHigh qualification and powered
+authorization.
