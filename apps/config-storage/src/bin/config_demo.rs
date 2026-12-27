@@ -12,7 +12,11 @@ use esp_hal::{
     Blocking,
     delay::Delay,
     flash::{Config as FlashConfig, Flash, MultiCoreStrategy},
-    rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
+    rtc_cntl::{
+        Rtc, RwdtStage, RwdtStageAction,
+        sleep::{LowPower, RtcSleepConfig},
+        wakeup_cause,
+    },
     time::{Duration, Instant},
     uart::{Config as UartConfig, Uart},
 };
@@ -128,7 +132,7 @@ fn main() -> ! {
     let _ = writeln!(serial, "Config storage panel-off test: no automatic writes");
     let _ = writeln!(
         serial,
-        "Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET"
+        "Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET | ARM SLEEP <n>"
     );
 
     macro_rules! refuse {
@@ -202,6 +206,7 @@ fn main() -> ! {
         entry.len()
     );
 
+    let _ = writeln!(serial, "CONFIG WAKE {:?}", wakeup_cause());
     let mut reader = LineReader::new();
     loop {
         rtc.rwdt.feed();
@@ -232,7 +237,9 @@ fn main() -> ! {
                         );
                     }
                 }
-            } else if let Some(generation) = number(line, b"ARM CHECK ") {
+            } else if let Some(generation) =
+                number(line, b"ARM CHECK ").or_else(|| number(line, b"ARM SLEEP "))
+            {
                 let Some(expected) = dummy(generation) else {
                     let _ = writeln!(serial, "Rejected command");
                     continue;
@@ -240,6 +247,14 @@ fn main() -> ! {
                 let start = Instant::now();
                 match store.load() {
                     Ok(Some(loaded)) if loaded == expected => {
+                        if line.starts_with(b"ARM SLEEP ") {
+                            // Only after a complete matching load. No save on sleep or wake.
+                            let _ = writeln!(serial, "CONFIG SLEEP n={} timer_s=5", generation);
+                            delay.delay_millis(20);
+                            let mut power = LowPower::new(p.LPWR);
+                            power.set_wakeup_deadline(Instant::now() + Duration::from_secs(5));
+                            power.sleep_deep(RtcSleepConfig::deep());
+                        }
                         let _ = writeln!(
                             serial,
                             "CONFIG CHECK OK n={} elapsed_us={}",

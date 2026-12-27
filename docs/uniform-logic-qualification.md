@@ -1,5 +1,8 @@
 > **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
 
+Before flashing, apply the [mandatory layout check](testing.md#testing-and-hardware-validation).
+Historical commands that omit the partition table can destroy settings.
+
 # Explicit uniform logic-only qualification
 
 **Logic-only counts pass for 1, 2, 3, 4, 8, 16, 32 and 720 rows, and

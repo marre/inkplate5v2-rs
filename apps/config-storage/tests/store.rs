@@ -447,3 +447,15 @@ fn wrong_geometry_and_reset_verify() {
     store.reset().unwrap();
     assert!(store.load().unwrap().is_none());
 }
+
+#[test]
+fn repeated_clean_wake_loads_after_compaction_do_not_mutate_flash() {
+    let image = prepared(250);
+    for _ in 0..10 {
+        let mut flash = Flash::from_partition(&image);
+        assert!(store_load(&mut flash) == Some(settings(249)));
+        assert_eq!((flash.write_calls, flash.erase_calls), (0, 0));
+        assert_eq!(flash.partition(), image);
+        flash.assert_guards();
+    }
+}

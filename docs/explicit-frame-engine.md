@@ -1,4 +1,7 @@
 > **Archived experiment record.** This document describes a retired experiment; the implementation surface was removed in the consolidated driver. Evidence and rationale are retained; see [HISTORY.md](../HISTORY.md) and [docs/archive.md](archive.md).
+
+Before flashing, apply the [mandatory layout check](testing.md#testing-and-hardware-validation).
+Historical commands that omit the partition table can destroy settings.
 >
 > **Dependency note (issue #89 stage 1).** Measurements and source links
 > below were collected on esp-hal `7d89def`. The current dependency is

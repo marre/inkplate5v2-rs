@@ -70,17 +70,15 @@ espflash partition-table --to-binary apps/config-storage/partitions-4m.csv \
 espflash partition-table --to-csv /tmp/partitions-4m.bin
 espflash flash --port /dev/ttyUSB0 --baud 460800 --non-interactive \
   --partition-table apps/config-storage/partitions-4m.csv \
-  target/xtensa-esp32-none-elf/release/partition-probe
+  apps/config-storage/target/xtensa-esp32-none-elf/release/partition-probe
 ```
 
-All later flashing on a provisioned board must either preserve this layout
-with `--partition-table apps/config-storage/partitions-4m.csv` (for images
-that fit the reduced factory partition) or explicitly declare that the stock
-table and `ink_cfg` entry are being replaced. Existing demo/HIL flash commands
-that omit `--partition-table` use espflash's default table and therefore
-remove the settings entry and expand `factory` over the reserved tail. The
-offline HIL host tool does not open or flash a device; live HIL/flashing
-integration remains a separate gate. Never use erase-all for routine updates.
+For routine updates reject any unknown or incompatible live layout. A full
+ELF flash must pass `--partition-table apps/config-storage/partitions-4m.csv`.
+Omitting it restores the stock table and expands factory over settings.
+An application-only update (#110) must verify the installed layout first
+and stay inside the reduced factory slot. Never erase all or migrate layouts
+during a routine update.
 
 ## Panel-off storage test (`config-demo`)
 
@@ -92,7 +90,7 @@ automatically and no setting value or password is printed. The deterministic
 dummy generation `n` uses `test-*` fields and WiFi security `n % 3`.
 
 ```text
-Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET
+Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET | ARM SLEEP <n>
 ```
 
 - `ARM STATUS` loads and prints only `present=true`/`false` and elapsed time.
@@ -112,12 +110,46 @@ demo ELF, with operator visual acceptance, is in
 fail-closed other-core strategy. The bootloader region stages byte accesses
 through a 256-byte word-aligned DRAM buffer. No raw flash offsets in Store.
 
-## Remaining work
+## Wake and replacement acceptance (#120, #110)
 
-- Deep-sleep/wake, Wi-Fi/fetch/display integration and any provisioning wire
-  format; this example is storage-only and panel-off.
-- Physical supply-rail loss (device interruption used serial reset) and
-  concurrent radio/display flash-phase exclusion; host fault injection covers
-  interrupted writes/erases and interrupted reset.
-- Independent Codex review after final green CI; live HIL serial/flashing
-  integration remains its own gate.
+The new sleep path is unqualified. Use a reserved test board with verified
+panel isolation, explicit authorization, no other serial owner, no real
+credentials, radio off and APP dormant. Record source, toolchain, build
+commands, lock and both ELF hashes, board ID, watchdog/reset reasons, elapsed
+times and continuous UART logs. Stop on any unexpected output, missing wake,
+watchdog, mismatch or flash error. Never infer PMIC state from reset.
+
+1. Independently confirm 4 MiB plaintext flash and compare the current
+   0x8000 table (3072 bytes) byte-for-byte with the CSV conversion above.
+   Reject differences. Back up flash securely. Routine updates must keep
+   the table and fit factory (0x3ee000 bytes), including image padding.
+2. On disposable settings only, explicitly reset, confirm empty, then save
+   and check generation 119. Record the hash of the two settings sectors.
+3. Issue `ARM SLEEP 119`. Only a matching complete load may enter five-second
+   timer sleep. Require the sleep marker, deep-sleep ROM reset, CONFIG READY
+   and timer wake cause. Then explicitly issue `ARM CHECK 119` once during
+   startup before any other work. Boot stays inert because even a load can
+   repair flash. Repeat ten cycles and compare sector hashes after quiescence.
+   No ordinary wake calls save. Separately test a mismatched generation
+   on a fresh setup and require MISMATCH without sleep.
+4. Replace with the exact HIL image using the same table, restore config-demo
+   with that table, compare sector hashes and check 119. Keep manual resets
+   and flash operations separate from HIL sessions. Confirm no writes outside
+   the intended image/table ranges and no changes to NVS or PHY.
+5. Separately authorize physical supply interruption on disposable hardware
+   during save and compaction. After inspection and a fresh boot require the
+   entire prior or new generation. An interrupted reset has no erasure
+   guarantee. Only a separately authorized completed reset with all 8192
+   bytes verified erased establishes removal. Record worst transaction times
+   against the 30 s watchdog. Serial reset evidence does not cover rail loss.
+
+## SLPanel comparison
+
+Reviewed [SLPanel #16 store at a342747](https://github.com/marre/slpanel-rust/blob/a34274715c55b40a374a4ab37665dc774da473bf/crates/slpanel-firmware/src/store.rs)
+while still open. Both use a single uncached map snapshot, BlockingAsync,
+on-flash revision checks before replacement and fresh readback. SLPanel
+saves an empty model after verified erase. Inkplate leaves the key absent
+until explicit provisioning. Formats and revision numbers are independent.
+No implementation is shared. Recheck the final reviewed revision before
+closure. Application radio/display exclusion and integration remain outside
+this storage-only test. See [prior device evidence](../../docs/evidence/config-storage/README.md).
