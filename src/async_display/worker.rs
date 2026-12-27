@@ -336,6 +336,13 @@ mod target {
         }
     }
 
+    #[cfg(feature = "defmt")]
+    impl defmt::Format for WorkerRejected<'_> {
+        fn format(&self, f: defmt::Formatter<'_>) {
+            defmt::write!(f, "WorkerRejected {{ state: {} }}", self.state());
+        }
+    }
+
     pub struct DisplayWorker<'d, 's> {
         core: WorkerCore<'s, BoardI2c<'d>, BoardScan<'d>, BoardLine<'d>>,
     }

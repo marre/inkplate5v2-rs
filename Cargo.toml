@@ -11,13 +11,18 @@ publish = false
 [dependencies]
 embedded-hal = "1.0.0"
 embedded-graphics-core = { version = "0.4.1", default-features = false }
+defmt = { version = "=1.1.1", optional = true }
 
 [features]
 default = []
+# Formatting of BSP values only. HAL diagnostics/logger are application choices.
+defmt = ["dep:defmt"]
 # esp-hal/rt installs the classic-ESP32 cache-livelock workaround handler.
 esp32 = ["dep:esp-hal", "esp-hal/rt"]
 demo = ["esp32", "dep:esp-bootloader-esp-idf"]
 diagnostics = ["demo"]
+# Opt-in versioned serial identity/session for the diagnostics demo only.
+hil = ["diagnostics"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",

@@ -16,6 +16,7 @@ pub(crate) enum DeadlineReason {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct TransactionProfile {
     pub total: u32,
     pub power_up: u32,
@@ -102,6 +103,7 @@ pub(crate) enum ProfileEvent {
 
 #[cfg(any(test, feature = "diagnostics"))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct FrameProfile {
     pub frames: usize,
     pub rail_before_us: u64,
@@ -115,6 +117,7 @@ pub struct FrameProfile {
 
 #[cfg(any(test, feature = "diagnostics"))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct RefreshProfile {
     pub total_us: u64,
     pub power_up_us: u64,

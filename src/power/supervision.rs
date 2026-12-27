@@ -299,6 +299,7 @@ impl ConfigView {
 /// No event timestamps are emitted per row; failure evidence retains line
 /// cycles in `EventEvidence`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct SupervisionReport {
     pub mode_irq: bool,
     pub simple_scan: bool,

@@ -183,14 +183,14 @@ fn drive_to_idle<F: Future<Output = ()>>(
 
 fn poll_waiter_once<PendingFuture: Future>(future: PendingFuture) {
     let (waker, _) = test_waker();
-    let mut future = Box::pin(future);
+    let mut future = core::pin::pin!(future);
     let mut cx = Context::from_waker(&waker);
     assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
 }
 
 fn ready<F: Future>(future: F) -> F::Output {
     let (waker, _) = test_waker();
-    let mut future = Box::pin(future);
+    let mut future = core::pin::pin!(future);
     let mut cx = Context::from_waker(&waker);
     match future.as_mut().poll(&mut cx) {
         Poll::Ready(value) => value,
@@ -240,7 +240,7 @@ fn async_worker_matches_blocking_refresh_and_wait_sequence() {
 
     let id = client.submit_refresh(framebuffer(0x55)).expect("accepted");
     assert_ne!(id.get(), 0);
-    let mut waiter = Box::pin(client.wait_completion(id));
+    let mut waiter = core::pin::pin!(client.wait_completion(id));
     let mut waiter_cx = Context::from_waker(&waker);
     assert!(matches!(
         waiter.as_mut().poll(&mut waiter_cx),
@@ -504,7 +504,7 @@ fn overlapping_waiters_keep_independent_wakers_and_dropped_waiter_does_not_steal
     let (waker_b, wake_b) = test_waker();
 
     let id = client.submit_refresh(framebuffer(0x55)).expect("accepted");
-    let mut waiter_a = Box::pin(client.wait_completion(id));
+    let mut waiter_a = core::pin::pin!(client.wait_completion(id));
     let mut waiter_b = Box::pin(client.wait_completion(id));
     let mut cx_a = Context::from_waker(&waker_a);
     let mut cx_b = Context::from_waker(&waker_b);
@@ -531,7 +531,7 @@ fn overlapping_waiters_keep_independent_wakers_and_dropped_waiter_does_not_steal
         waiters.push(waiter);
     }
     let (extra_waker, _) = test_waker();
-    let mut extra = Box::pin(client.wait_completion(id));
+    let mut extra = core::pin::pin!(client.wait_completion(id));
     let mut extra_cx = Context::from_waker(&extra_waker);
     assert!(matches!(
         extra.as_mut().poll(&mut extra_cx),

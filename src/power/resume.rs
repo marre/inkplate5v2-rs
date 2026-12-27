@@ -9,6 +9,7 @@
 //! checks. No bus transaction is held across a wait point.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum WaitPhase {
     ContainmentPanelGap,
     ContainmentVcomGap,
@@ -21,6 +22,7 @@ pub enum WaitPhase {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct WaitRequest {
     pub phase: WaitPhase,
     pub milliseconds: u32,
