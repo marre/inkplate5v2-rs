@@ -1,0 +1,142 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003ee000
+I (65) boot:  3 ink_cfg          unknown          40 00 003fe000 00002000
+I (72) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=014b0h (  5296) map
+I (81) esp_image: segment 1: paddr=000114d8 vaddr=3ffb0000 size=004b0h (  1200) load
+I (87) esp_image: segment 2: paddr=00011990 vaddr=40080000 size=02ad0h ( 10960) load
+I (98) esp_image: segment 3: paddr=00014468 vaddr=00000000 size=0bbb0h ( 48048) 
+I (118) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=0cf20h ( 53024) map
+I (139) boot: Loaded app from partition at offset 0x10000
+Config storage panel-off test: no automatic writes
+Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET
+CONFIG READY capacity=4194304 offset=0x3fe000 size=8192
+CONFIG SAVE OK n=10 elapsed_us=3505
+CONFIG SAVE OK n=11 elapsed_us=2993
+CONFIG SAVE OK n=12 elapsed_us=3289
+CONFIG SAVE OK n=13 elapsed_us=3365
+CONFIG SAVE OK n=14 elapsed_us=3565
+CONFIG SAVE OK n=15 elapsed_us=3866
+CONFIG SAVE OK n=16 elapsed_us=3935
+CONFIG SAVE OK n=17 elapsed_us=4138
+CONFIG SAVE OK n=18 elapsed_us=4440
+CONFIG SAVE OK n=19 elapsed_us=4509
+CONFIG SAVE OK n=20 elapsed_us=4711
+CONFIG SAVE OK n=21 elapsed_us=5013
+CONFIG SAVE OK n=22 elapsed_us=5084
+CONFIG SAVE OK n=23 elapsed_us=5283
+CONFIG SAVE OK n=24 elapsed_us=5585
+CONFIG SAVE OK n=25 elapsed_us=5655
+CONFIG SAVE OK n=26 elapsed_us=5860
+CONFIG SAVE OK n=27 elapsed_us=6154
+CONFIG SAVE OK n=28 elapsed_us=6232
+CONFIG SAVE OK n=29 elapsed_us=6432
+CONFIG SAVE OK n=30 elapsed_us=6727
+CONFIG SAVE OK n=31 elapsed_us=6807
+CONFIG SAVE OK n=32 elapsed_us=7011
+CONFIG SAVE OK n=33 elapsed_us=7301
+CONFIG SAVE OK n=34 elapsed_us=7387
+CONFIG SAVE OK n=35 elapsed_us=7581
+CONFIG SAVE OK n=36 elapsed_us=7873
+CONFIG SAVE OK n=37 elapsed_us=7953
+CONFIG SAVE OK n=38 elapsed_us=8149
+CONFIG SAVE OK n=39 elapsed_us=8447
+CONFIG SAVE OK n=40 elapsed_us=8525
+CONFIG SAVE OK n=41 elapsed_us=8723
+CONFIG SAVE OK n=42 elapsed_us=9020
+CONFIG SAVE OK n=43 elapsed_us=9094
+CONFIG SAVE OK n=44 elapsed_us=9300
+CONFIG SAVE OK n=45 elapsed_us=9601
+CONFIG SAVE OK n=46 elapsed_us=9675
+CONFIG SAVE OK n=47 elapsed_us=9874
+CONFIG SAVE OK n=48 elapsed_us=10166
+CONFIG SAVE OK n=49 elapsed_us=10248
+CONFIG SAVE OK n=50 elapsed_us=10454
+CONFIG SAVE OK n=51 elapsed_us=10748
+CONFIG SAVE OK n=52 elapsed_us=10821
+CONFIG SAVE OK n=53 elapsed_us=11029
+CONFIG SAVE OK n=54 elapsed_us=11321
+CONFIG SAVE OK n=55 elapsed_us=11395
+CONFIG SAVE OK n=56 elapsed_us=11600
+CONFIG SAVE OK n=57 elapsed_us=11893
+CONFIG SAVE OK n=58 elapsed_us=11967
+CONFIG SAVE OK n=59 elapsed_us=12169
+CONFIG SAVE OK n=60 elapsed_us=305739
+CONFIG SAVE OK n=61 elapsed_us=3105
+CONFIG SAVE OK n=62 elapsed_us=3340
+CONFIG SAVE OK n=63 elapsed_us=3609
+CONFIG SAVE OK n=64 elapsed_us=3683
+CONFIG SAVE OK n=65 elapsed_us=3888
+CONFIG SAVE OK n=66 elapsed_us=4182
+CONFIG SAVE OK n=67 elapsed_us=4261
+CONFIG SAVE OK n=68 elapsed_us=4472
+CONFIG SAVE OK n=69 elapsed_us=4755
+CONFIG SAVE OK n=70 elapsed_us=4829
+CONFIG SAVE OK n=71 elapsed_us=5033
+CONFIG SAVE OK n=72 elapsed_us=5328
+CONFIG SAVE OK n=73 elapsed_us=5404
+CONFIG SAVE OK n=74 elapsed_us=5627
+CONFIG SAVE OK n=75 elapsed_us=5901
+CONFIG SAVE OK n=76 elapsed_us=5983
+CONFIG SAVE OK n=77 elapsed_us=6178
+CONFIG SAVE OK n=78 elapsed_us=6479
+CONFIG SAVE OK n=79 elapsed_us=6548
+CONFIG SAVE OK n=80 elapsed_us=6751
+CONFIG SAVE OK n=81 elapsed_us=7053
+CONFIG SAVE OK n=82 elapsed_us=7122
+CONFIG SAVE OK n=83 elapsed_us=7324
+CONFIG SAVE OK n=84 elapsed_us=7625
+CONFIG SAVE OK n=85 elapsed_us=7695
+CONFIG SAVE OK n=86 elapsed_us=7899
+CONFIG SAVE OK n=87 elapsed_us=8199
+CONFIG SAVE OK n=88 elapsed_us=8268
+CONFIG SAVE OK n=89 elapsed_us=8470
+CONFIG SAVE OK n=90 elapsed_us=8772
+CONFIG SAVE OK n=91 elapsed_us=8841
+CONFIG SAVE OK n=92 elapsed_us=9044
+CONFIG SAVE OK n=93 elapsed_us=9343
+CONFIG SAVE OK n=94 elapsed_us=9429
+CONFIG SAVE OK n=95 elapsed_us=9617
+CONFIG SAVE OK n=96 elapsed_us=9917
+CONFIG SAVE OK n=97 elapsed_us=9990
+CONFIG SAVE OK n=98 elapsed_us=10193
+CONFIG SAVE OK n=99 elapsed_us=10495
+CONFIG SAVE OK n=100 elapsed_us=10597
+CONFIG SAVE OK n=101 elapsed_us=10788
+CONFIG SAVE OK n=102 elapsed_us=11098
+CONFIG SAVE OK n=103 elapsed_us=11192
+CONFIG SAVE OK n=104 elapsed_us=11380
+CONFIG SAVE OK n=105 elapsed_us=11683
+CONFIG SAVE OK n=106 elapsed_us=11760
+CONFIG SAVE OK n=107 elapsed_us=11961
+CONFIG SAVE OK n=108 elapsed_us=12264
+CONFIG SAVE OK n=109 elapsed_us=279429
+CONFIG SAVE OK n=110 elapsed_us=2990
+CONFIG SAVE OK n=111 elapsed_us=3287
+CONFIG SAVE OK n=112 elapsed_us=3360
+CONFIG SAVE OK n=113 elapsed_us=3564
+CONFIG SAVE OK n=114 elapsed_us=3882
+CONFIG SAVE OK n=115 elapsed_us=3941
+CONFIG SAVE OK n=116 elapsed_us=4145
+CONFIG SAVE OK n=117 elapsed_us=4453
+CONFIG SAVE OK n=118 elapsed_us=4522
+CONFIG SAVE OK n=119 elapsed_us=4727
+CONFIG CHECK OK n=119 elapsed_us=1403
+CONFIG STATUS present=true elapsed_us=1340
