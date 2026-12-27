@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import unittest
 
-from check_schema_revision import check_schema
+from check_schema_revision import check_new_schema, check_schema
 
 PROTO = """syntax = "proto3";
 message StoredSettings {
@@ -90,6 +90,17 @@ class SchemaRevisionTests(unittest.TestCase):
     def test_revision_drop_rejected(self):
         with self.assertRaises(ValueError):
             self.check(lib=LIB.replace("= 1;", "= 0;"))
+
+    def test_new_schema(self):
+        report = check_new_schema(PROTO, LIB, BUILD)
+        self.assertIsNone(report["old_revision"])
+        self.assertEqual(report["new_revision"], 1)
+        with self.assertRaises(ValueError):
+            check_new_schema(PROTO, LIB.replace("= 1;", "= 0;"), BUILD)
+        with self.assertRaises(ValueError):
+            check_new_schema(PROTO, LIB.replace("160", "192"), BUILD)
+        with self.assertRaises(ValueError):
+            check_new_schema("syntax = \"proto3\";", LIB, BUILD)
 
 
 if __name__ == "__main__":

@@ -157,6 +157,28 @@ def git_show(repo, revision, path):
     )
 
 
+def git_show_optional(repo, revision, path):
+    try:
+        return git_show(repo, revision, path)
+    except subprocess.CalledProcessError:
+        return None
+
+
+def check_new_schema(schema, lib, build):
+    fields, reserved = parse_schema(schema)
+    if not fields:
+        raise ValueError("new schema has no fields")
+    revision = extract_value(REVISION_RE, lib, "REVISION")
+    if revision == 0:
+        raise ValueError("REVISION must be positive")
+    max_bytes = extract_value(MAX_BYTES_RE, build, "max_bytes")
+    max_string = extract_value(MAX_STRING_RE, lib, "MAX_STRING_BYTES")
+    if max_bytes != max_string:
+        raise ValueError("MAX_STRING_BYTES differs from micropb max_bytes")
+    changes = [f"new schema block {block} with {sum(1 for b, _ in fields if b == block)} fields" for block in sorted(reserved)]
+    return {"old_revision": None, "new_revision": revision, "changes": changes}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path("."))
@@ -166,21 +188,36 @@ def main():
     args = parser.parse_args()
     app = args.app.rstrip("/")
     try:
-        report = check_schema(
-            git_show(args.repo, args.base, f"{app}/proto/settings.proto"),
-            git_show(args.repo, args.head, f"{app}/proto/settings.proto"),
-            git_show(args.repo, args.base, f"{app}/src/lib.rs"),
-            git_show(args.repo, args.head, f"{app}/src/lib.rs"),
-            git_show(args.repo, args.base, f"{app}/build.rs"),
-            git_show(args.repo, args.head, f"{app}/build.rs"),
-        )
+        old_schema = git_show_optional(args.repo, args.base, f"{app}/proto/settings.proto")
+        head_schema = git_show(args.repo, args.head, f"{app}/proto/settings.proto")
+        if old_schema is None:
+            report = check_new_schema(
+                head_schema,
+                git_show(args.repo, args.head, f"{app}/src/lib.rs"),
+                git_show(args.repo, args.head, f"{app}/build.rs"),
+            )
+        else:
+            report = check_schema(
+                old_schema,
+                head_schema,
+                git_show(args.repo, args.base, f"{app}/src/lib.rs"),
+                git_show(args.repo, args.head, f"{app}/src/lib.rs"),
+                git_show(args.repo, args.base, f"{app}/build.rs"),
+                git_show(args.repo, args.head, f"{app}/build.rs"),
+            )
     except (subprocess.CalledProcessError, ValueError) as error:
         print(f"schema revision guard rejected: {error}", file=sys.stderr)
         return 1
-    print(
-        f"schema revision guard passed: REVISION {report['old_revision']} -> "
-        f"{report['new_revision']}; changes={report['changes']}"
-    )
+    if report["old_revision"] is None:
+        print(
+            f"schema revision guard passed: new schema REVISION {report['new_revision']}; "
+            f"changes={report['changes']}"
+        )
+    else:
+        print(
+            f"schema revision guard passed: REVISION {report['old_revision']} -> "
+            f"{report['new_revision']}; changes={report['changes']}"
+        )
     return 0
 
 

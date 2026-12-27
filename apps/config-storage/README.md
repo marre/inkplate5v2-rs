@@ -44,7 +44,8 @@ fault injection before and during writes and erases, interrupted first saves,
 overwrites and compaction erases, interrupted reset retry, incompatible/newer
 revision write refusal, malformed/oversized records and readback failures.
 The schema revision guard requires additive field evolution, reserved retired
-tags and a `REVISION` bump for semantic or capacity changes.
+tags and a `REVISION` bump for semantic or capacity changes; a newly added
+schema is accepted with a positive `REVISION` and matching capacity.
 
 ## Partition table and flashing
 
