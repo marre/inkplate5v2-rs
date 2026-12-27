@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One bounded, single-core network phase. All socket and driver owners
 //! are confined to this module and gone before the caller can refresh.
-extern crate alloc;
+
 use crate::{
     FRAME, Poll, Record, Refresh,
     config::{Url, identity},
-    http::{Outcome, Response, request},
+    http::Outcome,
 };
-use alloc::sync::Arc;
+
+pub use crate::tls::Failure;
 use core::time::Duration as StdDuration;
 use embassy_futures::select::{Either, select};
 use embassy_net::{
@@ -23,25 +24,7 @@ use esp_radio::wifi::{
     sta::StationConfig,
 };
 use inkplate_config_storage::{Settings, WifiSecurity};
-use rustls::{
-    ClientConfig, RootCertStore,
-    client::UnbufferedClientConnection,
-    pki_types::{ServerName, UnixTime},
-    time_provider::TimeProvider,
-    unbuffered::ConnectionState,
-};
-
-#[derive(Debug, Clone, Copy)]
-pub enum Failure {
-    Wifi,
-    Time,
-    Dns,
-    Tcp,
-    Tls,
-    Protocol,
-    Timeout,
-    Radio,
-}
+use rustls::{pki_types::UnixTime, time_provider::TimeProvider};
 
 /// Caller supplies 40 KiB of dedicated PSRAM next to the frame.
 pub const SCRATCH: usize = 40960;
@@ -117,17 +100,6 @@ async fn synchronize(stack: Stack<'_>) -> Result<Clock, Failure> {
     })
 }
 
-async fn send(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<(), Failure> {
-    while !bytes.is_empty() {
-        let n = socket.write(bytes).await.map_err(|_| Failure::Tcp)?;
-        if n == 0 {
-            return Err(Failure::Tcp);
-        }
-        bytes = &bytes[n..];
-    }
-    Ok(())
-}
-
 async fn get<'a, 'b>(
     stack: Stack<'_>,
     clock: Clock,
@@ -139,101 +111,14 @@ async fn get<'a, 'b>(
     let ip = resolve(stack, url.host).await?;
     let (rx, rest) = scratch.split_at_mut(8192);
     let (tx, rest) = rest.split_at_mut(2048);
-    let (incoming, rest) = rest.split_at_mut(20480);
-    let (outgoing, head) = rest.split_at_mut(6144);
+
     let mut socket = TcpSocket::new(stack, rx, tx);
     socket.set_timeout(Some(Duration::from_secs(10)));
     with_timeout(Duration::from_secs(6), socket.connect((ip, url.port)))
         .await
         .map_err(|_| Failure::Timeout)?
         .map_err(|_| Failure::Tcp)?;
-    let name = ServerName::try_from(url.host)
-        .map_err(|_| Failure::Tls)?
-        .to_owned();
-    let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder_with_details(
-        Arc::new(rustls_rustcrypto::provider()),
-        Arc::new(clock),
-    )
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .map_err(|_| Failure::Tls)?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
-    let mut tls =
-        UnbufferedClientConnection::new(Arc::new(config), name).map_err(|_| Failure::Tls)?;
-    let message = request(&url, &poll).map_err(|_| Failure::Protocol)?;
-    let mut response = Response::new(poll, frame, head.try_into().map_err(|_| Failure::Protocol)?);
-    let mut sent = false;
-    let mut buffered = 0;
-    let mut queued = 0;
-    let started = Instant::now();
-    loop {
-        if !sent && started.elapsed() > Duration::from_secs(15) {
-            return Err(Failure::Timeout);
-        }
-        let status = tls.process_tls_records(&mut incoming[..buffered]);
-        let mut discard = status.discard;
-        let mut read = false;
-        match status.state.map_err(|_| Failure::Tls)? {
-            ConnectionState::EncodeTlsData(mut writer) => {
-                queued += writer
-                    .encode(&mut outgoing[queued..])
-                    .map_err(|_| Failure::Tls)?;
-            }
-            ConnectionState::TransmitTlsData(writer) => {
-                send(&mut socket, &outgoing[..queued]).await?;
-                writer.done();
-                queued = 0;
-            }
-            ConnectionState::WriteTraffic(mut writer) if !sent => {
-                let len = writer
-                    .encrypt(&message, outgoing)
-                    .map_err(|_| Failure::Tls)?;
-                send(&mut socket, &outgoing[..len]).await?;
-                sent = true;
-            }
-            ConnectionState::ReadTraffic(mut reader) if sent => {
-                while let Some(record) = reader.next_record() {
-                    let record = record.map_err(|_| Failure::Tls)?;
-                    discard += record.discard;
-                    if let Some(redirect) = response
-                        .push(record.payload)
-                        .map_err(|_| Failure::Protocol)?
-                    {
-                        return Ok(redirect);
-                    }
-                }
-            }
-            ConnectionState::BlockedHandshake | ConnectionState::WriteTraffic(_) => read = true,
-            ConnectionState::PeerClosed if sent => {
-                return response.finish().map_err(|_| Failure::Protocol);
-            }
-            _ => return Err(Failure::Tls),
-        }
-        incoming.copy_within(discard..buffered, 0);
-        buffered -= discard;
-        if read {
-            if buffered == incoming.len() {
-                return Err(Failure::Tls);
-            }
-            let n = with_timeout(
-                Duration::from_secs(10),
-                socket.read(&mut incoming[buffered..]),
-            )
-            .await
-            .map_err(|_| Failure::Timeout)?
-            .map_err(|_| Failure::Tcp)?;
-            if n == 0 {
-                // A clean TCP FIN without close_notify is accepted only at
-                // a complete HTTP length boundary with no partial TLS record.
-                if !sent || buffered != 0 {
-                    return Err(Failure::Tls);
-                }
-                return response.finish().map_err(|_| Failure::Protocol);
-            }
-            buffered += n;
-        }
-    }
+    crate::tls::exchange(socket, clock, url, poll, frame, rest).await
 }
 
 async fn fetch<'a, 'b>(

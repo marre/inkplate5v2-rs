@@ -216,3 +216,21 @@ absolute HTTPS redirect, identity body and explicit Content-Length.
 Reject chunked and close-delimited images. A TCP FIN is sufficient only
 at an exact HTTP boundary without a partial TLS record. The parser tests
 cover fragmented input, excess and truncated bodies without Internet access.
+
+## TLS interoperability tests
+
+Host tests require OpenSSL to create an ephemeral test CA and server key
+in a private temporary directory. The in-memory fixture runs the production
+rustls record loop with fragmented ciphertext. It checks hostname and root
+failures before HTTP, timeout injection, truncated and oversized frames and
+an exact native response. Firmware always uses WebPKI roots. Test keys
+and custom test trust stores are excluded from target builds.
+
+For a separate live host check, choose a stable direct HTTPS endpoint with
+ETag support. CI skips this test. It exercises the same TLS exchange using
+the host clock and TCP stack, including the conditional follow-up and
+unchanged result. It cannot verify ESP32 radio behavior.
+
+```sh
+INKPANEL_TEST_URL=https://marre.github.io/yesterink/latest.bin cargo test --locked --lib live_conditional_get -- --ignored
+```
