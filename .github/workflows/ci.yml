@@ -29,16 +29,18 @@ jobs:
       - name: Install protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Test configuration schema revision guard
-        run: python3 -m unittest discover -s apps/config-storage/tools -p 'test_*.py'
+        run: python3 -m unittest discover -s crates/config-storage/tools -p 'test_*.py'
       - name: Check configuration schema revision
         if: github.event_name == 'pull_request'
-        run: python3 apps/config-storage/tools/check_schema_revision.py --base "${{ github.event.pull_request.base.sha }}" --head HEAD
+        run: python3 crates/config-storage/tools/check_schema_revision.py --base "${{ github.event.pull_request.base.sha }}" --head HEAD
       - name: Check opt-in configuration storage formatting
-        run: cargo +stable fmt --manifest-path apps/config-storage/Cargo.toml -- --check
+        run: cargo +stable fmt --manifest-path crates/config-storage/Cargo.toml -- --check
       - name: Clippy opt-in configuration storage
-        run: cargo +stable clippy --manifest-path apps/config-storage/Cargo.toml --all-targets -- -D warnings
+        run: cargo +stable clippy --locked --manifest-path crates/config-storage/Cargo.toml --all-targets -- -D warnings
       - name: Test opt-in configuration storage
-        run: cargo +stable test --manifest-path apps/config-storage/Cargo.toml --locked
+        run: cargo +stable test --manifest-path crates/config-storage/Cargo.toml --locked
+      - name: Check config-demo formatting
+        run: cargo +stable fmt --manifest-path apps/config-demo/Cargo.toml -- --check
       - name: Check portable feature isolation
         shell: bash
         run: |
@@ -65,7 +67,7 @@ jobs:
       - name: Link opt-in configuration storage device binaries
         run: |
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          cargo build --manifest-path apps/config-storage/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
+          cargo build --manifest-path apps/config-demo/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo and record baseline ELF layout

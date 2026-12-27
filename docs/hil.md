@@ -115,7 +115,7 @@ JEDEC capacity, board and current table independently, then supply a fresh
 3072-byte read at 0x8000 from that same unit as `table.bin`. The tool
 checks the reviewed CSV and exact binary hashes. It cannot bind an old
 dump to a device. Reject stale captures or unknown layouts. Never install
-a new table through HIL. See [settings](../apps/config-storage/README.md).
+a new table through HIL. See [settings](../apps/config-demo/README.md).
 Manually enter ROM download mode under separate authorization. Replace
 the placeholder with the verified stable USB link. Each output must be new.
 

@@ -203,3 +203,7 @@ the 500 ms dwell, fault latching and no automatic retry; see
   remain separate from the merge scope.
 - Diagnostics remain opt-in (`diagnostics` feature); the production path
   exposes only refresh, status and explicit recovery.
+
+### 2026-12-27 — Configuration package separation
+
+Moved the existing storage library and its schema, host tests, revision guard and unchanged partition CSV to `crates/config-storage`; moved the two panel-off test binaries to `apps/config-demo` as consumers of the library. Kept the BSP dependency graph and root lockfile independent. The schema guard compares the old schema path when reviewing the move. No on-flash format, layout, HAL pin or hardware behavior change is intended; old evidence remains tied to its exact historical source/ELF. New build and hardware qualification must be reported separately.

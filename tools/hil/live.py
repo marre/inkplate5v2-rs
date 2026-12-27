@@ -20,7 +20,7 @@ from pathlib import Path
 from hil import CASES, digest, require
 from hil_session import FIXTURE, run_session, verify_manifest
 
-TABLE = Path(__file__).resolve().parents[2] / "apps/config-storage/partitions-4m.csv"
+TABLE = Path(__file__).resolve().parents[2] / "crates/config-storage/partitions-4m.csv"
 CSV_SHA = "aa4f4e59b07bc66a54009d70e68bfbc0c7d04e9fa0a80ec463269414c9581a44"
 TABLE_SHA = "ad735099ce1b37901a1fb1c5e2939c042a61ec4acd0fc05e52fe764793820232"
 

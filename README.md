@@ -84,6 +84,11 @@ cargo +esp build --release --example embassy_async_demo --features embassy --tar
 
 The example boots inert (no panel refresh), performs checked standby and a PSRAM probe, and accepts explicit serial commands. Confirm flash backup/ROM recovery and obtain separate hardware authorization before any powered stage. See [demo](docs/demo.md) and [testing](docs/testing.md) for the staged procedure, commands and evidence.
 
+## Application support
+
+- [Configuration storage crate](crates/config-storage/README.md): reusable application-owned settings, independent of the BSP.
+- [Config-demo firmware](apps/config-demo/README.md): opt-in panel-off storage and partition verification binaries. See the existing hardware evidence and qualification gates before flashing.
+
 ## Documentation
 
 - [Engineering history and performance progression](HISTORY.md)

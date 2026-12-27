@@ -127,7 +127,7 @@ cargo +esp build --release --example embassy_demo --features embassy \
 # Diagnostics build for panel-off logic checks and profiled refreshes
 cargo +esp build --release --example embassy_demo --features embassy,diagnostics \
   --target xtensa-esp32-none-elf -Zbuild-std=core
-espflash flash --partition-table apps/config-storage/partitions-4m.csv --chip esp32 --port /dev/ttyUSB0 \
+espflash flash --partition-table crates/config-storage/partitions-4m.csv --chip esp32 --port /dev/ttyUSB0 \
   target/xtensa-esp32-none-elf/release/examples/embassy_demo
 ```
 

@@ -170,6 +170,18 @@ def git_show_optional(repo, revision, path):
         return None
 
 
+def find_base_schema(repo, revision, app):
+    schema = git_show_optional(repo, revision, f"{app}/proto/settings.proto")
+    # Compare against the original location when reviewing the relocation.
+    # Do not silently treat an existing schema as a brand-new one.
+    if schema is None and app == "crates/config-storage":
+        legacy = "apps/config-storage"
+        schema = git_show_optional(repo, revision, f"{legacy}/proto/settings.proto")
+        if schema is not None:
+            return legacy, schema
+    return app, schema
+
+
 def check_new_schema(schema, lib, build):
     fields, reserved = parse_schema(schema)
     if not fields:
@@ -190,11 +202,11 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path("."))
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", default="HEAD")
-    parser.add_argument("--app", default="apps/config-storage")
+    parser.add_argument("--app", default="crates/config-storage")
     args = parser.parse_args()
     app = args.app.rstrip("/")
     try:
-        old_schema = git_show_optional(args.repo, args.base, f"{app}/proto/settings.proto")
+        base_app, old_schema = find_base_schema(args.repo, args.base, app)
         head_schema = git_show(args.repo, args.head, f"{app}/proto/settings.proto")
         if old_schema is None:
             report = check_new_schema(
@@ -206,9 +218,9 @@ def main():
             report = check_schema(
                 old_schema,
                 head_schema,
-                git_show(args.repo, args.base, f"{app}/src/lib.rs"),
+                git_show(args.repo, args.base, f"{base_app}/src/lib.rs"),
                 git_show(args.repo, args.head, f"{app}/src/lib.rs"),
-                git_show(args.repo, args.base, f"{app}/build.rs"),
+                git_show(args.repo, args.base, f"{base_app}/build.rs"),
                 git_show(args.repo, args.head, f"{app}/build.rs"),
             )
     except (subprocess.CalledProcessError, ValueError) as error:

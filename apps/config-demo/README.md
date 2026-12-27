@@ -1,7 +1,7 @@
-# Persistent settings reference application — issue #120
+# Panel-off configuration test firmware — issue #120
 
-Initial implementation, device-tested on the recorded 4 MiB board below; not
-a general provisioning UI or production service. This standalone package uses
+The storage implementation was device-tested on the recorded 4 MiB board below; this relocated build is not yet hardware-qualified and is not
+a general provisioning UI or production service. The [reusable storage crate](../../crates/config-storage/README.md) uses
 the same library architecture as SLPanel PR #16, but a separate Inkplate
 schema/magic and independently authored code. No new BSP dependency, runtime
 or allocator requirement. No imported SLPanel, EPDPi or vendor implementation.
@@ -29,12 +29,13 @@ Rust toolchains and linker configuration. Run commands from the repository
 root:
 
 ```sh
-cargo +stable fmt --manifest-path apps/config-storage/Cargo.toml -- --check
-cargo +stable clippy --manifest-path apps/config-storage/Cargo.toml --all-targets -- -D warnings
-cargo +stable test --manifest-path apps/config-storage/Cargo.toml --locked
-python3 -m unittest discover -s apps/config-storage/tools -p 'test_*.py'
-python3 apps/config-storage/tools/check_schema_revision.py --base origin/main --head HEAD
-cargo +esp build --manifest-path apps/config-storage/Cargo.toml --release \
+cargo +stable fmt --manifest-path crates/config-storage/Cargo.toml -- --check
+cargo +stable clippy --manifest-path crates/config-storage/Cargo.toml --all-targets -- -D warnings
+cargo +stable test --manifest-path crates/config-storage/Cargo.toml --locked
+cargo +stable fmt --manifest-path apps/config-demo/Cargo.toml -- --check
+python3 -m unittest discover -s crates/config-storage/tools -p 'test_*.py'
+python3 crates/config-storage/tools/check_schema_revision.py --base origin/main --head HEAD
+cargo +esp build --manifest-path apps/config-demo/Cargo.toml --release \
   --features device --bins --target xtensa-esp32-none-elf \
   -Zbuild-std=core --locked
 ```
@@ -45,7 +46,7 @@ overwrites and compaction erases, interrupted reset retry, incompatible/newer
 revision write refusal, malformed/oversized records and readback failures.
 The schema revision guard requires additive field evolution, reserved retired
 tags and a `REVISION` bump for semantic or capacity changes; a newly added
-schema is accepted with a positive `REVISION` and matching capacity.
+schema is accepted with a positive `REVISION` and matching capacity. The relocation guard also checks the previous schema path.
 
 ## Partition table and flashing
 
@@ -54,7 +55,7 @@ load/save/reset, never touches panel I2C or GPIO, and never enables PSRAM, APP
 core or radio. Run on a separately verified panel-off board only. The stock
 partition table has no settings entry and the probe refuses it.
 
-Candidate partition table: `partitions-4m.csv`, based on the archived
+Candidate partition table: [`partitions-4m.csv`](../../crates/config-storage/partitions-4m.csv), based on the archived
 2026-12-21 diagnostic boot log (4 MiB SPI flash). It preserves NVS, PHY and
 factory start, reduces the factory application by 8 KiB and reserves the
 tail. It was validated by the installed espflash 4.7.0 parser with a
@@ -65,16 +66,16 @@ Take a full 4 MiB backup before installing or changing the partition table;
 this is a one-time layout migration, distinct from a schema update:
 
 ```sh
-espflash partition-table --to-binary apps/config-storage/partitions-4m.csv \
+espflash partition-table --to-binary crates/config-storage/partitions-4m.csv \
   -o /tmp/partitions-4m.bin
 espflash partition-table --to-csv /tmp/partitions-4m.bin
 espflash flash --port /dev/ttyUSB0 --baud 460800 --non-interactive \
-  --partition-table apps/config-storage/partitions-4m.csv \
-  apps/config-storage/target/xtensa-esp32-none-elf/release/partition-probe
+  --partition-table crates/config-storage/partitions-4m.csv \
+  apps/config-demo/target/xtensa-esp32-none-elf/release/partition-probe
 ```
 
 For routine updates reject any unknown or incompatible live layout. A full
-ELF flash must pass `--partition-table apps/config-storage/partitions-4m.csv`.
+ELF flash must pass `--partition-table crates/config-storage/partitions-4m.csv`.
 Omitting it restores the stock table and expands factory over settings.
 An application-only update (#110) must verify the installed layout first
 and stay inside the reduced factory slot. Never erase all or migrate layouts
@@ -101,7 +102,7 @@ Commands: ARM STATUS | ARM CHECK <n> | ARM SAVE <n> | ARM RESET | ARM SLEEP <n>
 - `ARM RESET` erases both sectors and verifies every byte is `0xff`.
 
 The HAL cache-off path requires internal DRAM stack/bounce buffers and
-optimization level 2 or 3. Both the root BSP repository and this standalone
+optimization level 2 or 3. The root BSP, storage crate and this standalone
 application use level 2 for dev and release (no per-package override). The
 former size-optimized display build is historical evidence; logic-only and
 powered normal/invert/repeat timing requalification on the exact new release

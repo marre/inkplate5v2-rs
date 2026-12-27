@@ -9,7 +9,7 @@ Read [AGENTS.md](../AGENTS.md), [architecture](architecture.md),
 
 ## Environment and checks
 
-The repository and standalone configuration application use `opt-level = 2`
+The repository, standalone configuration storage crate and config-demo application use `opt-level = 2`
 for dev and release profiles, including HAL dependencies, to satisfy the native
 flash/cache-off implementation requirements. Release LTO, debug information and
 codegen-units remain unchanged. The previous `opt-level = "s"` device evidence
