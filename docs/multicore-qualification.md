@@ -295,3 +295,18 @@ python3 docs/evidence/multicore/analyze_producer.py path/to/*producer*.log
 - Final supported workload/resource matrix and go/no-go for #90 remains open.
   Until evidence supports a go decision, single-core is the only supported
   mode. No hardware evidence from host tests or CI.
+
+## LowHigh follow-up (#124)
+
+Panel-off evidence on exact main `75daa76` is recorded in
+[evidence/multicore/lowhigh-124](evidence/multicore/lowhigh-124/README.md).
+The supervised 60 x >=5 s LowHigh RENDER soak completed all windows with
+positive completed render progress and verified shared/final memory. Post-soak
+LowHigh RENDER paced logic-only NORMAL and INVERT both passed 4/4 fresh boots
+(max refill 1,620-1,624 us, min margin 248-250 us, max handoff 192-194 us);
+SINGLE/IDLE/CPU/IRQ controls passed. RENDER Evenodd (NORMAL/INVERT) and both
+STRESS mappings remained negative controls at block 1; the occasional Handoff
+error is a pre-start bounded slot-wait overshoot, distinct from ProducerLate.
+No powered multicore test, sustained paced-load soak, contention envelope or
+throttled RENDER workload is claimed yet; #103/#108 gates and supported-mode
+status are unchanged.

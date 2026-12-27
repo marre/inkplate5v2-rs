@@ -1,0 +1,106 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003ee000
+I (65) boot:  3 ink_cfg          unknown          40 00 003fe000 00002000
+I (72) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=04e98h ( 20120) map
+I (86) esp_image: segment 1: paddr=00014ec0 vaddr=3ffb0000 size=00790h (  1936) load
+I (87) esp_image: segment 2: paddr=00015658 vaddr=40080000 size=05860h ( 22624) load
+I (103) esp_image: segment 3: paddr=0001aec0 vaddr=00000000 size=05158h ( 20824) 
+I (111) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=273a0h (160672) map
+I (171) boot: Loaded app from partition at offset 0x10000
+Multicore qualification: panel-off only, no automatic operation
+INIT POLLED within 2 s; otherwise IRQ
+Initialize: Ok(()); state=Idle
+Chip revision: 3.1
+ARM <SINGLE|IDLE|STRESS|RENDER|CPU|IRQ> <MEMORY|SOAK|NORMAL|INVERT|FIXTURE|DEADLINE> [EVENODD|LOWHIGH]
+Mode=Render operation=Soak IRQ=true mapping=LowHigh
+PSRAM mode=LowHigh capacity=4194304 requested=40MHz
+GPIO dispatcher map=1/1 GPIO34 int_ena=0
+Audit: APP=true WDT=true stage0=1 level=true irq_enabled=true map=24/24 intenable=0x1c80402/0x1c80402 split=false/false lowhigh=true/true wdtconfig0=0xa0248000
+TIMG1 stage0: prescale=1 hold=1600000
+APP observed HAL map episodes=50
+PRO internal gap 1s: max_cycles=5571 over_20us=4 over_250us=0
+SOAK window=1 elapsed_us=5013833 pro_passes=13 app_delta=189 stats=Stats { chunks: 6448, max_cycles: 346358, histogram: [0, 0, 91, 4843, 1514, 0] }
+SOAK window=2 elapsed_us=5351100 pro_passes=27 app_delta=208 stats=Stats { chunks: 13392, max_cycles: 346358, histogram: [0, 0, 191, 10174, 3027, 0] }
+SOAK window=3 elapsed_us=5313375 pro_passes=41 app_delta=211 stats=Stats { chunks: 20336, max_cycles: 346358, histogram: [0, 0, 295, 15585, 4456, 0] }
+SOAK window=4 elapsed_us=5261422 pro_passes=55 app_delta=216 stats=Stats { chunks: 27280, max_cycles: 346358, histogram: [0, 0, 391, 21143, 5746, 0] }
+SOAK window=5 elapsed_us=5261324 pro_passes=69 app_delta=216 stats=Stats { chunks: 34224, max_cycles: 346358, histogram: [0, 0, 490, 26683, 7051, 0] }
+SOAK window=6 elapsed_us=5013006 pro_passes=82 app_delta=189 stats=Stats { chunks: 40672, max_cycles: 346358, histogram: [0, 0, 574, 31540, 8558, 0] }
+SOAK window=7 elapsed_us=5026256 pro_passes=95 app_delta=189 stats=Stats { chunks: 47120, max_cycles: 3211749, histogram: [0, 0, 666, 36384, 10069, 1] }
+SOAK window=8 elapsed_us=5350574 pro_passes=109 app_delta=207 stats=Stats { chunks: 54064, max_cycles: 3211749, histogram: [0, 0, 765, 41717, 11581, 1] }
+SOAK window=9 elapsed_us=5350991 pro_passes=123 app_delta=209 stats=Stats { chunks: 61008, max_cycles: 3211749, histogram: [0, 0, 866, 47046, 13095, 1] }
+SOAK window=10 elapsed_us=5275101 pro_passes=137 app_delta=214 stats=Stats { chunks: 67952, max_cycles: 3211749, histogram: [0, 0, 970, 52550, 14431, 1] }
+SOAK window=11 elapsed_us=5260606 pro_passes=151 app_delta=216 stats=Stats { chunks: 74896, max_cycles: 3211749, histogram: [0, 0, 1066, 58108, 15721, 1] }
+SOAK window=12 elapsed_us=5298978 pro_passes=165 app_delta=211 stats=Stats { chunks: 81840, max_cycles: 3211749, histogram: [0, 0, 1166, 63555, 17118, 1] }
+SOAK window=13 elapsed_us=5017917 pro_passes=178 app_delta=190 stats=Stats { chunks: 88288, max_cycles: 3211749, histogram: [0, 0, 1250, 68412, 18624, 2] }
+SOAK window=14 elapsed_us=5014113 pro_passes=191 app_delta=188 stats=Stats { chunks: 94736, max_cycles: 3211749, histogram: [0, 0, 1343, 73252, 20139, 2] }
+SOAK window=15 elapsed_us=5350701 pro_passes=205 app_delta=208 stats=Stats { chunks: 101680, max_cycles: 3211749, histogram: [0, 0, 1443, 78582, 21653, 2] }
+SOAK window=16 elapsed_us=5327078 pro_passes=219 app_delta=210 stats=Stats { chunks: 108624, max_cycles: 3211749, histogram: [0, 0, 1547, 83962, 23113, 2] }
+SOAK window=17 elapsed_us=5261182 pro_passes=233 app_delta=216 stats=Stats { chunks: 115568, max_cycles: 3211749, histogram: [0, 0, 1647, 89512, 24407, 2] }
+SOAK window=18 elapsed_us=5260753 pro_passes=247 app_delta=216 stats=Stats { chunks: 122512, max_cycles: 3211749, histogram: [0, 0, 1747, 95063, 25700, 2] }
+SOAK window=19 elapsed_us=5335679 pro_passes=261 app_delta=208 stats=Stats { chunks: 129456, max_cycles: 3211749, histogram: [0, 0, 1848, 100417, 27189, 2] }
+SOAK window=20 elapsed_us=5010920 pro_passes=274 app_delta=190 stats=Stats { chunks: 135904, max_cycles: 3211749, histogram: [0, 0, 1936, 105280, 28686, 2] }
+SOAK window=21 elapsed_us=5013968 pro_passes=287 app_delta=188 stats=Stats { chunks: 142352, max_cycles: 3211749, histogram: [0, 0, 2028, 110124, 30198, 2] }
+SOAK window=22 elapsed_us=5350950 pro_passes=301 app_delta=208 stats=Stats { chunks: 149296, max_cycles: 3211749, histogram: [0, 0, 2123, 115461, 31710, 2] }
+SOAK window=23 elapsed_us=5293187 pro_passes=315 app_delta=213 stats=Stats { chunks: 156240, max_cycles: 3211749, histogram: [0, 0, 2226, 120923, 33089, 2] }
+SOAK window=24 elapsed_us=5260877 pro_passes=329 app_delta=216 stats=Stats { chunks: 163184, max_cycles: 3211749, histogram: [0, 0, 2326, 126473, 34383, 2] }
+SOAK window=25 elapsed_us=5280821 pro_passes=343 app_delta=213 stats=Stats { chunks: 170128, max_cycles: 3211749, histogram: [0, 0, 2425, 131965, 35736, 2] }
+SOAK window=26 elapsed_us=5014936 pro_passes=356 app_delta=190 stats=Stats { chunks: 176576, max_cycles: 3211749, histogram: [0, 0, 2516, 136810, 37248, 2] }
+SOAK window=27 elapsed_us=5014053 pro_passes=369 app_delta=189 stats=Stats { chunks: 183024, max_cycles: 3211749, histogram: [0, 0, 2608, 141654, 38760, 2] }
+SOAK window=28 elapsed_us=5350375 pro_passes=383 app_delta=208 stats=Stats { chunks: 189968, max_cycles: 3211749, histogram: [0, 0, 2704, 146990, 40272, 2] }
+SOAK window=29 elapsed_us=5344977 pro_passes=397 app_delta=208 stats=Stats { chunks: 196912, max_cycles: 3211749, histogram: [0, 0, 2800, 152340, 41770, 2] }
+SOAK window=30 elapsed_us=5262942 pro_passes=411 app_delta=216 stats=Stats { chunks: 203856, max_cycles: 3211749, histogram: [0, 0, 2900, 157885, 43069, 2] }
+SOAK window=31 elapsed_us=5261063 pro_passes=425 app_delta=216 stats=Stats { chunks: 210800, max_cycles: 3211749, histogram: [0, 0, 3000, 163434, 44364, 2] }
+SOAK window=32 elapsed_us=5315389 pro_passes=439 app_delta=210 stats=Stats { chunks: 217744, max_cycles: 3211749, histogram: [0, 0, 3100, 168841, 45801, 2] }
+SOAK window=33 elapsed_us=5015164 pro_passes=452 app_delta=190 stats=Stats { chunks: 224192, max_cycles: 3211749, histogram: [0, 0, 3192, 173685, 47313, 2] }
+SOAK window=34 elapsed_us=5013814 pro_passes=465 app_delta=188 stats=Stats { chunks: 230640, max_cycles: 3211749, histogram: [0, 0, 3284, 178529, 48825, 2] }
+SOAK window=35 elapsed_us=5351196 pro_passes=479 app_delta=208 stats=Stats { chunks: 237584, max_cycles: 3211749, histogram: [0, 0, 3384, 183861, 50337, 2] }
+SOAK window=36 elapsed_us=5312466 pro_passes=493 app_delta=211 stats=Stats { chunks: 244528, max_cycles: 3211749, histogram: [0, 0, 3488, 189276, 51762, 2] }
+SOAK window=37 elapsed_us=5256693 pro_passes=507 app_delta=216 stats=Stats { chunks: 251472, max_cycles: 3211749, histogram: [0, 0, 3584, 194838, 53048, 2] }
+SOAK window=38 elapsed_us=5262428 pro_passes=521 app_delta=215 stats=Stats { chunks: 258416, max_cycles: 3211749, histogram: [0, 0, 3683, 200372, 54359, 2] }
+SOAK window=39 elapsed_us=5013825 pro_passes=534 app_delta=189 stats=Stats { chunks: 264864, max_cycles: 3211749, histogram: [0, 0, 3766, 205229, 55867, 2] }
+SOAK window=40 elapsed_us=5013929 pro_passes=547 app_delta=189 stats=Stats { chunks: 271312, max_cycles: 3211749, histogram: [0, 0, 3858, 210073, 57379, 2] }
+SOAK window=41 elapsed_us=5350488 pro_passes=561 app_delta=207 stats=Stats { chunks: 278256, max_cycles: 3211749, histogram: [0, 0, 3958, 215405, 58891, 2] }
+SOAK window=42 elapsed_us=5351049 pro_passes=575 app_delta=209 stats=Stats { chunks: 285200, max_cycles: 3211749, histogram: [0, 0, 4058, 220736, 60404, 2] }
+SOAK window=43 elapsed_us=5275693 pro_passes=589 app_delta=214 stats=Stats { chunks: 292144, max_cycles: 3211749, histogram: [0, 0, 4162, 226239, 61741, 2] }
+SOAK window=44 elapsed_us=5260565 pro_passes=603 app_delta=216 stats=Stats { chunks: 299088, max_cycles: 3211749, histogram: [0, 0, 4257, 231794, 63035, 2] }
+SOAK window=45 elapsed_us=5298037 pro_passes=617 app_delta=211 stats=Stats { chunks: 306032, max_cycles: 3211749, histogram: [0, 0, 4356, 237241, 64433, 2] }
+SOAK window=46 elapsed_us=5014882 pro_passes=630 app_delta=191 stats=Stats { chunks: 312480, max_cycles: 3211749, histogram: [0, 0, 4441, 242102, 65935, 2] }
+SOAK window=47 elapsed_us=5014049 pro_passes=643 app_delta=188 stats=Stats { chunks: 318928, max_cycles: 3211749, histogram: [0, 0, 4533, 246944, 67449, 2] }
+SOAK window=48 elapsed_us=5350914 pro_passes=657 app_delta=208 stats=Stats { chunks: 325872, max_cycles: 3211749, histogram: [0, 0, 4633, 252274, 68963, 2] }
+SOAK window=49 elapsed_us=5329257 pro_passes=671 app_delta=210 stats=Stats { chunks: 332816, max_cycles: 3211749, histogram: [0, 0, 4736, 257648, 70430, 2] }
+SOAK window=50 elapsed_us=5260937 pro_passes=685 app_delta=216 stats=Stats { chunks: 339760, max_cycles: 3211749, histogram: [0, 0, 4836, 263196, 71726, 2] }
+SOAK window=51 elapsed_us=5261099 pro_passes=699 app_delta=216 stats=Stats { chunks: 346704, max_cycles: 3211749, histogram: [0, 0, 4936, 268747, 73019, 2] }
+SOAK window=52 elapsed_us=5333515 pro_passes=713 app_delta=208 stats=Stats { chunks: 353648, max_cycles: 3211749, histogram: [0, 0, 5035, 274111, 74500, 2] }
+SOAK window=53 elapsed_us=5010416 pro_passes=726 app_delta=190 stats=Stats { chunks: 360096, max_cycles: 3211749, histogram: [0, 0, 5123, 278970, 76001, 2] }
+SOAK window=54 elapsed_us=5013844 pro_passes=739 app_delta=188 stats=Stats { chunks: 366544, max_cycles: 3211749, histogram: [0, 0, 5214, 283814, 77514, 2] }
+SOAK window=55 elapsed_us=5350875 pro_passes=753 app_delta=208 stats=Stats { chunks: 373488, max_cycles: 3211749, histogram: [0, 0, 5306, 289158, 79022, 2] }
+SOAK window=56 elapsed_us=5294383 pro_passes=767 app_delta=213 stats=Stats { chunks: 380432, max_cycles: 3211749, histogram: [0, 0, 5410, 294616, 80404, 2] }
+SOAK window=57 elapsed_us=5260677 pro_passes=781 app_delta=216 stats=Stats { chunks: 387376, max_cycles: 3211749, histogram: [0, 0, 5510, 300165, 81699, 2] }
+SOAK window=58 elapsed_us=5279862 pro_passes=795 app_delta=213 stats=Stats { chunks: 394320, max_cycles: 3211749, histogram: [0, 0, 5610, 305656, 83052, 2] }
+SOAK window=59 elapsed_us=5014895 pro_passes=808 app_delta=190 stats=Stats { chunks: 400768, max_cycles: 3211749, histogram: [0, 0, 5702, 310499, 84565, 2] }
+SOAK window=60 elapsed_us=5014065 pro_passes=821 app_delta=189 stats=Stats { chunks: 407216, max_cycles: 3211749, histogram: [0, 0, 5793, 315342, 86079, 2] }
+Memory peer progress=12288
+PRO passes=821 elapsed_us=312847988 stats=Stats { chunks: 407216, max_cycles: 3211749, histogram: [0, 0, 5793, 315342, 86079, 2] }
+APP passes before operation=173
+APP passes after operation=173
+APP work=12456 shared_checks=173 renders=173 render_max_cycles=304681513 irq_count=0 irq_max_cycles=0
+APP passes=173 chunks=88576 max_cycles=266367 histogram=[0, 0, 8, 1267, 87301, 0]
+Completed: operation_ok=true; reset required; no retry

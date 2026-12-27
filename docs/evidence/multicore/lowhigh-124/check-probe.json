@@ -1,0 +1,850 @@
+{
+  "scope": "digital diagnostic logs only, not hardware qualification",
+  "results": [
+    {
+      "mode": "Render",
+      "operation": "Soak",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 821,
+      "memory_elapsed_us": 312847988,
+      "pro": {
+        "chunks": 407216,
+        "max_us": 13382.2875,
+        "histogram": [
+          0,
+          0,
+          5793,
+          315342,
+          86079,
+          2
+        ]
+      },
+      "gap_max_us": 23.2125,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 88576,
+        "max_us": 1109.8625,
+        "histogram": [
+          0,
+          0,
+          8,
+          1267,
+          87301,
+          0
+        ]
+      },
+      "app_passes": 173,
+      "app_work": 12456,
+      "render_max_us": 1269506.3041666667,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "soak_windows": 60,
+      "file": "docs/evidence/multicore/lowhigh-124/logs/soak/render-lowhigh.log"
+    },
+    {
+      "mode": "Cpu",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2584440,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 658.8666666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.783333333333335,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 653.7791666666667,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 17584,
+      "render_max_us": 0.0,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691155,
+      "operation_peer_progress": 2415,
+      "logic": {
+        "min_margin_us": 209,
+        "max_refill_us": 1658,
+        "max_late_us": 5,
+        "max_handoff_us": 192
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/cpu-normal-lowhigh-1.log",
+      "margin_delta_vs_worst_single_us": -127
+    },
+    {
+      "mode": "Idle",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2584431,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 658.8166666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.7,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 653.8041666666667,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 1,
+      "render_max_us": 0.0,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 690655,
+      "operation_peer_progress": 0,
+      "logic": {
+        "min_margin_us": 337,
+        "max_refill_us": 1536,
+        "max_late_us": 1,
+        "max_handoff_us": 192
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/idle-normal-lowhigh-1.log",
+      "margin_delta_vs_worst_single_us": 1
+    },
+    {
+      "mode": "Irq",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2584434,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 658.8166666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.7125,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 652.5916666666667,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 5120,
+      "render_max_us": 0.0,
+      "irq_count": 5119,
+      "irq_max_us": 18.1125,
+      "operation_elapsed_us": 690833,
+      "operation_peer_progress": 680,
+      "logic": {
+        "min_margin_us": 334,
+        "max_refill_us": 1537,
+        "max_late_us": 1,
+        "max_handoff_us": 192
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/irq-normal-lowhigh-1.log",
+      "margin_delta_vs_worst_single_us": -2
+    },
+    {
+      "mode": "Render",
+      "operation": "Invert",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118328,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          56,
+          2902,
+          1010,
+          0
+        ]
+      },
+      "gap_max_us": 23.3375,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269327.1541666666,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691348,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 248,
+        "max_refill_us": 1621,
+        "max_late_us": 1,
+        "max_handoff_us": 194
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-invert-lowhigh-1.log"
+    },
+    {
+      "mode": "Render",
+      "operation": "Invert",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118311,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          55,
+          2904,
+          1009,
+          0
+        ]
+      },
+      "gap_max_us": 23.2125,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269363.3166666667,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691385,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 250,
+        "max_refill_us": 1623,
+        "max_late_us": 1,
+        "max_handoff_us": 194
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-invert-lowhigh-2.log"
+    },
+    {
+      "mode": "Render",
+      "operation": "Invert",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118327,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          56,
+          2902,
+          1010,
+          0
+        ]
+      },
+      "gap_max_us": 23.3375,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269327.1541666666,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691381,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 248,
+        "max_refill_us": 1624,
+        "max_late_us": 1,
+        "max_handoff_us": 194
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-invert-lowhigh-3.log"
+    },
+    {
+      "mode": "Render",
+      "operation": "Invert",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118328,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          56,
+          2902,
+          1010,
+          0
+        ]
+      },
+      "gap_max_us": 23.3375,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [
+        "No matching single-core logic-only control supplied"
+      ],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269327.1541666666,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691386,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 248,
+        "max_refill_us": 1624,
+        "max_late_us": 1,
+        "max_handoff_us": 193
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-invert-lowhigh-4.log"
+    },
+    {
+      "mode": "Render",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118328,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          56,
+          2902,
+          1010,
+          0
+        ]
+      },
+      "gap_max_us": 23.3375,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269327.1541666666,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691384,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 248,
+        "max_refill_us": 1624,
+        "max_late_us": 1,
+        "max_handoff_us": 192
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-normal-lowhigh-1.log",
+      "margin_delta_vs_worst_single_us": -88
+    },
+    {
+      "mode": "Render",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118311,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          55,
+          2904,
+          1009,
+          0
+        ]
+      },
+      "gap_max_us": 23.2125,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269363.3166666667,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691385,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 250,
+        "max_refill_us": 1623,
+        "max_late_us": 1,
+        "max_handoff_us": 194
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-normal-lowhigh-2.log",
+      "margin_delta_vs_worst_single_us": -86
+    },
+    {
+      "mode": "Render",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118310,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          55,
+          2904,
+          1009,
+          0
+        ]
+      },
+      "gap_max_us": 23.2125,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269363.3166666667,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691330,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 249,
+        "max_refill_us": 1620,
+        "max_late_us": 1,
+        "max_handoff_us": 193
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-normal-lowhigh-3.log",
+      "margin_delta_vs_worst_single_us": -87
+    },
+    {
+      "mode": "Render",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "LowHigh",
+      "pro_passes": 8,
+      "memory_elapsed_us": 3118327,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 1431.9958333333334,
+        "histogram": [
+          0,
+          0,
+          56,
+          2902,
+          1010,
+          0
+        ]
+      },
+      "gap_max_us": 23.3375,
+      "gaps_over_20us": 4,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 2560,
+        "max_us": 1100.1375,
+        "histogram": [
+          0,
+          0,
+          8,
+          1530,
+          1022,
+          0
+        ]
+      },
+      "app_passes": 5,
+      "app_work": 360,
+      "render_max_us": 1269327.1541666666,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 691390,
+      "operation_peer_progress": 20,
+      "logic": {
+        "min_margin_us": 250,
+        "max_refill_us": 1622,
+        "max_late_us": 1,
+        "max_handoff_us": 193
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/render-normal-lowhigh-4.log",
+      "margin_delta_vs_worst_single_us": -86
+    },
+    {
+      "mode": "Single",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "Normal",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2582148,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 639.2791666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 0.1125,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 0,
+      "warnings": [],
+      "operation_elapsed_us": 690645,
+      "operation_peer_progress": 0,
+      "logic": {
+        "min_margin_us": 336,
+        "max_refill_us": 1536,
+        "max_late_us": 1,
+        "max_handoff_us": 192
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/single-normal-1.log"
+    },
+    {
+      "mode": "Single",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "Normal",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2582148,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 639.2791666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 0.1125,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 0,
+      "warnings": [],
+      "operation_elapsed_us": 690654,
+      "operation_peer_progress": 0,
+      "logic": {
+        "min_margin_us": 336,
+        "max_refill_us": 1536,
+        "max_late_us": 1,
+        "max_handoff_us": 193
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/post-soak/single-normal-2.log"
+    },
+    {
+      "mode": "Idle",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "Evenodd",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2573040,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 655.1541666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.708333333333332,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 656.3791666666667,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 1,
+      "render_max_us": 0.0,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 690404,
+      "operation_peer_progress": 0,
+      "logic": {
+        "min_margin_us": 292,
+        "max_refill_us": 1578,
+        "max_late_us": 1,
+        "max_handoff_us": 195
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/controls/idle-normal-evenodd-1.log",
+      "margin_delta_vs_worst_single_us": -44
+    },
+    {
+      "mode": "Cpu",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "Evenodd",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2572803,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 661.8291666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.783333333333335,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 656.9166666666666,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 17317,
+      "render_max_us": 0.0,
+      "irq_count": 0,
+      "irq_max_us": 0.0,
+      "operation_elapsed_us": 690896,
+      "operation_peer_progress": 2412,
+      "logic": {
+        "min_margin_us": 170,
+        "max_refill_us": 1700,
+        "max_late_us": 1,
+        "max_handoff_us": 195
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/controls/cpu-normal-evenodd-1.log",
+      "margin_delta_vs_worst_single_us": -166
+    },
+    {
+      "mode": "Irq",
+      "operation": "Normal",
+      "irq": true,
+      "mapping": "Evenodd",
+      "pro_passes": 8,
+      "memory_elapsed_us": 2579712,
+      "pro": {
+        "chunks": 3968,
+        "max_us": 663.3041666666667,
+        "histogram": [
+          0,
+          0,
+          64,
+          3904,
+          0,
+          0
+        ]
+      },
+      "gap_max_us": 19.7125,
+      "gaps_over_20us": 0,
+      "gaps_over_250us": 0,
+      "handler_map_episodes": 50,
+      "warnings": [],
+      "app": {
+        "chunks": 512,
+        "max_us": 655.6666666666666,
+        "histogram": [
+          0,
+          0,
+          8,
+          504,
+          0,
+          0
+        ]
+      },
+      "app_passes": 1,
+      "app_work": 5074,
+      "render_max_us": 0.0,
+      "irq_count": 5073,
+      "irq_max_us": 15.833333333333334,
+      "operation_elapsed_us": 690592,
+      "operation_peer_progress": 679,
+      "logic": {
+        "min_margin_us": 288,
+        "max_refill_us": 1583,
+        "max_late_us": 1,
+        "max_handoff_us": 196
+      },
+      "file": "docs/evidence/multicore/lowhigh-124/logs/controls/irq-normal-evenodd-1.log",
+      "margin_delta_vs_worst_single_us": -48
+    }
+  ],
+  "errors": []
+}
