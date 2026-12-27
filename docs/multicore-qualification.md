@@ -338,4 +338,7 @@ is the identified blocker; an exploratory IRAM wait helper and the 100 ms
 bounded pause did not remove the overshoot. No five-minute sustained paced
 qualification was achieved, no guards were widened, and `#124`/`#103` remain
 open. `#108` remains blocked on the separate LowHigh qualification and powered
-authorization.
+authorization. The launch-guard origin, handler timing relationship and
+feasible-solution comparison are documented in
+[launch-handoff-analysis.md](launch-handoff-analysis.md); no transport or
+guard change follows from that analysis without an explicit design decision.
