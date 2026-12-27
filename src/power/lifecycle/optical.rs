@@ -735,6 +735,9 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             ..Default::default()
         };
         let _ = sample_checked!(0, 0x02);
+        let mut refill_us = [0u64;
+            crate::waveform::PHASES * (crate::HEIGHT / crate::explicit_frame::cadence::BLOCK_ROWS)];
+        let mut refill_count = 0usize;
         for phase in 0..crate::waveform::PHASES {
             if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
                 let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
@@ -778,7 +781,36 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             report.total_elapsed_us = report.total_elapsed_us.saturating_add(cycle.elapsed_us);
             report.min_phase_elapsed_us = report.min_phase_elapsed_us.min(cycle.elapsed_us);
             report.max_phase_elapsed_us = report.max_phase_elapsed_us.max(cycle.elapsed_us);
+            for &sample in cycle.refill_us[..usize::from(cycle.refill_count)].iter() {
+                if let Some(slot) = refill_us.get_mut(refill_count) {
+                    *slot = sample;
+                    refill_count += 1;
+                }
+            }
         }
+        let sorted = &mut refill_us[..refill_count];
+        sorted.sort_unstable();
+        let at = |percent: u32| {
+            if refill_count == 0 {
+                0
+            } else {
+                let index = (percent as usize * refill_count).div_ceil(100);
+                sorted
+                    .get(index.saturating_sub(1).min(refill_count - 1))
+                    .copied()
+                    .unwrap_or(0)
+            }
+        };
+        report.refill_samples = u32::try_from(refill_count).unwrap_or(u32::MAX);
+        report.refill_min_us = sorted.first().copied().unwrap_or(0);
+        report.refill_mean_us = if refill_count == 0 {
+            0
+        } else {
+            sorted.iter().copied().sum::<u64>() / refill_count as u64
+        };
+        report.refill_p50_us = at(50);
+        report.refill_p95_us = at(95);
+        report.refill_p99_us = at(99);
         scan_step!(self.scan.optical_begin_frame());
         let _ = sample_checked!(5, 0x02);
         if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {

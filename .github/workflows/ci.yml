@@ -138,6 +138,8 @@ jobs:
         run: cargo build --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build compact native16 producer/transport probe
         run: cargo build --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build compact probe with 80 MHz PSRAM diagnostic
+        run: cargo build --release --example compact_probe --features compact-native16,compact-psram80 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Record and audit multicore diagnostic ELF
         run: |
           mkdir -p multicore-artifact

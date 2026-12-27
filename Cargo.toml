@@ -25,6 +25,8 @@ diagnostics = ["demo"]
 hil = ["diagnostics"]
 # Issue #138 experimental compact native16/native8 producer and transport surfaces.
 compact-native16 = ["diagnostics"]
+# Opt-in 80 MHz Normal PSRAM diagnostic profile for compact_probe only.
+compact-psram80 = ["compact-native16"]
 # Opt-in Embassy runtime compatibility; default BSP stays runtime-independent.
 embassy = [
     "demo",

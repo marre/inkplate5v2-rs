@@ -591,7 +591,8 @@ impl DetachedScan<'_> {
                     let mut progress = ProgressWatch::new_with_budget(launched.current, block_us);
                     if block + 1 < blocks {
                         let begin = now_us();
-                        if block != 0 || phase_index != 0 {
+                        let filled = block != 0 || phase_index != 0;
+                        if filled {
                             fill(
                                 inactive,
                                 &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
@@ -601,6 +602,11 @@ impl DetachedScan<'_> {
                             .map_err(explicit)?;
                         }
                         let refill_us = elapsed(begin).map_err(explicit)?;
+                        #[cfg(feature = "compact-native16")]
+                        if filled && usize::from(cycle.refill_count) < cycle.refill_us.len() {
+                            cycle.refill_us[usize::from(cycle.refill_count)] = refill_us;
+                            cycle.refill_count = cycle.refill_count.saturating_add(1);
+                        }
                         cycle.max_refill_us = cycle.max_refill_us.max(refill_us);
                         let raw = regs.int_raw().read();
                         if raw.out_dscr_err().bit_is_set() {

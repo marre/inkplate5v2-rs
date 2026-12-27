@@ -90,6 +90,33 @@ fn write_case(serial: &mut impl Write, report: &NativeRowCaseReport) {
     let _ = writeln!(serial);
 }
 
+fn parse_filler_command(command: &[u8]) -> Option<(ReducedFillerTarget, bool)> {
+    let rest = command.strip_prefix(b"ARM FILLER ")?;
+    let (inverted, target) = if let Some(rest) = rest.strip_prefix(b"INVERT ") {
+        (true, rest)
+    } else if let Some(rest) = rest.strip_prefix(b"NORMAL ") {
+        (false, rest)
+    } else {
+        (false, rest)
+    };
+    let target = match target {
+        b"79" => ReducedFillerTarget::Baseline,
+        b"77" => ReducedFillerTarget::Row77,
+        b"75" => ReducedFillerTarget::Row75,
+        b"72" => ReducedFillerTarget::Row72,
+        b"68" => ReducedFillerTarget::Row68,
+        b"65" => ReducedFillerTarget::Row65,
+        b"62" => ReducedFillerTarget::Row62,
+        b"60" => ReducedFillerTarget::Row60,
+        b"58" => ReducedFillerTarget::Row58,
+        b"55" => ReducedFillerTarget::Row55,
+        b"52" => ReducedFillerTarget::Row52,
+        b"50" => ReducedFillerTarget::Row50,
+        _ => return None,
+    };
+    Some((target, inverted))
+}
+
 #[main]
 fn main() -> ! {
     let p = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
@@ -215,39 +242,76 @@ fn main() -> ! {
     }
     rtc.rwdt.feed();
 
-    let psram = Psram::new(
-        p.PSRAM,
-        PsramConfig {
-            psram_vaddr_mode: PsramVaddrMode::Normal,
-            ..Default::default()
-        },
-    );
+    #[cfg(feature = "compact-psram80")]
+    let psram_config = PsramConfig {
+        cache_speed: esp_hal::psram::PsramCacheSpeed::PsramCacheF80mS80m,
+        psram_vaddr_mode: PsramVaddrMode::Normal,
+        ..Default::default()
+    };
+    #[cfg(not(feature = "compact-psram80"))]
+    let psram_config = PsramConfig {
+        psram_vaddr_mode: PsramVaddrMode::Normal,
+        ..Default::default()
+    };
+    let psram = Psram::new(p.PSRAM, psram_config);
     let (ptr, capacity) = psram.raw_parts();
-    let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes; mode Normal");
-    if ptr.is_null() || capacity < FRAME_BYTES {
-        let _ = writeln!(serial, "ERROR: insufficient PSRAM");
+    let profile = if cfg!(feature = "compact-psram80") {
+        "F80mS80m"
+    } else {
+        "F80mS40m"
+    };
+    let _ = writeln!(
+        serial,
+        "PSRAM profile request: {profile}; Normal; size AutoDetect; full 4 MiB mapping required"
+    );
+    let spi0 = esp_hal::peripherals::SPI0::regs();
+    let dport = esp_hal::peripherals::DPORT::regs();
+    let date = spi0.date().read().bits();
+    let clock = spi0.clock().read().bits();
+    let cache_sctrl = spi0.cache_sctrl().read().bits();
+    let pro_cache = dport.pro_cache_ctrl().read().bits();
+    let app_cache = dport.app_cache_ctrl().read().bits();
+    let _ = writeln!(
+        serial,
+        "PSRAM config readback: SPI0.date={date:#x} SPI0.clock={clock:#x} SPI0.cache_sctrl={cache_sctrl:#x} DPORT.pro_cache={pro_cache:#x} DPORT.app_cache={app_cache:#x}"
+    );
+    let _ = writeln!(serial, "PSRAM capacity detected: {capacity} bytes");
+    const REQUIRED_PSRAM: usize = 4 * 1024 * 1024;
+    if ptr.is_null() || capacity != REQUIRED_PSRAM {
+        let _ = writeln!(
+            serial,
+            "ERROR: expected full 4 MiB PSRAM, detected {capacity} bytes; stop"
+        );
         loop {
             rtc.rwdt.feed();
             delay.delay_millis(100);
         }
     }
-    // SAFETY: capacity checked above. This program exclusively owns PSRAM,
+    {
+        // SAFETY: checked full 4 MiB capacity; this program exclusively owns
+        // PSRAM, installs no allocator, and the borrow ends before the image
+        // framebuffer borrow below.
+        let full_region: &'static mut [u8] =
+            unsafe { core::slice::from_raw_parts_mut(ptr, capacity) };
+        for mask in [0x55, 0xaa] {
+            rtc.rwdt.feed();
+            if !probe(full_region, mask) {
+                let _ = writeln!(serial, "PSRAM full-capacity probe failed: mask {mask}");
+                loop {
+                    rtc.rwdt.feed();
+                    delay.delay_millis(100);
+                }
+            }
+            rtc.rwdt.feed();
+            let _ = writeln!(
+                serial,
+                "PSRAM full-capacity probe passed: {capacity} bytes, mask {mask}, APP=false"
+            );
+        }
+    }
+    // SAFETY: full capacity checked above. This program exclusively owns PSRAM,
     // installs no allocator and uses only this checked region for the image.
     let region: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
-    for mask in [0x55, 0xaa] {
-        if !probe(region, mask) {
-            let _ = writeln!(serial, "PSRAM probe failed: mask {mask}");
-            loop {
-                rtc.rwdt.feed();
-                delay.delay_millis(100);
-            }
-        }
-        let _ = writeln!(
-            serial,
-            "PSRAM probe passed: {} bytes, mask {mask}, APP=false",
-            FRAME_BYTES
-        );
-    }
     let mut fb = Framebuffer::new(region).unwrap();
     pattern::draw(&mut fb, false);
     let _ = writeln!(serial, "Chart drawn (normal); board Idle; no panel power");
@@ -258,7 +322,7 @@ fn main() -> ! {
     }
     let _ = writeln!(
         serial,
-        "Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72"
+        "Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER [NORMAL|INVERT] 79|77|75|72|68|65|62|60|58|55|52|50"
     );
 
     let mut line = [0u8; 32];
@@ -333,6 +397,33 @@ fn main() -> ! {
                             }
                         }};
                     }
+                    macro_rules! filler_command {
+                        ($target:expr, $inverted:expr) => {{
+                            if board.state() != BoardState::Idle {
+                                let _ = writeln!(
+                                    serial,
+                                    "Rejected: state={:?}; reset required",
+                                    board.state()
+                                );
+                            } else {
+                                rtc.rwdt.feed();
+                                pattern::draw(&mut fb, $inverted);
+                                let start = Instant::now();
+                                let result = board
+                                    .display()
+                                    .explicit_reduced_filler(fb.as_frame(), $target);
+                                let elapsed_us = start.elapsed().as_micros();
+                                let _ = writeln!(
+                                    serial,
+                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
+                                    board.state()
+                                );
+                                while serial.read_ready() {
+                                    let _ = serial.read(&mut byte);
+                                }
+                            }
+                        }};
+                    }
                     macro_rules! logic_command {
                         ($stage:expr, $inverted:expr) => {{
                             if board.state() != BoardState::Idle {
@@ -395,86 +486,6 @@ fn main() -> ! {
                         }
                         b"ARM NATIVE16 LOGIC INVERT 6480" => {
                             logic_command!(NativeLogicStage::Image, true)
-                        }
-                        b"ARM FILLER 79" => {
-                            if board.state() == BoardState::Idle {
-                                rtc.rwdt.feed();
-                                pattern::draw(&mut fb, false);
-                                let start = Instant::now();
-                                let result = board.display().explicit_reduced_filler(
-                                    fb.as_frame(),
-                                    ReducedFillerTarget::Baseline,
-                                );
-                                let elapsed_us = start.elapsed().as_micros();
-                                let _ = writeln!(
-                                    serial,
-                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
-                                    board.state()
-                                );
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
-                                }
-                            }
-                        }
-                        b"ARM FILLER 77" => {
-                            if board.state() == BoardState::Idle {
-                                rtc.rwdt.feed();
-                                pattern::draw(&mut fb, false);
-                                let start = Instant::now();
-                                let result = board.display().explicit_reduced_filler(
-                                    fb.as_frame(),
-                                    ReducedFillerTarget::Row77,
-                                );
-                                let elapsed_us = start.elapsed().as_micros();
-                                let _ = writeln!(
-                                    serial,
-                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
-                                    board.state()
-                                );
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
-                                }
-                            }
-                        }
-                        b"ARM FILLER 75" => {
-                            if board.state() == BoardState::Idle {
-                                rtc.rwdt.feed();
-                                pattern::draw(&mut fb, false);
-                                let start = Instant::now();
-                                let result = board.display().explicit_reduced_filler(
-                                    fb.as_frame(),
-                                    ReducedFillerTarget::Row75,
-                                );
-                                let elapsed_us = start.elapsed().as_micros();
-                                let _ = writeln!(
-                                    serial,
-                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
-                                    board.state()
-                                );
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
-                                }
-                            }
-                        }
-                        b"ARM FILLER 72" => {
-                            if board.state() == BoardState::Idle {
-                                rtc.rwdt.feed();
-                                pattern::draw(&mut fb, false);
-                                let start = Instant::now();
-                                let result = board.display().explicit_reduced_filler(
-                                    fb.as_frame(),
-                                    ReducedFillerTarget::Row72,
-                                );
-                                let elapsed_us = start.elapsed().as_micros();
-                                let _ = writeln!(
-                                    serial,
-                                    "Filler: {result:?}; {elapsed_us} us; state={:?}",
-                                    board.state()
-                                );
-                                while serial.read_ready() {
-                                    let _ = serial.read(&mut byte);
-                                }
-                            }
                         }
                         b"STATUS" => {
                             let _ = writeln!(serial, "State: {:?}", board.state());
@@ -562,7 +573,11 @@ fn main() -> ! {
                             }
                         }
                         _ => {
-                            let _ = writeln!(serial, "Rejected: unknown command or not Idle");
+                            if let Some((target, inverted)) = parse_filler_command(command) {
+                                filler_command!(target, inverted);
+                            } else {
+                                let _ = writeln!(serial, "Rejected: unknown command or not Idle");
+                            }
                         }
                     }
                 }

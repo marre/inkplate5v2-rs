@@ -77,6 +77,14 @@ pub enum ReducedFillerTarget {
     Row77,
     Row75,
     Row72,
+    Row68,
+    Row65,
+    Row62,
+    Row60,
+    Row58,
+    Row55,
+    Row52,
+    Row50,
 }
 
 #[cfg(feature = "compact-native16")]
@@ -87,6 +95,14 @@ impl ReducedFillerTarget {
             Self::Row77 => 848,
             Self::Row75 => 816,
             Self::Row72 => 768,
+            Self::Row68 => 704,
+            Self::Row65 => 656,
+            Self::Row62 => 608,
+            Self::Row60 => 576,
+            Self::Row58 => 544,
+            Self::Row55 => 496,
+            Self::Row52 => 448,
+            Self::Row50 => 416,
         }
     }
 
@@ -96,6 +112,14 @@ impl ReducedFillerTarget {
             Self::Row77 => 77_000,
             Self::Row75 => 75_000,
             Self::Row72 => 72_000,
+            Self::Row68 => 68_000,
+            Self::Row65 => 65_000,
+            Self::Row62 => 62_000,
+            Self::Row60 => 60_000,
+            Self::Row58 => 58_000,
+            Self::Row55 => 55_000,
+            Self::Row52 => 52_000,
+            Self::Row50 => 50_000,
         }
     }
 
@@ -130,6 +154,12 @@ pub struct ReducedFillerReport {
     pub total_elapsed_us: u64,
     pub min_phase_elapsed_us: u64,
     pub max_phase_elapsed_us: u64,
+    pub refill_samples: u32,
+    pub refill_min_us: u64,
+    pub refill_mean_us: u64,
+    pub refill_p50_us: u64,
+    pub refill_p95_us: u64,
+    pub refill_p99_us: u64,
     pub pads_ok: bool,
 }
 
@@ -193,6 +223,10 @@ pub struct CycleReport {
     pub uniform_range_us: [u64; 2],
     pub image_range_us: [u64; 2],
     pub elapsed_us: u64,
+    #[cfg(feature = "compact-native16")]
+    pub refill_us: [u64; 30],
+    #[cfg(feature = "compact-native16")]
+    pub refill_count: u8,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -536,6 +570,14 @@ mod reduced_tests {
             (ReducedFillerTarget::Row77, 848, 77_000, 1848, 2057),
             (ReducedFillerTarget::Row75, 816, 75_000, 1800, 2009),
             (ReducedFillerTarget::Row72, 768, 72_000, 1728, 1937),
+            (ReducedFillerTarget::Row68, 704, 68_000, 1632, 1841),
+            (ReducedFillerTarget::Row65, 656, 65_000, 1560, 1769),
+            (ReducedFillerTarget::Row62, 608, 62_000, 1488, 1697),
+            (ReducedFillerTarget::Row60, 576, 60_000, 1440, 1649),
+            (ReducedFillerTarget::Row58, 544, 58_000, 1392, 1601),
+            (ReducedFillerTarget::Row55, 496, 55_000, 1320, 1529),
+            (ReducedFillerTarget::Row52, 448, 52_000, 1248, 1457),
+            (ReducedFillerTarget::Row50, 416, 50_000, 1200, 1409),
         ] {
             let cadence = target.cadence().unwrap();
             assert_eq!(target.extra_pairs(), pairs);
