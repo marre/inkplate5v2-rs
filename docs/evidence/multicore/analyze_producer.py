@@ -142,7 +142,10 @@ def parse(text, threshold_us=BLOCK_US):
     )
     require(reported % 30 == 0, f"reported sample count {reported} is not whole blocks")
     repeat_count = reported // 30
-    require(repeat_count % 2 == 0, f"reported repeat count {repeat_count} is not paired")
+    require(
+        repeat_count == 12,
+        f"expected six detailed/raw pairs (12 repeats), got {repeat_count}",
+    )
     expected_repeats = list(range(repeat_count))
     detailed = [sample for sample in samples if sample["detail"]]
     raw = [sample for sample in samples if not sample["detail"]]

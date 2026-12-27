@@ -6,7 +6,7 @@ from analyze_producer import parse
 HEADER = """Initialize: Ok(()); state=Idle
 Mode=Single operation=Producer IRQ=true mapping=Normal
 Completed: operation_ok=true; reset required; no retry
-Producer profile: Ok(60)
+Producer profile: Ok(360)
 """
 
 
@@ -36,17 +36,21 @@ def sample(detail, repeat, block, slow=False):
 
 def log():
     lines = []
-    for block in range(30):
-        lines.append(sample(True, 0, block, slow=5 <= block <= 7))
-        lines.append(sample(False, 1, block))
+    for pair in range(6):
+        for position in range(2):
+            repeat = pair * 2 + position
+            detail = position == 0
+            for block in range(30):
+                slow = repeat == 0 and 5 <= block <= 7
+                lines.append(sample(detail, repeat, block, slow=slow))
     return HEADER + "\n".join(lines) + "\n"
 
 
 class ProducerAnalysisTests(unittest.TestCase):
     def test_parse_stats_sequences_and_overhead(self):
         row = parse(log())
-        self.assertEqual(row["samples"], {"detail": 30, "raw": 30})
-        self.assertEqual(row["detail"]["psram_read"]["count"], 30)
+        self.assertEqual(row["samples"], {"detail": 180, "raw": 180})
+        self.assertEqual(row["detail"]["psram_read"]["count"], 180)
         self.assertEqual(row["detail"]["encode"]["mean_us"], round(80000 / 240, 2))
         sequences = row["slow_sequences"]["detail_producer_total"]
         self.assertEqual(sequences["count"], 1)
@@ -63,7 +67,13 @@ class ProducerAnalysisTests(unittest.TestCase):
             good.replace("psram_read=200000", "psram_read=200001", 1),
             good.replace("cache_stall=190000", "cache_stall=1", 1),
             good.replace("Mode=Single", "Mode=Stress"),
+            good.replace("Producer profile: Ok(360)", "Producer profile: Ok(300)"),
             "\n".join(line for line in good.splitlines() if "detail=0" not in line),
+            "\n".join(
+                line
+                for line in good.splitlines()
+                if not line.startswith("PRODUCER detail=1 repeat=0 block=29")
+            ),
             good.replace("repeat=1", "repeat=2"),
         ):
             with self.subTest(log=bad[:80]):
