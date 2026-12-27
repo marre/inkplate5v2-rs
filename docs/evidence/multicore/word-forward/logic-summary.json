@@ -1,0 +1,330 @@
+{
+  "baseline": {
+    "single-normal": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1637,
+        "margin": 235,
+        "late": 1,
+        "handoff": 192
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1637,
+        "margin": 235,
+        "late": 1,
+        "handoff": 192
+      }
+    ],
+    "idle-evenodd": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1680,
+        "margin": 191,
+        "late": 1,
+        "handoff": 196
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1680,
+        "margin": 190,
+        "late": 1,
+        "handoff": 196
+      }
+    ],
+    "idle-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1637,
+        "margin": 234,
+        "late": 1,
+        "handoff": 192
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1637,
+        "margin": 235,
+        "late": 1,
+        "handoff": 192
+      }
+    ],
+    "cpu-evenodd": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1810,
+        "margin": 62,
+        "late": 1,
+        "handoff": 195
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1810,
+        "margin": 61,
+        "late": 1,
+        "handoff": 195
+      }
+    ],
+    "cpu-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1767,
+        "margin": 104,
+        "late": 1,
+        "handoff": 191
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1767,
+        "margin": 102,
+        "late": 1,
+        "handoff": 191
+      }
+    ],
+    "render-evenodd": [
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2131"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2132"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=3585"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=3608"
+      }
+    ],
+    "render-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1723,
+        "margin": 150,
+        "late": 1,
+        "handoff": 194
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1720,
+        "margin": 147,
+        "late": 1,
+        "handoff": 193
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1720,
+        "margin": 147,
+        "late": 1,
+        "handoff": 193
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1722,
+        "margin": 146,
+        "late": 1,
+        "handoff": 193
+      }
+    ],
+    "stress-evenodd": [
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2142"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2143"
+      }
+    ],
+    "stress-lowhigh": [
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=2139"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2139"
+      }
+    ]
+  },
+  "candidate": {
+    "single-normal": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1536,
+        "margin": 336,
+        "late": 1,
+        "handoff": 193
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1536,
+        "margin": 336,
+        "late": 1,
+        "handoff": 193
+      }
+    ],
+    "idle-evenodd": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1578,
+        "margin": 292,
+        "late": 1,
+        "handoff": 196
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1578,
+        "margin": 292,
+        "late": 1,
+        "handoff": 196
+      }
+    ],
+    "idle-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1536,
+        "margin": 337,
+        "late": 1,
+        "handoff": 193
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1536,
+        "margin": 337,
+        "late": 1,
+        "handoff": 192
+      }
+    ],
+    "cpu-evenodd": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1700,
+        "margin": 169,
+        "late": 1,
+        "handoff": 195
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1700,
+        "margin": 170,
+        "late": 1,
+        "handoff": 195
+      }
+    ],
+    "cpu-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1658,
+        "margin": 212,
+        "late": 6,
+        "handoff": 191
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1661,
+        "margin": 212,
+        "late": 5,
+        "handoff": 191
+      }
+    ],
+    "render-evenodd": [
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=3563"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=3559"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=3545"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2132"
+      }
+    ],
+    "render-lowhigh": [
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1623,
+        "margin": 250,
+        "late": 1,
+        "handoff": 194
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1621,
+        "margin": 248,
+        "late": 1,
+        "handoff": 193
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1623,
+        "margin": 250,
+        "late": 1,
+        "handoff": 194
+      },
+      {
+        "ok": true,
+        "blocks": 30,
+        "max_refill": 1622,
+        "margin": 250,
+        "late": 1,
+        "handoff": 193
+      }
+    ],
+    "stress-evenodd": [
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=4170"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=4169"
+      }
+    ],
+    "stress-lowhigh": [
+      {
+        "ok": false,
+        "reason": "block 1 ProducerLate refill=2140"
+      },
+      {
+        "ok": false,
+        "reason": "block 1 Handoff us=2138"
+      }
+    ]
+  }
+}
