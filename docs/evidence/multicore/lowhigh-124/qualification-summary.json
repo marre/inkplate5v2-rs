@@ -1,0 +1,289 @@
+{
+  "lowhigh_render_normal": {
+    "boots": 4,
+    "pass": 4,
+    "fail": 0,
+    "max_refill": {
+      "min": 1620,
+      "max": 1624
+    },
+    "margin": {
+      "min": 248,
+      "max": 250
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 192,
+      "max": 194
+    }
+  },
+  "lowhigh_render_invert": {
+    "boots": 4,
+    "pass": 4,
+    "fail": 0,
+    "max_refill": {
+      "min": 1621,
+      "max": 1624
+    },
+    "margin": {
+      "min": 248,
+      "max": 250
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 193,
+      "max": 194
+    }
+  },
+  "single": {
+    "boots": 2,
+    "pass": 2,
+    "fail": 0,
+    "max_refill": {
+      "min": 1536,
+      "max": 1536
+    },
+    "margin": {
+      "min": 336,
+      "max": 336
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 192,
+      "max": 193
+    }
+  },
+  "idle_lowhigh": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1536,
+      "max": 1536
+    },
+    "margin": {
+      "min": 337,
+      "max": 337
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 192,
+      "max": 192
+    }
+  },
+  "cpu_lowhigh": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1658,
+      "max": 1658
+    },
+    "margin": {
+      "min": 209,
+      "max": 209
+    },
+    "late": {
+      "min": 5,
+      "max": 5
+    },
+    "handoff": {
+      "min": 192,
+      "max": 192
+    }
+  },
+  "irq_lowhigh": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1537,
+      "max": 1537
+    },
+    "margin": {
+      "min": 334,
+      "max": 334
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 192,
+      "max": 192
+    }
+  },
+  "idle_evenodd_control": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1578,
+      "max": 1578
+    },
+    "margin": {
+      "min": 292,
+      "max": 292
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 195,
+      "max": 195
+    }
+  },
+  "cpu_evenodd_control": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1700,
+      "max": 1700
+    },
+    "margin": {
+      "min": 170,
+      "max": 170
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 195,
+      "max": 195
+    }
+  },
+  "irq_evenodd_control": {
+    "boots": 1,
+    "pass": 1,
+    "fail": 0,
+    "max_refill": {
+      "min": 1583,
+      "max": 1583
+    },
+    "margin": {
+      "min": 288,
+      "max": 288
+    },
+    "late": {
+      "min": 1,
+      "max": 1
+    },
+    "handoff": {
+      "min": 196,
+      "max": 196
+    }
+  },
+  "render_invert_evenodd": {
+    "boots": 2,
+    "pass": 0,
+    "fail": 2,
+    "failure_reasons": {
+      "block1_Handoff": 1,
+      "block1_ProducerLate": 1
+    },
+    "failures": [
+      {
+        "ok": false,
+        "reason": "block1_Handoff",
+        "us": 2131
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 3563
+      }
+    ]
+  },
+  "render_normal_evenodd": {
+    "boots": 3,
+    "pass": 0,
+    "fail": 3,
+    "failure_reasons": {
+      "block1_ProducerLate": 3
+    },
+    "failures": [
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 3559
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 3563
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 3559
+      }
+    ]
+  },
+  "stress_evenodd": {
+    "boots": 3,
+    "pass": 0,
+    "fail": 3,
+    "failure_reasons": {
+      "block1_Handoff": 1,
+      "block1_ProducerLate": 2
+    },
+    "failures": [
+      {
+        "ok": false,
+        "reason": "block1_Handoff",
+        "us": 2145
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 4170
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 4169
+      }
+    ]
+  },
+  "stress_lowhigh": {
+    "boots": 3,
+    "pass": 0,
+    "fail": 3,
+    "failure_reasons": {
+      "block1_Handoff": 1,
+      "block1_ProducerLate": 2
+    },
+    "failures": [
+      {
+        "ok": false,
+        "reason": "block1_Handoff",
+        "us": 2140
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 2140
+      },
+      {
+        "ok": false,
+        "reason": "block1_ProducerLate",
+        "refill": 2140
+      }
+    ]
+  }
+}

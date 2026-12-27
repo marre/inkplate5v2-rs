@@ -1,0 +1,11 @@
+HAL level-4 handler: 0x40080a6c size=0 __naked_level_4_interrupt
+await_region: 0x4008115c size=27 _RNvCs2Y8hDndOKYg_15multicore_probe12await_region
+gap_probe: 0x40081240 size=76 _RNvCs2Y8hDndOKYg_15multicore_probe9gap_probe
+observe_handler: 0x40081178 size=108 _RNvCs2Y8hDndOKYg_15multicore_probe15observe_handler
+cpu_batch: 0x4008121c size=35 _RNvCs2Y8hDndOKYg_15multicore_probe9cpu_batch
+HAL STATE: 0x3ffb05a8 size=52 _RNvNtNtNtCscI79npodSKd_7esp_hal3soc14implementation14cache_livelock5STATE
+HAL SAVED: 0x3ffb2880 size=64 _RNvNtNtNtCscI79npodSKd_7esp_hal3soc14implementation14cache_livelock5SAVED
+APP stack: 0x3ffb07e0 size=8192 _RNvCs2Y8hDndOKYg_15multicore_probe9APP_STACK
+REGION: 0x3ffb07b4 size=4 _RNvCs2Y8hDndOKYg_15multicore_probe6REGION.0
+APP_PROGRESS: 0x3ffb0794 size=4 _RNvCs2Y8hDndOKYg_15multicore_probe12APP_PROGRESS
+Placement checks passed; inspect archived sections/symbols and reachable calls separately.
