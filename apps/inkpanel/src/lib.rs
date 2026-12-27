@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 
 pub mod config;
 pub mod schedule;
+pub mod serial;
 
 pub const FRAME: usize = 460_800;
 const MAX_TAG: usize = 128;

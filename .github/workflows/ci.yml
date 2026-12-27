@@ -28,6 +28,8 @@ jobs:
         run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
       - name: Install protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test Web Serial provisioning with mocked USB
+        run: node apps/inkpanel/tests/site.mjs
       - name: Test portable Inkpanel polling
         working-directory: apps/inkpanel
         run: |
