@@ -157,6 +157,27 @@ simulate an electrical rail fault, and the P1.7 fixture still tests a
 retained event, not proven asynchronous mid-DMA stimulus. No powered
 test or extra scan checks are introduced.
 
+The separate PRODUCER operation is a diagnostics-only, panel-off producer
+timing benchmark. It runs six alternating detailed/raw pairs of 30 image
+blocks after initialization. Blocks are filled, prepared and handed to the
+transport sequentially rather than on the absolute slot cadence; the
+production producer-deadline guard and slot waits are not applied, so this
+operation is not a scan or qualification pass. Each block still uses the
+finite explicit chain, DMA completion/EOF checks, verified stop before slot
+reuse and normal checked cleanup; no bias, OE, GMODE or SPV is enabled and no
+vertical frame sequence is run. It intentionally ends Faulted.
+Detailed mode splits one fill into a cold PSRAM source copy, an immediate
+warm-copy cache control, internal LUT encoding, internal DMA-buffer writes and
+descriptor preparation + checked handoff. The residual `stall` field is time
+not accounted by those measured phases; cache-miss/PSRAM wait is estimated
+inside `psram_read` as `psram_read - psram_warm`, not as an additive phase.
+The raw control runs the production fused fill with the same loop and timing
+points. Measure detailed versus raw overhead under each workload/mapping;
+phase splitting changes cache/scheduling under contention, so the delta is
+not a fixed additive constant. Use the raw control for production-like totals
+and slow-block sequences, and retain detailed phase values as diagnostic
+attribution, not as production refill time.
+
 ## Build and staged procedure
 
 From the exact PR head with the pinned toolchain and dependencies:
@@ -198,6 +219,7 @@ panel physically detached when possible, start with:
 | Contended logic | ARM STRESS NORMAL / ARM STRESS INVERT |
 | Safe fixture (IRQ only; stock unattached P1.7 required) | ARM SINGLE FIXTURE / ARM STRESS FIXTURE |
 | Intentional producer-deadline rejection | ARM SINGLE DEADLINE / ARM STRESS DEADLINE |
+| Producer phase timing (diagnostics only; never a deadline pass) | ARM SINGLE PRODUCER / ARM IDLE PRODUCER / ARM CPU PRODUCER / ARM STRESS PRODUCER / ARM RENDER PRODUCER; add EVENODD/LOWHIGH for multicore modes |
 
 Run each memory configuration at least three fresh boots before proceeding.
 Repeat multicore commands with the LOWHIGH suffix only after the Evenodd
@@ -237,13 +259,28 @@ record counts as hardware evidence. The checker cannot establish that a log
 was captured on the named ELF: preserve source/lock/ELF identities, raw
 serial files and operator notes separately.
 
+Producer logs use a separate analyzer (the standard checker does not accept
+the PRODUCER operation), which computes detailed mean/maximum/percentiles,
+the raw control, detailed-vs-raw instrumentation delta, and consecutive
+slow-block sequences at the production 1,911 us producer budget. All synthetic
+tests only exercise the scripts; no synthetic record counts as hardware
+evidence. The checkers cannot establish that a log was captured on the named
+ELF: preserve source/lock/ELF identities, raw serial files and operator notes
+separately.
+
+```sh
+python3 docs/evidence/multicore/analyze_producer.py path/to/*producer*.log
+```
+
 ## Remaining work / decision
 
 - Execute the staged device matrix and collect soak, shared visibility,
   progress, handler map-episode and gap evidence. No results yet.
-- Measure and distinguish real cache stalls from periodic handler overhead.
-  The probe's observed gaps are not a worst-case bound. If map sampling
-  remains inconclusive, design a nonintrusive further service observation.
+- The PRODUCER benchmark provides initial producer phase and cache/PSRAM stall
+  attribution, but its sequential diagnostic path is not a worst-case scan
+  bound and the phase split perturbs cache scheduling. The probe's observed
+  gaps are not a worst-case bound; a nonintrusive further service observation
+  remains needed if map sampling is inconclusive.
 - Collect logic-only deadline/margin/handoff/IRQ and intentional deadline
   abort evidence under each candidate workload. Compare against 1911 us
   producer window / 2120 us slots and 248–249 us single-core powered minimum

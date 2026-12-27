@@ -11,6 +11,7 @@ pub const SOAK_WINDOWS: u32 = 60;
 pub const SOAK_WINDOW_MS: u64 = 5_000;
 pub const RENDER_ROWS_PER_CHUNK: usize = 10;
 pub const RENDER_CHUNKS: usize = inkplate5v2::HEIGHT / RENDER_ROWS_PER_CHUNK;
+pub const PROFILE_PAIRS: u16 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -36,6 +37,7 @@ pub enum Operation {
     Invert,
     Fixture,
     Deadline,
+    Producer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +69,7 @@ pub fn command(line: &[u8]) -> Option<(Mode, Operation, Mapping)> {
         "INVERT" => Operation::Invert,
         "FIXTURE" => Operation::Fixture,
         "DEADLINE" => Operation::Deadline,
+        "PRODUCER" => Operation::Producer,
         _ => return None,
     };
     let mapping = match (mode, parts.next()) {

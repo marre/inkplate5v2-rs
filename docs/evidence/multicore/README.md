@@ -105,3 +105,14 @@ waveform, check or timing parameter was changed.
   logic-only producer deadline in both mappings.
 - One recorded 4 MiB unit only. Independent Codex review and exact-head CI
   remain merge gates.
+
+## Producer phase breakdown follow-up (diagnostics only)
+
+A separate panel-off follow-up adds the diagnostics-only `PRODUCER` operation
+and nine fresh-boot profiles (SINGLE Normal; IDLE/CPU/STRESS/RENDER ×
+Evenodd/LowHigh) on top of `1fe19f4`; exact ELF SHA-256
+`033b198d4e9111c4df9d2f893aa0382888401476043c6aaf76129568beb12a6e`.
+See [producer/README.md](producer/README.md) for method, phase decompositions,
+raw controls, instrumentation-overhead caveats, consecutive slow-block
+sequences and raw logs. It is diagnostic attribution only and does not change
+the qualification results above or the unchanged production guards.

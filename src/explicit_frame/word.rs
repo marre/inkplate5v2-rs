@@ -38,12 +38,23 @@ impl WordKernel {
     #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
     pub(crate) fn fill(
         self,
-        _phase: &FusedPhase,
+        phase: &FusedPhase,
         tables: &WordTables,
         source: &[u8; ROW_BYTES],
         row: &mut [u8; ROW_STREAM_BYTES],
     ) -> Option<()> {
         let words = active_words(row)?;
+        self.fill_words(phase, tables, source, words)
+    }
+
+    #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+    pub(crate) fn fill_words(
+        self,
+        _phase: &FusedPhase,
+        tables: &WordTables,
+        source: &[u8; ROW_BYTES],
+        words: &mut [u32; DRIVE_ROW_BYTES],
+    ) -> Option<()> {
         for (input, dest) in source
             .as_chunks::<8>()
             .0
@@ -59,6 +70,27 @@ impl WordKernel {
                 (tables.low[usize::from(input[2])] | tables.high[usize::from(input[3])]).to_le();
             dest[3] =
                 (tables.low[usize::from(input[0])] | tables.high[usize::from(input[1])]).to_le();
+        }
+        Some(())
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    #[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+    pub(crate) fn write_words(
+        words: &[u32; DRIVE_ROW_BYTES],
+        row: &mut [u8; ROW_STREAM_BYTES],
+    ) -> Option<()> {
+        let dest = active_words(row)?;
+        for (dst, source) in dest
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(words.as_chunks::<4>().0)
+        {
+            dst[0] = source[0];
+            dst[1] = source[1];
+            dst[2] = source[2];
+            dst[3] = source[3];
         }
         Some(())
     }
@@ -112,6 +144,14 @@ mod tests {
                 WordKernel::Positioned4
                     .fill(&phase, &tables, &input, &mut actual.0)
                     .unwrap();
+                assert_eq!(actual.0, expected);
+                let mut words = [0; DRIVE_ROW_BYTES];
+                WordKernel::Positioned4
+                    .fill_words(&phase, &tables, &input, &mut words)
+                    .unwrap();
+                actual.0.fill(0xff);
+                initialize_tail(&mut actual.0);
+                WordKernel::write_words(&words, &mut actual.0).unwrap();
                 assert_eq!(actual.0, expected);
             }
         }

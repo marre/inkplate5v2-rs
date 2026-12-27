@@ -22,6 +22,8 @@ use super::{
 };
 #[cfg(any(test, feature = "diagnostics"))]
 use super::{OperationError, State, logic};
+#[cfg(any(test, feature = "diagnostics"))]
+use crate::explicit_frame::ProducerProfileSample;
 #[cfg(test)]
 use crate::refresh_plan::FULL_FRAMES;
 #[cfg(any(test, feature = "diagnostics"))]
@@ -120,6 +122,16 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
         cycle: &mut CycleReport,
         supervision: &mut dyn FnMut() -> bool,
     ) -> Result<(), Self::Error>;
+    /// Diagnostic panel-off producer timing loop. It fills, prepares and
+    /// launches image blocks sequentially without cadence starts or the
+    /// production producer guard; never used for powered scan qualification.
+    #[cfg(any(test, feature = "diagnostics"))]
+    fn optical_profile_producer(
+        &mut self,
+        frame: Frame<'_>,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, Self::Error>;
     /// Sample the routed CL/SPH/LE/CKV/D0/D1 pad levels without driving a
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
     #[cfg(any(test, feature = "diagnostics"))]
@@ -302,6 +314,36 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             return Err(ExplicitLogicError::Logic { primary, cleanup });
         }
         Ok(())
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn explicit_producer_profile<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, ExplicitLogicError<I::Error, T::Error>> {
+        let mut now_us = || 0u64;
+        self.logic_only_start(delay, &mut now_ms)?;
+        match self.scan.optical_profile_producer(frame, pairs, on_sample) {
+            Ok(samples) => {
+                if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Logic { primary, cleanup });
+                }
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                if !cleanup.verified() {
+                    return Err(ExplicitLogicError::Shutdown(cleanup));
+                }
+                Ok(samples)
+            }
+            Err(primary) => {
+                let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                Err(ExplicitLogicError::Transport { primary, cleanup })
+            }
+        }
     }
 
     #[cfg(any(test, feature = "diagnostics"))]
@@ -709,6 +751,15 @@ pub(crate) mod tests {
                 FrameStep::Image(_) => crate::HEIGHT / crate::explicit_frame::cadence::BLOCK_ROWS,
             };
             Ok(())
+        }
+
+        fn optical_profile_producer(
+            &mut self,
+            _: Frame<'_>,
+            _: u16,
+            _: &mut dyn FnMut(crate::explicit_frame::ProducerProfileSample),
+        ) -> Result<u32, ErrorKind> {
+            Ok(0)
         }
 
         fn optical_sample_pads(&mut self) -> Result<u8, Self::Error> {

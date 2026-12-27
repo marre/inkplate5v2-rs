@@ -324,6 +324,24 @@ impl<'d> Display<'_, 'd> {
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
+    /// Diagnostics-only panel-off producer timing breakdown. Runs the
+    /// explicit row producer sequentially without cadence starts or the
+    /// production producer guard; always ends Faulted with checked cleanup.
+    #[cfg(feature = "diagnostics")]
+    pub fn producer_profile(
+        &mut self,
+        frame: Frame<'_>,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(crate::explicit_frame::ProducerProfileSample),
+    ) -> Result<u32, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        controller
+            .explicit_producer_profile(frame, &mut Delay::new(), now_ms, pairs, on_sample)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
     /// Inject a 2.5 ms delay at the first image block's post-launch
     /// checkpoint, with bias/OE/GMODE/SPV off. The production 1911 us producer
     /// guard must reject it and the existing lifecycle must verify cleanup.

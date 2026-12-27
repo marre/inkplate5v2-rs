@@ -26,12 +26,13 @@ use esp_hal::{
     uart::{Config, Uart},
 };
 use inkplate5v2::{
-    BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PgoodInterruptResources,
-    ROW_BYTES,
+    BoardResources, BoardState, FRAME_BYTES, Framebuffer, Inkplate5V2, PRODUCER_BLOCKS,
+    PgoodInterruptResources, ProducerProfileSample, ROW_BYTES,
 };
 use probe::{
-    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK,
-    SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok, sweep, verify, word,
+    HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, PROFILE_PAIRS, RENDER_CHUNKS,
+    RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
+    sweep, verify, word,
 };
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -746,6 +747,48 @@ fn main() -> ! {
                 after.wrapping_sub(before)
             );
             let _ = writeln!(serial, "Deadline: {result:?}; verified={verified}");
+        } else if operation == Operation::Producer {
+            let mut buffered = [ProducerProfileSample::default(); PRODUCER_BLOCKS];
+            let result = board.display().producer_profile(
+                fb.as_frame(),
+                PROFILE_PAIRS,
+                &mut |sample| {
+                    let index = sample.block as usize;
+                    if index < PRODUCER_BLOCKS {
+                        buffered[index] = sample;
+                    }
+                    if index + 1 == PRODUCER_BLOCKS {
+                        for item in &buffered {
+                            let _ = writeln!(
+                                serial,
+                                "PRODUCER detail={} repeat={} block={} psram_read={} psram_warm={} encode={} sram_write={} descriptor={} handoff={} fill_total={} producer_total={} dma_wait={} stall={} cache_stall={}",
+                                item.detail as u8,
+                                item.repeat,
+                                item.block,
+                                item.psram_read_cycles,
+                                item.psram_warm_cycles,
+                                item.encode_cycles,
+                                item.sram_write_cycles,
+                                item.descriptor_cycles,
+                                item.handoff_cycles,
+                                item.fill_total_cycles,
+                                item.producer_total_cycles,
+                                item.dma_wait_cycles,
+                                item.stall_cycles,
+                                item.cache_stall_cycles,
+                            );
+                        }
+                    }
+                },
+            );
+            let after = APP_PROGRESS.load(Ordering::Acquire);
+            operation_ok = result.is_ok() && progress_ok(mode, before, after);
+            let _ = writeln!(
+                serial,
+                "Operation peer progress={}",
+                after.wrapping_sub(before)
+            );
+            let _ = writeln!(serial, "Producer profile: {result:?}");
         } else {
             let result = board.display().explicit_logic_check(fb.as_frame());
             let after = APP_PROGRESS.load(Ordering::Acquire);

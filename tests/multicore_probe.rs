@@ -4,9 +4,9 @@
 mod probe;
 
 use probe::{
-    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, RENDER_CHUNKS,
-    RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats, command, progress_ok,
-    sweep, verify, word,
+    CHUNK_WORDS, HALF_WORDS, Mapping, Mode, Operation, PASSES, PRO_WORDS, PROFILE_PAIRS,
+    RENDER_CHUNKS, RENDER_ROWS_PER_CHUNK, SHARED_WORDS, SOAK_WINDOW_MS, SOAK_WINDOWS, Stats,
+    command, progress_ok, sweep, verify, word,
 };
 
 #[test]
@@ -114,6 +114,24 @@ fn deadline_fixture_is_separate_from_powered_refresh() {
     );
     assert_eq!(command(b"ARM DEADLINE"), None);
     assert_eq!(command(b"ARM STRESS DEADLINE POWERED"), None);
+}
+
+#[test]
+fn producer_commands_and_profile_parameters() {
+    assert_eq!(
+        command(b"ARM STRESS PRODUCER"),
+        Some((Mode::Stress, Operation::Producer, Mapping::Evenodd))
+    );
+    assert_eq!(
+        command(b"ARM RENDER PRODUCER LOWHIGH"),
+        Some((Mode::Render, Operation::Producer, Mapping::LowHigh))
+    );
+    assert_eq!(
+        command(b"ARM SINGLE PRODUCER"),
+        Some((Mode::Single, Operation::Producer, Mapping::Normal))
+    );
+    assert_eq!(command(b"ARM SINGLE PRODUCER EVENODD"), None);
+    assert_eq!(PROFILE_PAIRS, 6);
 }
 
 #[test]
