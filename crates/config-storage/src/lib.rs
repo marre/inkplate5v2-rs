@@ -19,7 +19,7 @@ mod generated {
 }
 
 const MAGIC: &[u8; 4] = b"INKC";
-const REVISION: u8 = 1;
+const REVISION: u8 = 2;
 const HEADER: usize = MAGIC.len() + 1;
 const VALUE_BYTES: usize = 768;
 const SCRATCH_BYTES: usize = 1024;
@@ -43,6 +43,10 @@ pub struct Settings {
     pub security: WifiSecurity,
     pub origin: String<MAX_STRING_BYTES>,
     pub device_id: String<MAX_STRING_BYTES>,
+    pub enabled: bool,
+    pub periodic: bool,
+    pub minute_plus_one: u32,
+    pub interval_minutes: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +80,10 @@ fn encode(settings: &Settings) -> Result<Vec<u8, VALUE_BYTES>, Error> {
         },
         origin: settings.origin.clone(),
         device_id: settings.device_id.clone(),
+        enabled: settings.enabled,
+        periodic: settings.periodic,
+        minute_plus_one: settings.minute_plus_one,
+        interval_minutes: settings.interval_minutes,
     };
     let mut bytes = Vec::new();
     bytes
@@ -105,6 +113,10 @@ fn decode(bytes: &[u8]) -> Result<Settings, Error> {
         },
         origin: value.origin,
         device_id: value.device_id,
+        enabled: value.enabled,
+        periodic: value.periodic,
+        minute_plus_one: value.minute_plus_one,
+        interval_minutes: value.interval_minutes,
     })
 }
 
@@ -131,6 +143,15 @@ impl<F: NorFlash> Store<F> {
     }
 
     pub fn load(&mut self) -> Result<Option<Settings>, Error> {
+        self.load_inner(false)
+    }
+
+    /// Avoid acting on settings whose semantics this firmware cannot know.
+    pub fn load_supported(&mut self) -> Result<Option<Settings>, Error> {
+        self.load_inner(true)
+    }
+
+    fn load_inner(&mut self, strict: bool) -> Result<Option<Settings>, Error> {
         let config =
             MapConfig::try_new(0..layout::SETTINGS_BYTES).map_err(|_| Error::InvalidGeometry)?;
         let mut map = MapStorage::<u8, _, _>::new(
@@ -141,7 +162,12 @@ impl<F: NorFlash> Store<F> {
         let mut scratch = [0; SCRATCH_BYTES];
         embassy_futures::block_on(map.fetch_item::<&[u8]>(&mut scratch, &KEY))
             .map_err(|_| Error::Flash)?
-            .map(decode)
+            .map(|bytes| {
+                if strict && revision(bytes)? > REVISION {
+                    return Err(Error::NewerRevision);
+                }
+                decode(bytes)
+            })
             .transpose()
     }
 
@@ -251,6 +277,7 @@ mod tests {
             security: WifiSecurity::Wpa2,
             origin: String::try_from("o").unwrap(),
             device_id: String::try_from("d").unwrap(),
+            ..Settings::default()
         }
     }
 
@@ -258,12 +285,13 @@ mod tests {
     fn golden_and_future_schema() {
         const GOLDEN: &[u8] = b"INKC\x01\x0a\x01n\x12\x01p\x18\x01\x22\x01o\x2a\x01d";
         let value = settings();
-        assert_eq!(encode(&value).unwrap().as_slice(), GOLDEN);
+        let current = *b"INKC\x02\x0a\x01n\x12\x01p\x18\x01\x22\x01o\x2a\x01d";
+        assert_eq!(encode(&value).unwrap().as_slice(), current);
         assert!(decode(GOLDEN).unwrap() == value);
         assert!(decode(&GOLDEN[..GOLDEN.len() - 1]).is_err());
         let mut future = encode(&value).unwrap();
-        future[4] = 2;
-        future.extend_from_slice(&[0x30, 42]).unwrap();
+        future[4] = 3;
+        future.extend_from_slice(&[0x50, 42]).unwrap();
         assert!(decode(&future).unwrap() == value);
         let mut flash = Flash::default();
         {
@@ -283,6 +311,7 @@ mod tests {
         let snapshot = flash.clone();
         let mut store = Store::new(flash).unwrap();
         assert!(store.load().unwrap() == Some(value.clone()));
+        assert!(matches!(store.load_supported(), Err(Error::NewerRevision)));
         assert_eq!(store.save(&value), Err(Error::NewerRevision));
         assert!(store.into_inner() == snapshot);
     }
@@ -290,7 +319,7 @@ mod tests {
     #[test]
     fn defaults_maximum_values_and_invalid_records() {
         let default = Settings::default();
-        assert_eq!(encode(&default).unwrap().as_slice(), b"INKC\x01");
+        assert_eq!(encode(&default).unwrap().as_slice(), b"INKC\x02");
         assert!(decode(b"INKC\x01").unwrap() == default);
 
         let mut max = Settings::default();
@@ -348,6 +377,7 @@ mod tests {
             store.save(&value).unwrap();
             store = Store::new(store.into_inner()).unwrap();
             assert!(store.load().unwrap() == Some(value.clone()));
+            assert!(store.load_supported().unwrap() == Some(value.clone()));
         }
         store.reset().unwrap();
         assert!(store.load().unwrap().is_none());

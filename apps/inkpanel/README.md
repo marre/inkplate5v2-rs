@@ -59,3 +59,21 @@ and Pages, Embassy Wi-Fi/time/TLS and HTTP transport, RTC persistence including
 retry state, timer sleep and BSP integration. There is no flashable Inkpanel
 binary yet. Size, watchdog bounds, retention and electrical behavior remain
 unverified. Follow the repository's separate hardware authorization gates.
+
+## Settings migration
+
+The shared INKC revision 2 journal keeps tags 1–5. Inkpanel uses origin as
+the complete HTTPS source URL. Supply a DNS name, optional port and explicit
+path (including / for the root), up to 160 ASCII bytes. No userinfo or
+fragment. Only an explicit save writes settings. Revision 1 opens disabled
+with daily Stockholm time 06:00 and a 60-minute periodic option. The added
+tags 6–9 represent enabled, periodic, local minute plus one and interval
+minutes. Zero time and interval fields select defaults. Midnight encodes
+as one. Use load_supported before activation. Future revisions cannot be
+activated or overwritten. Restore matching firmware to edit them.
+
+Credentials are plaintext in flash. SSIDs use 1–32 UTF-8 bytes and
+passphrases use 8–63 printable ASCII bytes. Auto with an empty password
+selects open Wi-Fi. Device ID is optional, up to 64 UTF-8 bytes. Never
+print settings. Keep the existing partition table and flash only the factory
+application at 0x10000 after checking layout and image size. Never erase all.

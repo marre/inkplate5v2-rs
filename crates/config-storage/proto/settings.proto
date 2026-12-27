@@ -9,4 +9,8 @@ message StoredSettings {
     uint32 security = 3; // 0 auto, 1 WPA2, 2 WPA3
     string origin = 4;
     string device_id = 5;
+    bool enabled = 6;
+    bool periodic = 7;
+    uint32 minute_plus_one = 8; // zero defaults to 06:00 Stockholm
+    uint32 interval_minutes = 9; // zero defaults to 60
 }

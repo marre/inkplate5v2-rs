@@ -24,16 +24,16 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
+      - name: Check external HAL probe formatting
+        run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Test portable Inkpanel polling
         working-directory: apps/inkpanel
         run: |
           cargo +stable fmt --check
           cargo +stable clippy --locked --all-targets -- -D warnings
           cargo +stable test --locked
-      - name: Check external HAL probe formatting
-        run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
-      - name: Install protobuf compiler
-        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Test configuration schema revision guard
         run: python3 -m unittest discover -s crates/config-storage/tools -p 'test_*.py'
       - name: Check configuration schema revision

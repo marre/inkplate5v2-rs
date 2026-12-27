@@ -1,6 +1,6 @@
 # Inkplate configuration storage
 
-Reusable Apache-2.0, `no_std` storage library for applications, extracted from the issue #120 reference application without changing its storage implementation. It has no HAL, BSP, radio, or allocator dependency. A consumer supplies a validated NOR flash region to `Store::new`; `Settings`, `WifiSecurity` and `layout` retain their existing API. The application owns partition discovery, flash access, provisioning, radio/display exclusion and watchdog supervision.
+Reusable Apache-2.0, `no_std` storage library for applications, extracted from the issue #120 reference application without changing its storage implementation. It has no HAL, BSP, radio, or allocator dependency. A consumer supplies a validated NOR flash region to `Store::new`; use ..Settings::default() for new fields. The application owns partition discovery, flash access, provisioning, radio/display exclusion and watchdog supervision.
 
 Use as a path dependency, for example from an application under `apps/`:
 
@@ -8,7 +8,7 @@ Use as a path dependency, for example from an application under `apps/`:
 inkplate-config-storage = { path = "../../crates/config-storage" }
 ```
 
-The existing `INKC` revision 1 protobuf record, key 1, two 4 KiB sectors and the [4 MiB partition table](partitions-4m.csv) are unchanged. Plaintext credentials: never log settings. Loads may repair journal metadata; only access storage in an application-safe phase. Do not erase or change a live partition table for this directory relocation.
+Revision 2 reads revision 1 records and adds four scalar fields. Existing key 1, two 4 KiB sectors and the [4 MiB partition table](partitions-4m.csv) are unchanged. Plaintext credentials: never log settings. Loads may repair journal metadata; only access storage in an application-safe phase. Do not erase or change a live partition table for this directory relocation.
 
 Install `protoc`. From the repository root:
 
