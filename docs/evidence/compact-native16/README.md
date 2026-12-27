@@ -1,0 +1,164 @@
+# Issue #138: compact native16 BCK image transport and reduced explicit filler
+
+Status: **experimental feasibility/measurement ticket (in progress).** No
+production engine, public API, waveform, power lifecycle or guard was changed.
+No panel bias/OE/GMODE/SPV or powered mode switching is authorized or claimed.
+Digital logic-only evidence and host/target benchmarks are distinct from
+physical timing, analog rail and optical qualification.
+
+This page is the working record for issue #138. It records the baseline and
+source audit first, then the milestones in ticket order, including negative
+results and remaining limits.
+
+## Baseline identity
+
+| Item | Value |
+| --- | --- |
+| Base `main` SHA | `fb564ebffa73996eefbab53aa8a7f8c8b1cdbfd8` |
+| Experimental branch | `experiment/138-compact-native16` |
+| Toolchain (`rustc +esp`) | `1.100.0-nightly (860c29730 2026-11-16)` |
+| Cargo (`+esp`) | `1.100.0-nightly (3acc79c0c 2026-11-05)` |
+| `espflash` | `4.7.0` |
+| Root `Cargo.lock` SHA-256 | `408a8ec1cabb8921ec827b291dc5fcb1e2b0082c29995a5abfbf7cb5f1ae28d7` |
+| Host baseline | `cargo fmt --check` clean; `cargo test --lib --tests` passes |
+
+The root `Cargo.lock` is untracked on `main`; an exact copy is archived with
+this evidence directory. Dependencies are pinned by `Cargo.toml`:
+`esp-hal =1.3.0` (crate checksum
+`e4674fd3b84d1c4bc941ce78d18961aca1121f80de7b339de87929b40541f88f`, release
+commit `7d67ff7`), `esp-bootloader-esp-idf =0.7.0`, and PAC `esp32 =0.43.0`
+(checksum `72ddbdc27ce06bcd2898e3cd34d71bebe18aef6684f77cf72dd8cba222ed31b8`).
+
+## Scope and non-goals (from the ticket)
+
+- Full-frame only; exactly two active producer/DMA slots, no triple buffering;
+  single core, no concurrent rendering, Wi-Fi off.
+- Preserve existing waveform values/phase count, fixed 58-frame plan, PGOOD
+  handling, checked power lifecycle, bounded waits, no automatic retry, fault
+  latch, 500 ms discharge and shutdown.
+- Preserve fresh EOF/error/descriptor evidence distinct from transmitter drain
+  and confirmed stopped ownership. `TX_IDLE` under `TX_STOP_EN=0` is not a
+  standalone progress/completion indication (the native16 profile uses
+  `TX_STOP_EN=1`, which must be audited separately, not equated).
+- No log output in the critical transfer path; no new large staging buffers;
+  no parameter/data import from restricted sources.
+- No scope or logic analyzer is available. PCNT counts cannot prove setup/hold,
+  duty cycle, skew or analog exposure. The XSTL 240-period vs functional
+  320-period conflict remains unresolved.
+- No powered mode switching or production integration under this ticket.
+- The existing multicore qualification (#103/#107/#124/#108) is not reopened.
+
+## Historical revisit
+
+| Source | Relevant observation | Implication for #138 |
+| --- | --- | --- |
+| #39–#55 native8 | 8-bit I2S1 LCD rows, BCK as CL, SPH/LE/CKV direct GPIO; EOF vs TX_IDLE and IRAM/guard experiments; #53 final ordinary refresh 4.019 s / encoded 3.475 s. Native8 remained limited by SPH release phase at the 320th CL edge, not intrinsically by the 336-byte payload. | Native8 is a compact *representation*. Its transport is secondary and only considered if native16 succeeds and deterministic SPH is found. |
+| #65–#69 explicit/native16 | Explicit `TX_STOP_EN=0` fixed the multi-row freeze (`CONF1 0x189 → 0x89`). Native16 logic 1/2/32/720-row runs passed exact 336/320/1 counts with `I2S1O_BCK` CL; SPH was in the 16-bit data stream and CKV/LE stayed CPU GPIO. A combined full reset omission failed at row 1 (#69). Descriptor reuse saved ≈3.9 µs/row in preparation. The 80.5 µs/row native figure was PCNT/instrumented diagnostics, not comparable to ordinary production. | Native16 BCK is the primary candidate: 672 B/row (56.25% less DMA payload than explicit 1536 B), SPH embedded, CL hardware. Finite per-row reset/start/stop and ownership are the cost and risk; start from the proven full reset/stop/start sequence. |
+| #70/#73/#82 evidence | LUT4 positioned word encoder; 24-row two-slot shared-filler image cadence: 79.625 µs row (1911 µs block, 2120 µs slots, 209 µs nominal gap); 40 MHz full changing PSRAM inputs stayed within the 1911 µs budget only after #123. #129 observed `Handoff` at target+11..20 µs under multicore paced runs (pre-start spin overshoot), with healthy fill margins. | Re-measure a same-build single-core control. `LAUNCH_LATE_US=20`/`SPIN_LATE_US=10`/gap ≤250 µs are software envelopes, not panel requirements (see `launch-handoff-analysis.md`); reduced-filler work must preserve them and all other guards. |
+| #84/#99/#100 | Consolidated explicit 16-bit driver; simple IRQ scan path; native/experiment surfaces retired. | Keep production engine/API unchanged; put experiments behind a new opt-in feature and dedicated example. |
+| #123 forward word loads | Aligned source u32 loads with reversed destination traversal improved the 24-row refill by ~101–112 µs; single-normal logic max refill 1536 µs / minimum margin 336 µs; paced baseline 1637/235. | Use the same forward aligned u32 source-load pattern for the compact encoders. Compare against the current production explicit encoder from the same immutable Gray4 PSRAM source. |
+| #124/#129/#134 | LowHigh multicore paced runs abort pre-start with 11–20 µs lateness; level-4 WDT-3.15 handler preemption is the leading explanation; guard-policy decision remains open. | Out of scope here: single-core only, no concurrent rendering; no guard relaxation. Reduced-filler control must stop on producer lateness/guard failure. |
+| Appendix A (2026-12-27 research) | Derived model (not new measurements): native row shift = 336/f MHz plus at least 3 µs latch guards; native16 bandwidth model 32 MB/s at 16 MHz vs explicit 64 MB/s; projections 1.874–2.042 s full refresh depend on unchanged setup/shutdown and optical equivalence. FastEPD/i80 sources show asynchronous transaction interfaces and callback semantics, not four physical buffers or reset-free transfer. | Measure producer and detached transport before accepting projections. Treat all modeled row/frame numbers as hypotheses until measured. |
+
+## Classic ESP32 I2S/i80 backend source audit
+
+References were read at exact revisions as behavior references only; no code,
+register sequence or table was copied. Provenance remains original Apache-2.0
+code plus the existing MIT waveform notice.
+
+| Reference | Revision / identity | Inspected files |
+| --- | --- | --- |
+| `esp-hal` pinned dependency | crates.io `esp-hal` 1.3.0, checksum `e4674fd3…f88f`, release commit `7d67ff7`; local registry `~/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/esp-hal-1.3.0` | `src/i2s/parallel.rs`, `src/dma/engine/i2s.rs`, `src/dma/mod.rs`, `src/i2s/master/mod.rs`, `src/i2s/clocks/v1.rs`, `src/clock/dividers.rs` |
+| PAC `esp32` | crates.io `esp32` 0.43.0, checksum `72ddbdc2…31b8` | `src/i2s0/{clkm_conf,conf,conf1,conf2,conf_chan,fifo_conf,sample_rate_conf,lc_conf,int_raw,state,out_link}.rs` |
+| ESP-IDF v5.4.2 | tag `b887a94bc2f5288bf219c4c0021f2c32cfe6a9c1` (Apache-2.0, behavior reference only) | `components/esp_lcd/i80/esp_lcd_panel_io_i2s.c` SHA-256 `b88af490…a9766`; `components/hal/esp32/include/hal/i2s_ll.h` SHA-256 `5eb14122…1178e3`; `components/soc/esp32/lcd_periph.c` SHA-256 `c5f3cfc9…9e5831`; `components/soc/esp32/include/soc/soc_caps.h` SHA-256 `2b25a5d3…f8b5b7` |
+| ESP-IDF v4.4.8 | tag `aeb89a48e06151c0a26fef237f3eda4475c71deb` (Apache-2.0, behavior reference only) | `components/esp_lcd/src/esp_lcd_panel_io_i2s.c` SHA-256 `561b8e78…8500bce` |
+| Classic ESP32 TRM v5.9 | existing repository references (chapter 6 GPIO matrix, chapter 22 I2S, reserved OUT_LINK bit 31) | as documented in `docs/esp32-guidelines.md`, `docs/i2s-transport.md` |
+| Historical BSP native8/native16 branches | own repository commits `6f9c8e3`, `77652ec`, `91082ef`, `ae6cd00`, `99a50ff` | archived code and hardware records; no restricted source |
+
+### Clock ownership and word/BCK rates
+
+- HAL `I2sParallel::new_internal` configures the peripheral with
+  `i2s.setup(frequency, pins.bus_width())`, connects the DMA channel and WS
+  pin, and retains `PeripheralGuard` plus `I2sDirClkGuard::request_tx(...)`.
+  The shared clock tree is written only through HAL
+  `ClockTree::with(... configure_mclk(...))`.
+- HAL `calculate_clock` uses MCLK = 2 × requested rate and sets BCK divider
+  `2` for 8-bit / `1` for 16-bit. The explicit engine requests 32 MHz to get
+  MCLK 64 MHz; the measured/read-back explicit `CLKM_CONF=0x00108102` decodes
+  to `N=2`, `B=1`, `A=2` (`2 + 1/2 = 2.5`, 160 MHz / 2.5 = 64 MHz) with
+  `CLK_EN=1`.
+- Historical native8 used request 16 MHz with `SAMPLE_RATE_CONF=0x00208082`
+  (8-bit, BCK divisor 2; read-back clock divider 5 = 32 MHz MCLK); historical
+  native16 used request 16 MHz with the 16-bit profile
+  `SAMPLE_RATE_CONF=0x00410041` (bits=16, BCK divisor 1) and read back
+  `CLKM_CONF=0x00108102` in the #70-era profile was for the explicit 32 MHz
+  build; the native16 counts of 336 clocks/row are historical hardware
+  evidence, not a measured frequency.
+- For #138, the HAL constructor remains the owner of the shared clock guard;
+  a local profile may change only I2S-local fields (`CONF2`,
+  `SAMPLE_RATE_CONF`, `FIFO_CONF`, `CONF1`, `CONF_CHAN`, `CONF`, `TIMING`)
+  and must read back and verify `CLKM_CONF` with the HAL-computed fields.
+  We do not write `CLKM_CONF` or system clocks. BCK phase/frequency for
+  native16 must be read back and counted per row before trusting a timing
+  model; the historical `I2S1O_BCK` route is preserved as the baseline.
+
+### Lane map and routing differences
+
+- HAL `parallel.rs::data_out_signal` uses an offset of 8 for 16-bit on I2S1
+  (`I2S1O_DATA_8..23`) and 0 for 8-bit (`I2S1O_DATA_0..7`). Historical native8
+  and the explicit 16-bit engine already use these mappings.
+- Native16 plan: logical word bits 0..7 → D0..D7 → `I2S1O_DATA_8..15`;
+  bit 8 → SPH → `I2S1O_DATA_16`; CL → `I2S1O_BCK`; CKV/LE stay direct GPIO
+  (GPIO32/GPIO2). This matches the historical passing native16 probe
+  (`NATIVE_DATA`, `OutputSignal::I2S1O_BCK.connect_to(&cl)`), not the explicit
+  DATA19 CL lane.
+- ESP-IDF v5.4.2 i80 differs usefully as a reference: it connects 16-bit data
+  lanes starting at `data_sigs[i + 8]`, routes `wr_sig = I2S1O_WS_OUT_IDX`
+  with optional inversion, sets bit mode 32 for commands and 16 for color
+  data, and expands 8-bit/16-bit color words into 32-bit FIFO slots
+  (`SOC_I2S_TRANS_SIZE_ALIGN_WORD=1`). It is not a drop-in classic-ESP32
+  recipe for our profiles. In particular, ESP-IDF issue #18916's
+  word-expansion/callback report is not generalized to our 336-byte row;
+  we will verify the actual `I2S1O_BCK` path and counts on the board.
+- HAL `connect_to` uses peripheral output enable (`OEN_SEL=0`); historical
+  native16 notes that `I2S1O_BCK`'s peripheral OE is tied high, so clearing
+  `GPIO_ENABLE` does not release GPIO0 while BCK is selected. Detach must keep
+  GPIO0 driven low through the selector handover to GPIO (preloaded low), then
+  release, and PCNT must be paused before tri-stating so the board pull-up is
+  not counted as an extra clock. The explicit custom lane helper instead
+  selects software OE (`OEN_SEL=1`); native16 routing will keep the
+  historically proven public HAL route/handover baseline and record the
+  selector/OE readbacks.
+
+### Register write set and readback contract
+
+| Field / register | Explicit 8-bit word stream (production) | Historical native16 profile | Notes |
+| --- | --- | --- | --- |
+| HAL constructor request | `Rate::from_mhz(32)` | `Rate::from_mhz(16)` | HAL owns MCLK/clock guard; 32→MCLK 64 MHz, 16→MCLK 32 MHz |
+| `CONF2` (bit5 `LCD_EN`) | `0x20` | `0x20` | LCD mode, no WRX2/SDX2 |
+| `SAMPLE_RATE_CONF` | `0x0041_0041` | `0x0041_0041` | 16-bit TX/RX, BCK divisor 1 |
+| `FIFO_CONF` | `0x0019_3820` | `0x0019_3820` | data_num 32, FIFO modes 1, `DSCR_EN` |
+| `CONF1` | `0x89` (`TX_STOP_EN=0`) | `0x189` (`TX_STOP_EN=1`) | explicit multi-descriptor freeze forced clear; native16 was proven with auto-stop set in per-row transfers |
+| `CONF_CHAN` | `9` | `9` | mono/right-first channel fields |
+| `CONF` | TX/RX mono and right-first | same | no start bits |
+| `TIMING` | `0` | `0` | |
+| `LC_CONF` per start | `0x0a00` | `0x0a00` | bits 9/11 descriptor/data burst, no auto-writeback, EOF mode 0, no owner check |
+| Start/stop sequence | full reset, stale `INT_RAW` check, `OUT_LINK` addr/start, FIFO-ready `TX_REMPTY`, nominal 1 µs guard, `TX_START`; completion requires fresh `TOTAL_EOF`, no `OUT_DSCR_ERR`, TX idle, link stop, `TX_START` clear, bounded stopped predicate, fence, final EOF descriptor | preserve the proven per-row full stop/reset/start; one finite row transfer per start/stop; audit the same completion/ownership predicates | Different `TX_STOP_EN`/profile semantics; do not transfer TX_IDLE conclusions between them without verification |
+
+### Reset, FIFO, descriptor and callback semantics
+
+| Operation | PAC field / location | Behavior in pinned HAL and ESP-IDF reference | Native16 baseline plan |
+| --- | --- | --- | --- |
+| TX engine reset | `CONF.TX_RESET` bit 0 | HAL `tx_reset(sample_period_cycles)` holds reset for ≥1 I2S module clock; otherwise next transfer sends no data / TX_IDLE stays set. ESP-IDF i80 calls `tx_reset` per transfer start. Explicit uses a 1 µs guard. | Keep full reset with ≥1 µs guard before row start (structural baseline). |
+| TX FIFO reset | `CONF.TX_FIFO_RESET` bit 2 | HAL constructor/setup and i80 init; explicit `reset_stopped_with` pulses it. | Keep in baseline; test component omission later only in isolated detached diagnostics. |
+| DMA out reset | `LC_CONF.OUT_RST` bit 1 | HAL DMA `do_prepare` toggles it; i80 init resets it; explicit pulses it in `reset_stopped_with`. | Keep in baseline; audit individual components one at a time after baseline passes. |
+| Link stop/start | `OUT_LINK.OUTLINK_STOP`, `OUTLINK_START`, `CONF.TX_START`, `INT_CLR` | HAL DMA start sets `outlink_start` and later tx start; ESP-IDF waits for `OUT_EOF` then stops/starts per transaction; our explicit requires fresh `TOTAL_EOF` + `TX_IDLE` + no descriptor error, link stop, `TX_START` clear, bounded stopped check and fence; timeout retains pending ownership. | Preserve. A timeout is not proof DMA stopped; never recycle uncertain storage. |
+| Descriptor preparation | `DmaDescriptor`: 12 bytes, flags size bits 0..10, length bits 12..22, `SUC_EOF` bit 30, `OWNER` bit 31 | HAL `reset_for_tx` sets owner DMA and EOF flag; explicit resets size/length/buffer/next and checks internal-DRAM address/alignment; expected final EOF descriptor is verified via `OUT_EOF_DES_ADDR`. | Keep finite descriptor(s) (one/two row slots only), no circular list, no auto-writeback; validate addresses/flags before start. |
+| FIFO readiness / drain | `INT_RAW.TX_REMPTY` bit 5, `TX_IDLE` bit 0 state, `OUT_EOF` bit 12, `OUT_TOTAL_EOF` bit 16, `OUT_DSCR_ERR` bit 14 | HAL uses `TX_REMPTY` before `TX_START` and notes TX_IDLE can stay set for one sample period after start. ESP-IDF uses `out_eof_mode=1` and waits only for `OUT_EOF` in its ISR (not a final physical edge proof). Explicit uses `out_eof_mode=0` and waits for `OUT_TOTAL_EOF && TX_IDLE`, with separate `TX_REMPTY` prestart. | Preserve distinct FIFO-ready, completion, drain/idle and stopped checks. `TX_STOP_EN=1` native16 must be validated on board; do not assume ESP-IDF `OUT_EOF` semantics apply to our profile. |
+| Callback/queue | ESP-IDF `i80` OUT_EOF ISR callback + `trans_queue_depth=4` | Shows asynchronous transaction interface, not four physical row buffers and not a final pin-edge guarantee (issue appendix). Our design has no callbacks in the row path and uses bounded polling; any future bounded notification must not treat EOF as a pin edge. | Keep no callback/logging in critical transfer path. |
+
+The historical native16 full-reset omission failed at row 1 (issue #69 notes);
+the baseline therefore keeps the complete reset sequence. Individual reset
+components (TX engine, FIFO, DMA, link/descriptor reuse) will be isolated
+only in detached diagnostics after the baseline passes, never by weakening
+checks or reusing uncertain storage.
