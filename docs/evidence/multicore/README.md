@@ -110,7 +110,7 @@ waveform, check or timing parameter was changed.
 
 A separate panel-off follow-up adds the diagnostics-only `PRODUCER` operation
 and nine fresh-boot profiles (SINGLE Normal; IDLE/CPU/STRESS/RENDER ×
-Evenodd/LowHigh) on top of `1fe19f4`; exact ELF SHA-256
+Evenodd/LowHigh) on top of `1fe19f4` in `b9d7fe5`; exact ELF SHA-256
 `033b198d4e9111c4df9d2f893aa0382888401476043c6aaf76129568beb12a6e`.
 See [producer/README.md](producer/README.md) for method, phase decompositions,
 raw controls, instrumentation-overhead caveats, consecutive slow-block

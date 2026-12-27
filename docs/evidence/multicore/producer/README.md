@@ -6,8 +6,9 @@ timing/optical claim. It was collected on the same board and connection as the
 main multicore evidence (ESP32 v3.1, 40 MHz, 4 MB flash, MAC
 `d0:ef:76:05:69:98`, `/dev/ttyUSB0`).
 
-Source state: `1fe19f4` plus the uncommitted producer-profile diagnostics
-(`ARM <MODE> PRODUCER ...`). Exact diagnostic ELF SHA-256
+Source state: producer-profile firmware and evidence commit `b9d7fe5` (on top
+of `1fe19f4`), with analyzer sample-count/paired-repeat validation commit
+`c889408` (Python-only; ELF unchanged). Exact diagnostic ELF SHA-256
 `033b198d4e9111c4df9d2f893aa0382888401476043c6aaf76129568beb12a6e`
 (`identity.txt`), Cargo.lock SHA-256
 `bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe`,
