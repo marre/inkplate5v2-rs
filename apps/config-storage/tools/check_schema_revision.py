@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 FIELD_RE = re.compile(
-    r"^(?:optional\s+|repeated\s+)?([A-Za-z_][\w.]*)\s+([A-Za-z_]\w*)\s*=\s*(\d+)\s*;$"
+    r"^(?:(optional|repeated)\s+)?([A-Za-z_][\w.]*)\s+([A-Za-z_]\w*)\s*=\s*(\d+)\s*;$"
 )
 RESERVED_RE = re.compile(r"^reserved\s+(.+?);$")
 BLOCK_RE = re.compile(r"^(message|enum)\s+([A-Za-z_]\w*)\s*\{$")
@@ -62,7 +62,8 @@ def parse_schema(text):
             statement += ";"
             match = FIELD_RE.fullmatch(statement)
             if match:
-                field_type, name, number = match.groups()
+                cardinality, field_type, name, number = match.groups()
+                field_type = f"{cardinality} {field_type}" if cardinality else field_type
                 number = int(number)
                 if number <= 0:
                     raise ValueError(f"invalid field number {number}")
@@ -121,6 +122,11 @@ def check_schema(old_schema, new_schema, old_lib, new_lib, old_build=None, new_b
         for number in numbers:
             if (block, number) in new_fields:
                 raise ValueError(f"field {block}.{number} reuses a retired tag")
+        missing = sorted(numbers - new_reserved.get(block, set()))
+        if missing:
+            raise ValueError(
+                f"retired reserved tags removed from {block}: {missing}"
+            )
 
     old_revision = extract_value(REVISION_RE, old_lib, "old REVISION")
     new_revision = extract_value(REVISION_RE, new_lib, "new REVISION")

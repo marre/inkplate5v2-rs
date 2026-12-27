@@ -75,6 +75,35 @@ class SchemaRevisionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(proto=PROTO.replace("= 3;", "= 0;"))
 
+    def test_cardinality_change_rejected(self):
+        for changed in (
+            PROTO.replace("string ssid", "optional string ssid"),
+            PROTO.replace("string ssid", "repeated string ssid"),
+        ):
+            with self.assertRaises(ValueError):
+                self.check(proto=changed)
+            with self.assertRaises(ValueError):
+                self.check(proto=changed, lib=LIB.replace("= 1;", "= 2;"))
+        optional = PROTO.replace("string ssid", "optional string ssid")
+        repeated = PROTO.replace("string ssid", "repeated string ssid")
+        with self.assertRaises(ValueError):
+            check_schema(optional, repeated, LIB, LIB.replace("= 1;", "= 2;"), BUILD, BUILD)
+
+    def test_retired_reservation_cannot_be_removed(self):
+        old_retired = PROTO.replace("    uint32 security = 3;", "    reserved 3;")
+        new_removed = PROTO.replace("    uint32 security = 3;\n", "")
+        with self.assertRaises(ValueError):
+            check_schema(old_retired, new_removed, LIB, LIB, BUILD, BUILD)
+        with self.assertRaises(ValueError):
+            check_schema(
+                old_retired,
+                new_removed,
+                LIB,
+                LIB.replace("= 1;", "= 2;"),
+                BUILD,
+                BUILD,
+            )
+
     def test_capacity_change_requires_bump(self):
         bigger = BUILD.replace("160", "192")
         with self.assertRaises(ValueError):
