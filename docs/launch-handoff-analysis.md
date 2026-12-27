@@ -87,9 +87,9 @@ Per block, the current production sequence in
    1 us guard, `TX_START`, and another nominal 1 us guard. The source
    explicitly notes that an interrupt after the sample can still delay TX.
 
-The 20 us bound therefore covers the *preparation-to-conversion timestamp*,
-not physical TX edges; the later start-register path is outside that sampled
-lateness. This matches `docs/panel-timing.md`'s warning that link timestamps
+The 20 us bound therefore covers the sampled launch-decision timestamp after
+preparation and pre-wait setup, not physical TX edges; the later
+start-register path is outside that sampled lateness. This matches `docs/panel-timing.md`'s warning that link timestamps
 do not prove fixed TX edges.
 
 Measured producer-phase profiling (`docs/evidence/multicore/producer/analysis.json`,
@@ -97,11 +97,12 @@ separate instrumentation with 15-43% detailed-vs-raw overhead on uncontended
 runs) labels:
 
 - `descriptor`: `verify_stopped + reset_stopped_cycles + prepare_paced`;
-  means 28-48 us and maxima 47-108 us across CPU/IDLE/RENDER/SINGLE/STRESS
-  configurations (LowHigh included).
+  means 28-48 us in CPU/IDLE/RENDER/SINGLE and 58-75 us in STRESS; maxima
+  47-108 us across configurations (LowHigh included).
 - `handoff`: `start_checked_with` with an immediate `now_us()` callback, so it
   includes the pre-wait register setup and post-wait FIFO/start path but **not**
-  target spin wait; means 17-43 us and maxima 37-102 us in the same scenarios.
+  target spin wait; means 17-43 us in CPU/IDLE/RENDER/SINGLE and 56-69 us in
+  STRESS; maxima 37-102 us in the same scenarios.
 
 These profiling runs are not the paced production loop and include their own
 probe overhead; they establish an order of magnitude rather than an exact
@@ -207,7 +208,7 @@ following options.
 | --- | --- | --- | --- | --- |
 | **A. Diagnostic-only causal capture first** | Low-medium: record spin/`now_us` gap histograms and per-block preempt intervals; maybe run an authorized APP-off/dormant-handler control; no guard change | No production change; preserves guards and workaround | Establishes whether 11-20 us jumps coincide with handler service; no runtime speedup | **Recommended first step.** Needed to satisfy the "not correlation alone" requirement before choosing a guard or transport change. |
 | **B. Unify spin overshoot with documented 20 us launch allowance** | Trivial code: spin path accepts target+20 via `launch_offsets` instead of target+10; update tests/docs | **Explicit guard policy change.** It makes the spin path equal to the already-documented ready-window allowance, not a new physical limit. Still must fail >20 us; handler join waits up to 50 us remain a failure path. Requires maintainer decision and long validation; panel physical effect of 20 us lateness is still unverified | All five observed 11-20 us failures would pass their timestamp check; probability of >20 us stalls/jitter remains unknown; cannot guarantee 5 min until tested | Smallest software change, but it is a guard change. Do **not** implement without explicit design acceptance. |
-| **C. Double-buffer descriptors/prepare earlier** | Moderate: alternate descriptor regions, update expected EOF/fences, retain post-stop verify/reset; host + hardware tests | Preserves current guards and finite-chain ownership if correct; no guard relaxation | Removes ~28-48 us post-stop work but lengthens spin wait correspondingly; stop-to-target exposed interval still ~190 us. Does not address handler collision; may help absorb preparation overruns only | Not sufficient alone; low priority unless redesigning launch pacing. |
+| **C. Double-buffer descriptors/prepare earlier** | Moderate: alternate descriptor regions, update expected EOF/fences, retain post-stop verify/reset; host + hardware tests | Preserves current guards and finite-chain ownership if correct; no guard relaxation | Removes the ~28-48 us (non-STRESS means; more under contention) descriptor-block work but lengthens spin wait correspondingly; stop-to-target exposed interval still ~190 us. Does not address handler collision; may help absorb preparation overruns only | Not sufficient alone; low priority unless redesigning launch pacing. |
 | **D. Re-schedule preparation to arrive at target with no spin loop** | Moderate-high: defer fill rows or other work into the gap; deterministically align completion; eliminate spin polling | Must preserve fill guard (`used < 1911`), target exactness and start comments; a preempted deferred work still makes the timestamp late; no guarantee without a hardware trigger | Could avoid `spin_result` if arrival lands in `[target,target+20]`, but work-duration jitter and handler preemption can miss both sides; not robust | Not a reliable fix while interrupts can preempt the work. |
 | **E. Hardware-paced launch** (dedicated timer/trigger/ISR or descriptor trigger) | High: allocate a timer/trigger resource, define ISR priority/latency, or change I2S/DMA start mechanism; verify against TRM and HAL ownership | Current constraints reserve TIMG1 and forbid production interrupt/timer allocation changes; a level-4 handler can still delay a lower/higher ISR; DMA block chaining would alter per-block stop/EOF contract and may need more slots (triple buffering forbidden) | If a truly hardware-timed start existed, it would remove CPU spin exposure and be the only clean way to avoid handler preemption over minutes. No such mechanism is identified in the current I2S1 interface | Architectural investigation only; not feasible without ownership and timing-contract changes. |
 | **F. Mask/suppress level-4 handler around launch or raise its competitor** | Low implementation, high risk | Violates the current WDT-3.15 integration rule; if both cores livelock while masked, recovery depends on reset; do not disable workaround or widen critical sections | Would likely remove the observed overshoots, but risks hangs and is not acceptable under current safety policy | Reject under current constraints; would require explicit errata/safety review, not a quick fix. |
