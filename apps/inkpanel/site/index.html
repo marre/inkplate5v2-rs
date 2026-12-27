@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Inkpanel · USB settings</title>
+<link rel="stylesheet" href="style.css">
+<main>
+<header><span>▤ &nbsp; INKPANEL</span><small>Inkplate 5 Gen 2</small></header>
+<h1>Display settings</h1>
+<p>Connect your display by USB. Press reset and select its serial port within 10 seconds. Settings stay between this browser and the device.</p>
+<section><button id="connect">Connect USB</button> <button id="disconnect" disabled>Disconnect</button>
+<p id="device">Disconnected</p><output id="status" role="status"></output></section>
+<form autocomplete="off">
+<fieldset disabled id="settings">
+<legend>Network</legend>
+<label>Wi-Fi name<input id="ssid" required maxlength="32"></label>
+<label>Security<select id="security"><option value="0">Auto / open</option><option value="1">WPA2</option><option value="2">WPA3</option></select></label>
+<label>Password action<select id="action"><option value="keep">Keep saved password</option><option value="replace">Replace password</option><option value="clear">Clear password</option></select></label>
+<label>New password<input id="password" type="password" autocomplete="new-password" minlength="8" maxlength="63" disabled></label>
+<h2>Image</h2>
+<label class="wide">Direct HTTPS URL<input id="url" type="url" required maxlength="160" placeholder="https://marre.github.io/yesterink/latest.bin"></label>
+<label>Device ID (optional)<input id="tag" maxlength="64"></label>
+<label class="toggle"><input id="enabled" type="checkbox"> Enable scheduled updates</label>
+<h2>Schedule</h2>
+<label>Update mode<select id="mode"><option value="0">Daily · Europe/Stockholm</option><option value="1">Periodic</option></select></label>
+<label>Local time<input id="time" type="time" required value="06:00"></label>
+<label>Interval in minutes<input id="interval" type="number" min="1" max="1440" required value="60"></label>
+<footer><button id="save">Save and verify</button> <button type="button" id="update">Update now</button></footer>
+</fieldset></form>
+<button type="button" disabled id="reset">Factory reset</button>
+<p>Use desktop Chrome or Edge over HTTPS. Close other serial tools and check USB drivers and port permissions. Only connect a trusted device. Credentials are stored in plaintext on the board.</p>
+</main>
+<script type="module" src="app.mjs"></script>
+</html>

@@ -259,6 +259,8 @@ dependencies = [
 name = "inkpanel"
 version = "0.1.0"
 dependencies = [
+ "embedded-storage",
+ "heapless",
  "inkplate-config-storage",
  "sha2",
 ]

@@ -54,8 +54,8 @@ https://marre.github.io/yesterink/latest.bin returned HTTP/2 200 with
 460800 bytes and ETag `"6b3134c7-70800"`. Repeating with that If-None-Match
 returned 304. CI uses synthetic fragments with no live endpoint dependency.
 
-Issue #130 still requires storage schema and validation, Web Serial provisioning
-and Pages, Embassy Wi-Fi/time/TLS and HTTP transport, RTC persistence including
+Issue #130 still requires device integration of settings, Web Serial provisioning
+and Pages deployment, Embassy Wi-Fi/time/TLS and HTTP transport, RTC persistence including
 retry state, timer sleep and BSP integration. There is no flashable Inkpanel
 binary yet. Size, watchdog bounds, retention and electrical behavior remain
 unverified. Follow the repository's separate hardware authorization gates.
@@ -77,3 +77,49 @@ passphrases use 8–63 printable ASCII bytes. Auto with an empty password
 selects open Wi-Fi. Device ID is optional, up to 64 UTF-8 bytes. Never
 print settings. Keep the existing partition table and flash only the factory
 application at 0x10000 after checking layout and image size. Never erase all.
+
+## Local provisioning (IP1)
+
+The static site and protocol can be tested before firmware installation.
+Enable Pages with GitHub Actions as source, then dispatch **Inkpanel Pages**
+on main. This publishes a whole repository Pages artifact with the site under
+`/inkplate5v2-rs/inkpanel/`. Check for any other Pages content first. The
+workflow never runs on a settings change. Locally run
+`python3 -m http.server 8080 --directory site` and open localhost.
+
+Use desktop Chromium with Web Serial over HTTPS or localhost. iOS Safari
+is unsupported. Check the USB-UART driver and Linux dialout permissions,
+close any monitor, connect a data cable, reset and choose the correct port.
+The page requests 115200 baud without flow control and never toggles DTR
+or RTS explicitly. Bridge drivers may still reset the board on open.
+The site cannot install firmware. Trust both the site and attached USB
+device. Local USB grants configuration access without authentication.
+No telemetry, server submission or browser storage. Clear the password
+action only for an open network. Update now uses persisted settings.
+
+IP1 uses UTF-8 lines terminated by LF and tab-separated fields. No escaping,
+control characters, echo or pipelining. Maximum 768 bytes excluding LF.
+Oversize or two-second partial frames drain through LF. Enter with IP1 and
+ENTER within ten seconds of session start. The reply contains IP1, OK,
+Inkpanel, firmware version and capabilities. Every command starts with IP1.
+A session ends on EXIT, UPDATE, 120 seconds idle or five minutes total.
+After a timeout reconnect and read before retrying. Normal operation
+resumes on exit. Only service the session during the safe flash phase.
+
+- READ returns EMPTY or DATA followed by SSID, security (0 auto, 1 WPA2,
+  2 WPA3), URL, device ID, enabled and periodic flags (0/1), minute of day
+  and interval minutes. The password is never returned.
+- SAVE takes those eight fields followed by keep, replace or clear and
+  a final password field, empty unless replacing. The journal verifies
+  the complete record before OK. The page then compares a new READ.
+- RESET requires ERASE as a second field. Confirm only for deliberate
+  recovery. Verify EMPTY after reset. Future revisions require matching
+  firmware. UPDATE and EXIT acknowledge with OK before leaving.
+- ERR reports VERSION, LOCKED, COMMAND, FRAME, INVALID, RECORD, FUTURE or
+  FLASH. The browser times out a request after five seconds.
+
+Run `node tests/site.mjs` for mocked transport and form tests. For later
+authorized panel-off testing use a disabled profile, test replace/keep/clear,
+disconnect and reconnect after reset, verify persistence and check that
+cancelling factory reset preserves settings. Confirm reset only on a test
+journal. Test UPDATE separately under the powered hardware gates.
