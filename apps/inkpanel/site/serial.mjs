@@ -1,6 +1,8 @@
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
+export const INVALID_RECORD = Symbol('invalid record')
+
 export class Link {
   constructor(port) {
     this.port = port
@@ -25,7 +27,7 @@ export class Link {
     let timer
     try {
       const result = await Promise.race([
-        this.exchange(data),
+        this.exchange(data, fields[0]),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(Error('Device timed out. Reconnect and verify settings.')), 5000)
         })
@@ -40,7 +42,7 @@ export class Link {
     }
   }
 
-  async exchange(data) {
+  async exchange(data, command) {
     await this.writer.write(data)
     const line = []
     for (;;) {
@@ -59,6 +61,7 @@ export class Link {
         }
         const [, kind, ...fields] = decoder.decode(Uint8Array.from(line)).split('\t')
         if (kind === 'ERR') {
+          if (command === 'READ' && fields.length === 1 && fields[0] === 'RECORD') return [INVALID_RECORD]
           const code = ['FRAME','FLASH','FUTURE','RECORD','INVALID','LOCKED','VERSION','COMMAND'].includes(fields[0]) ? fields[0] : 'UNKNOWN'
           throw Error('Device rejected request (' + code + ')')
         }
@@ -76,6 +79,7 @@ export class Link {
 
   async read() {
     const [kind, ...fields] = await this.request('READ')
+    if (kind === INVALID_RECORD) return INVALID_RECORD
     if (kind === 'EMPTY' && !fields.length) return null
     if (kind !== 'DATA' || fields.length !== 8) throw Error('Invalid settings response')
     return fields

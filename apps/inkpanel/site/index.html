@@ -26,8 +26,9 @@
 <label>Update mode<select id="mode"><option value="0">Daily · Europe/Stockholm</option><option value="1">Periodic</option></select></label>
 <label>Local time<input id="time" type="time" required value="06:00"></label>
 <label>Interval in minutes<input id="interval" type="number" min="1" max="1440" required value="60"></label>
-<footer><button id="save">Save and verify</button> <button type="button" id="update">Update now</button> <button type="button" id="reset">Factory reset</button></footer>
+<footer><button id="save">Save and verify</button> <button type="button" id="update">Update now</button></footer>
 </fieldset></form>
+<button type="button" disabled id="reset">Factory reset</button>
 <p>Use desktop Chrome or Edge over HTTPS. Close other serial tools and check USB drivers and port permissions. Only connect a trusted device. Credentials are stored in plaintext on the board.</p>
 </main>
 <script type="module" src="app.mjs"></script>

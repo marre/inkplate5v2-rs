@@ -1,16 +1,17 @@
-import { Link } from './serial.mjs'
+import { Link, INVALID_RECORD } from './serial.mjs'
 
 const el = id => document.getElementById(id)
 const form = document.querySelector('form')
 const status = message => { el('status').textContent = message }
 const value = id => el(id).value
-let link, busy, idle
+let link, busy, idle, recovery = false
 const supported = !!navigator.serial
 if (!supported) status('Web Serial is unavailable. Use desktop Chrome or Edge over HTTPS. iOS Safari is unsupported.')
 
 function controls() {
   el('connect').disabled = busy || !!link || !supported
-  el('disconnect').disabled = el('settings').disabled = busy || !link
+  el('disconnect').disabled = el('reset').disabled = busy || !link
+  el('settings').disabled = busy || !link || recovery
   el('password').disabled = value('action') !== 'replace'
   el('password').required = !el('password').disabled
   el('time').disabled = value('mode') === '1'
@@ -49,6 +50,7 @@ async function disconnect() {
   clearSecret()
   form.reset()
   const old = link
+  recovery = false
   link = undefined
   el('device').textContent = 'Disconnected'
   controls()
@@ -85,6 +87,8 @@ el('connect').onclick = () => run(async () => {
   const version = await link.enter()
   el('device').textContent = 'Inkpanel ' + version + ' · IP1 · Connected'
   const fields = await link.read()
+  recovery = fields === INVALID_RECORD
+  if (recovery) return 'Unreadable settings. Only a confirmed factory reset is available.'
   display(fields)
   return fields ? 'Settings loaded.' : 'No settings saved.'
 })
@@ -105,6 +109,7 @@ el('reset').onclick = () => {
   return run(async () => {
     await link.ack('RESET','ERASE')
     if (await link.read() !== null) throw Error('Reset verification failed')
+    recovery = false
     display(null)
     return 'Settings erased and verified.'
   })

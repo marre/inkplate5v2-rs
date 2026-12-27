@@ -21,21 +21,29 @@ test('page negotiates, verifies, clears secrets, requires reset confirmation and
   const form = { reset() {} }
   globalThis.document = { getElementById:get, querySelector:()=>form }
   globalThis.window = { addEventListener() {} }
-  let saved, resets = 0
+  let saved, resets = 0, invalid = true
   const port = mock(([cmd,...values]) => {
     if (cmd === 'ENTER') return 'boot\nIP1\tOK\tInkpanel\t0.1.0\tREAD,SAVE,UPDATE,RESET,EXIT\n'
+    if (cmd === 'READ' && invalid) return 'IP1\tERR\tRECORD\n'
     if (cmd === 'READ') return saved ? 'IP1\tDATA\t'+saved.join('\t')+'\n' : 'IP1\tEMPTY\n'
     if (cmd === 'SAVE') {
       saved = values.slice(0,8)
       assert.deepEqual(values.slice(8), ['replace','test-only'])
     }
-    if (cmd === 'RESET') { assert.deepEqual(values,['ERASE']); resets++; saved = null }
+    if (cmd === 'RESET') { assert.deepEqual(values,['ERASE']); resets++; invalid = false; saved = null }
     return 'IP1\tOK\n'
   })
   Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serial:{requestPort:()=>port,addEventListener(){}}}})
   await import('../site/app.mjs')
   await get('connect').onclick()
   assert.match(get('device').textContent,/Connected/)
+  assert.equal(get('settings').disabled,true)
+  assert.equal(get('reset').disabled,false)
+  globalThis.confirm=()=>true
+  await get('reset').onclick()
+  assert.equal(get('settings').disabled,false)
+  assert.equal(resets,1)
+  resets=0
   for (const [id,value] of Object.entries({ssid:'house',security:'1',url:'https://example.org/a',time:'06:00',interval:'60',mode:'0',action:'replace',password:'test-only'})) get(id).value=value
   await form.onsubmit({preventDefault(){}})
   assert.equal(get('status').textContent,'Saved and verified.')
@@ -63,4 +71,9 @@ test('oversize and unexpected devices rejected',async()=>{
     await assert.rejects(link.enter())
     await link.close()
   }
+})
+test('future revision closes the link and cannot enter recovery',async()=>{
+  const link=new Link(mock(()=>'IP1\tERR\tFUTURE\n'))
+  await assert.rejects(link.read(),/FUTURE/)
+  await assert.rejects(link.ack('RESET','ERASE'),/unavailable/)
 })
