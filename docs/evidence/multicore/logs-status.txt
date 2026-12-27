@@ -1,0 +1,98 @@
+passed=81 rejected=16 total=97
+PASS cpu-deadline-evenodd-irq-1.log mode=Cpu operation=Deadline irq=True mapping=Evenodd
+PASS cpu-deadline-lowhigh-irq-1.log mode=Cpu operation=Deadline irq=True mapping=LowHigh
+PASS cpu-fixture-evenodd-irq-1.log mode=Cpu operation=Fixture irq=True mapping=Evenodd
+PASS cpu-fixture-lowhigh-irq-1.log mode=Cpu operation=Fixture irq=True mapping=LowHigh
+PASS cpu-invert-evenodd-irq-1.log mode=Cpu operation=Invert irq=True mapping=Evenodd
+PASS cpu-invert-evenodd-polled-1.log mode=Cpu operation=Invert irq=False mapping=Evenodd
+PASS cpu-invert-lowhigh-irq-1.log mode=Cpu operation=Invert irq=True mapping=LowHigh
+PASS cpu-invert-lowhigh-polled-1.log mode=Cpu operation=Invert irq=False mapping=LowHigh
+PASS cpu-memory-evenodd-irq-1.log mode=Cpu operation=Memory irq=True mapping=Evenodd
+PASS cpu-memory-evenodd-irq-2.log mode=Cpu operation=Memory irq=True mapping=Evenodd
+PASS cpu-memory-evenodd-irq-3.log mode=Cpu operation=Memory irq=True mapping=Evenodd
+PASS cpu-memory-lowhigh-irq-1.log mode=Cpu operation=Memory irq=True mapping=LowHigh
+PASS cpu-memory-lowhigh-irq-2.log mode=Cpu operation=Memory irq=True mapping=LowHigh
+PASS cpu-memory-lowhigh-irq-3.log mode=Cpu operation=Memory irq=True mapping=LowHigh
+PASS cpu-normal-evenodd-irq-1.log mode=Cpu operation=Normal irq=True mapping=Evenodd
+PASS cpu-normal-evenodd-polled-1.log mode=Cpu operation=Normal irq=False mapping=Evenodd
+PASS cpu-normal-lowhigh-irq-1.log mode=Cpu operation=Normal irq=True mapping=LowHigh
+PASS cpu-normal-lowhigh-polled-1.log mode=Cpu operation=Normal irq=False mapping=LowHigh
+PASS idle-fixture-evenodd-irq-1.log mode=Idle operation=Fixture irq=True mapping=Evenodd
+PASS idle-fixture-lowhigh-irq-1.log mode=Idle operation=Fixture irq=True mapping=LowHigh
+PASS idle-invert-evenodd-irq-1.log mode=Idle operation=Invert irq=True mapping=Evenodd
+PASS idle-invert-evenodd-polled-1.log mode=Idle operation=Invert irq=False mapping=Evenodd
+PASS idle-invert-lowhigh-irq-1.log mode=Idle operation=Invert irq=True mapping=LowHigh
+PASS idle-invert-lowhigh-polled-1.log mode=Idle operation=Invert irq=False mapping=LowHigh
+PASS idle-memory-evenodd-irq-1.log mode=Idle operation=Memory irq=True mapping=Evenodd
+PASS idle-memory-evenodd-irq-2.log mode=Idle operation=Memory irq=True mapping=Evenodd
+PASS idle-memory-evenodd-irq-3.log mode=Idle operation=Memory irq=True mapping=Evenodd
+PASS idle-memory-lowhigh-irq-1.log mode=Idle operation=Memory irq=True mapping=LowHigh
+PASS idle-memory-lowhigh-irq-2.log mode=Idle operation=Memory irq=True mapping=LowHigh
+PASS idle-memory-lowhigh-irq-3.log mode=Idle operation=Memory irq=True mapping=LowHigh
+PASS idle-normal-evenodd-irq-1.log mode=Idle operation=Normal irq=True mapping=Evenodd
+PASS idle-normal-evenodd-polled-1.log mode=Idle operation=Normal irq=False mapping=Evenodd
+PASS idle-normal-lowhigh-irq-1.log mode=Idle operation=Normal irq=True mapping=LowHigh
+PASS idle-normal-lowhigh-polled-1.log mode=Idle operation=Normal irq=False mapping=LowHigh
+PASS irq-deadline-evenodd-irq-1.log mode=Irq operation=Deadline irq=True mapping=Evenodd
+PASS irq-deadline-lowhigh-irq-1.log mode=Irq operation=Deadline irq=True mapping=LowHigh
+PASS irq-fixture-evenodd-irq-1.log mode=Irq operation=Fixture irq=True mapping=Evenodd
+PASS irq-fixture-lowhigh-irq-1.log mode=Irq operation=Fixture irq=True mapping=LowHigh
+PASS irq-invert-evenodd-irq-1.log mode=Irq operation=Invert irq=True mapping=Evenodd
+PASS irq-invert-evenodd-polled-1.log mode=Irq operation=Invert irq=False mapping=Evenodd
+PASS irq-invert-lowhigh-irq-1.log mode=Irq operation=Invert irq=True mapping=LowHigh
+PASS irq-invert-lowhigh-polled-1.log mode=Irq operation=Invert irq=False mapping=LowHigh
+PASS irq-memory-evenodd-irq-1.log mode=Irq operation=Memory irq=True mapping=Evenodd
+PASS irq-memory-evenodd-irq-2.log mode=Irq operation=Memory irq=True mapping=Evenodd
+PASS irq-memory-evenodd-irq-3.log mode=Irq operation=Memory irq=True mapping=Evenodd
+PASS irq-memory-lowhigh-irq-1.log mode=Irq operation=Memory irq=True mapping=LowHigh
+PASS irq-memory-lowhigh-irq-2.log mode=Irq operation=Memory irq=True mapping=LowHigh
+PASS irq-memory-lowhigh-irq-3.log mode=Irq operation=Memory irq=True mapping=LowHigh
+PASS irq-normal-evenodd-irq-1.log mode=Irq operation=Normal irq=True mapping=Evenodd
+PASS irq-normal-evenodd-polled-1.log mode=Irq operation=Normal irq=False mapping=Evenodd
+PASS irq-normal-lowhigh-irq-1.log mode=Irq operation=Normal irq=True mapping=LowHigh
+PASS irq-normal-lowhigh-polled-1.log mode=Irq operation=Normal irq=False mapping=LowHigh
+PASS render-deadline-evenodd-irq-1.log mode=Render operation=Deadline irq=True mapping=Evenodd
+PASS render-deadline-lowhigh-irq-1.log mode=Render operation=Deadline irq=True mapping=LowHigh
+PASS render-fixture-evenodd-irq-1.log mode=Render operation=Fixture irq=True mapping=Evenodd
+PASS render-fixture-lowhigh-irq-1.log mode=Render operation=Fixture irq=True mapping=LowHigh
+REJECT render-invert-evenodd-irq-1.log CycleRefill { frame: 0, block: 16, reason: ProducerLate, link_us: 2025, refill_us: 1996, tx_started_us: 13
+REJECT render-invert-evenodd-polled-1.log CycleRefill { frame: 0, block: 16, reason: ProducerLate, link_us: 2013, refill_us: 1987, tx_started_us: 11
+REJECT render-invert-lowhigh-irq-1.log CycleRefill { frame: 0, block: 10, reason: ProducerLate, link_us: 2099, refill_us: 2058, tx_started_us: 10
+REJECT render-invert-lowhigh-polled-1.log CycleRefill { frame: 0, block: 10, reason: ProducerLate, link_us: 2097, refill_us: 2055, tx_started_us: 10
+PASS render-memory-evenodd-irq-1.log mode=Render operation=Memory irq=True mapping=Evenodd
+PASS render-memory-evenodd-irq-2.log mode=Render operation=Memory irq=True mapping=Evenodd
+PASS render-memory-evenodd-irq-3.log mode=Render operation=Memory irq=True mapping=Evenodd
+PASS render-memory-lowhigh-irq-1.log mode=Render operation=Memory irq=True mapping=LowHigh
+PASS render-memory-lowhigh-irq-2.log mode=Render operation=Memory irq=True mapping=LowHigh
+PASS render-memory-lowhigh-irq-3.log mode=Render operation=Memory irq=True mapping=LowHigh
+REJECT render-normal-evenodd-irq-1.log CycleRefill { frame: 0, block: 16, reason: ProducerLate, link_us: 2027, refill_us: 1999, tx_started_us: 13
+REJECT render-normal-evenodd-polled-1.log CycleRefill { frame: 0, block: 16, reason: ProducerLate, link_us: 2027, refill_us: 2001, tx_started_us: 10
+REJECT render-normal-lowhigh-irq-1.log CycleRefill { frame: 0, block: 10, reason: ProducerLate, link_us: 2097, refill_us: 2055, tx_started_us: 10
+REJECT render-normal-lowhigh-polled-1.log CycleRefill { frame: 0, block: 10, reason: ProducerLate, link_us: 2099, refill_us: 2058, tx_started_us: 10
+PASS single-deadline-normal-irq-1.log mode=Single operation=Deadline irq=True mapping=Normal
+PASS single-fixture-normal-irq-1.log mode=Single operation=Fixture irq=True mapping=Normal
+PASS single-invert-normal-irq-1.log mode=Single operation=Invert irq=True mapping=Normal
+PASS single-invert-normal-polled-1.log mode=Single operation=Invert irq=False mapping=Normal
+PASS single-memory-normal-irq-1.log mode=Single operation=Memory irq=True mapping=Normal
+PASS single-memory-normal-irq-2.log mode=Single operation=Memory irq=True mapping=Normal
+PASS single-memory-normal-irq-3.log mode=Single operation=Memory irq=True mapping=Normal
+PASS single-normal-normal-irq-1.log mode=Single operation=Normal irq=True mapping=Normal
+PASS single-normal-normal-polled-1.log mode=Single operation=Normal irq=False mapping=Normal
+PASS stress-deadline-evenodd-irq-1.log mode=Stress operation=Deadline irq=True mapping=Evenodd
+PASS stress-deadline-lowhigh-irq-1.log mode=Stress operation=Deadline irq=True mapping=LowHigh
+PASS stress-fixture-evenodd-irq-1.log mode=Stress operation=Fixture irq=True mapping=Evenodd
+PASS stress-fixture-lowhigh-irq-1.log mode=Stress operation=Fixture irq=True mapping=LowHigh
+REJECT stress-invert-evenodd-irq-1.log CycleRefill { frame: 0, block: 1, reason: ProducerLate, link_us: 3230, refill_us: 3177, tx_started_us: 38
+REJECT stress-invert-evenodd-polled-1.log CycleRefill { frame: 0, block: 1, reason: ProducerLate, link_us: 3210, refill_us: 3156, tx_started_us: 37
+REJECT stress-invert-lowhigh-irq-1.log CycleRefill { frame: 0, block: 1, reason: ProducerLate, link_us: 2119, refill_us: 2056, tx_started_us: 56
+REJECT stress-invert-lowhigh-polled-1.log CycleTiming { frame: 0, block: 1, reason: Handoff, us: 2132 }
+PASS stress-memory-evenodd-irq-1.log mode=Stress operation=Memory irq=True mapping=Evenodd
+PASS stress-memory-evenodd-irq-2.log mode=Stress operation=Memory irq=True mapping=Evenodd
+PASS stress-memory-evenodd-irq-3.log mode=Stress operation=Memory irq=True mapping=Evenodd
+PASS stress-memory-lowhigh-irq-1.log mode=Stress operation=Memory irq=True mapping=LowHigh
+PASS stress-memory-lowhigh-irq-2.log mode=Stress operation=Memory irq=True mapping=LowHigh
+PASS stress-memory-lowhigh-irq-3.log mode=Stress operation=Memory irq=True mapping=LowHigh
+REJECT stress-normal-evenodd-irq-1.log CycleRefill { frame: 0, block: 1, reason: ProducerLate, link_us: 3232, refill_us: 3176, tx_started_us: 39
+REJECT stress-normal-evenodd-polled-1.log CycleRefill { frame: 0, block: 1, reason: ProducerLate, link_us: 3210, refill_us: 3156, tx_started_us: 37
+REJECT stress-normal-lowhigh-irq-1.log CycleTiming { frame: 0, block: 1, reason: Handoff, us: 2131 }
+REJECT stress-normal-lowhigh-polled-1.log CycleTiming { frame: 0, block: 1, reason: Handoff, us: 2131 }

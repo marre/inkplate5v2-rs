@@ -41,6 +41,10 @@ pub use power::fixture::PgoodFixtureReport;
 pub use explicit_frame::cadence::CycleReport;
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use explicit_frame::{PRODUCER_BLOCKS, ProducerProfileSample};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
 pub use power::lifecycle::optical::{ExplicitLogicReport, ExplicitRefreshReport};
 
 #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]

@@ -12,7 +12,11 @@ use super::super::{
     CLAIMED, CycleStatus, TransferError, claim_storage, configure, delay_one_microsecond, in_dram,
     now_us, prepare, reset_stopped_cycles,
 };
+#[cfg(feature = "diagnostics")]
+use super::{FillProfile, cycle_count, fill_profiled};
 use super::{Slot, elapsed, fill, optical_timing, prepare_optical_timing};
+#[cfg(feature = "diagnostics")]
+use crate::explicit_frame::{PRODUCER_BLOCKS, ProducerProfileSample};
 use crate::{
     Frame, HEIGHT, ROW_BYTES,
     dma_poll::PollError,
@@ -578,6 +582,136 @@ impl DetachedScan<'_> {
             }
         }
     }
+    #[cfg(feature = "diagnostics")]
+    fn optical_profile_producer_scan(
+        &mut self,
+        frame: Frame<'_>,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, ScanError> {
+        if !self.explicit_routed
+            || self.ckv_direct
+            || self.dma_pending
+            || !self.optical_session_active
+        {
+            return Err(invalid());
+        }
+        let (arena_base, arena_len, descriptor_base, descriptor_count) =
+            storage_ptrs(self).map_err(explicit)?;
+        if arena_len < SLOTS_BYTES || descriptor_count < HEIGHT {
+            return Err(explicit(TransferError::ExplicitStorage));
+        }
+        let source = frame.as_bytes().as_chunks::<ROW_BYTES>().0;
+        if source.len() != HEIGHT {
+            return Err(explicit(TransferError::ExplicitStorage));
+        }
+        let count = paced_count(BLOCK_ROWS).ok_or(explicit(TransferError::ExplicitStorage))?;
+        let phase = FusedPhase::new(0).ok_or(explicit(TransferError::ExplicitEncoding))?;
+        // SAFETY: CLAIMED storage is exclusive to this diagnostic session.
+        let arena = unsafe { core::slice::from_raw_parts_mut(arena_base as *mut u8, arena_len) };
+        let descriptors = unsafe {
+            core::slice::from_raw_parts_mut(descriptor_base as *mut DmaDescriptor, descriptor_count)
+        };
+        let base = descriptors.as_ptr();
+        let (a, rest) = arena.split_at_mut(2 * HALF);
+        let (b, _) = rest.split_at_mut(2 * HALF);
+        let (al, ar) = a.split_at_mut(HALF);
+        let (bl, br) = b.split_at_mut(HALF);
+        let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
+        // SAFETY: the singleton CLAIMED guard makes this table exclusive to
+        // the diagnostic session; only PRO writes it.
+        let tables = unsafe { &mut *core::ptr::addr_of_mut!(OPTICAL_TABLES) };
+        tables.prepare(&phase);
+        for slot in &mut slots {
+            slot.initialize().map_err(explicit)?;
+        }
+        prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
+        let (timing_ptr, timing_bytes) = optical_timing();
+        let expected = base.wrapping_add(count - 1) as u32;
+        self.state = crate::transport::TransferState::Faulted;
+        let mut emitted = 0u32;
+        for pair in 0..pairs {
+            let detail_first = pair.is_multiple_of(2);
+            for position in 0..2 {
+                let detail = if position == 0 {
+                    detail_first
+                } else {
+                    !detail_first
+                };
+                let repeat = pair.wrapping_mul(2).wrapping_add(position as u16);
+                for block in 0..PRODUCER_BLOCKS {
+                    let active = &mut slots[block % 2];
+                    let source_block = &source[block * BLOCK_ROWS..(block + 1) * BLOCK_ROWS];
+                    let mut sample = ProducerProfileSample {
+                        detail,
+                        repeat,
+                        block: block as u16,
+                        ..Default::default()
+                    };
+
+                    let fill_start = cycle_count();
+                    if detail {
+                        let mut fill_stats = FillProfile::default();
+                        fill_profiled(active, source_block, &phase, &*tables, &mut fill_stats)
+                            .map_err(explicit)?;
+                        sample.psram_read_cycles = fill_stats.psram_read_cycles;
+                        sample.psram_warm_cycles = fill_stats.psram_warm_cycles;
+                        sample.encode_cycles = fill_stats.encode_cycles;
+                        sample.sram_write_cycles = fill_stats.sram_write_cycles;
+                    } else {
+                        fill(active, source_block, &phase, &*tables).map_err(explicit)?;
+                    }
+                    sample.fill_total_cycles = cycle_count().wrapping_sub(fill_start);
+
+                    let prepare_start = cycle_count();
+                    self.verify_stopped().map_err(stopped)?;
+                    reset_stopped_cycles();
+                    let descriptor = active
+                        .prepare_paced(BLOCK_ROWS, descriptors, timing_ptr, timing_bytes)
+                        .map_err(explicit)?;
+                    sample.descriptor_cycles = cycle_count().wrapping_sub(prepare_start);
+
+                    let handoff_start = cycle_count();
+                    let launch = self
+                        .start_checked_with(
+                            descriptor,
+                            || Ok(now_us()),
+                            |_| Ok(()),
+                            delay_one_microsecond,
+                        )
+                        .map_err(explicit)?;
+                    sample.handoff_cycles = cycle_count().wrapping_sub(handoff_start);
+
+                    let wait_start = cycle_count();
+                    let (complete, _) = self
+                        .finish_chain_observed(launch.start, None, 0, block, &mut || false)
+                        .map_err(explicit)?;
+                    sample.dma_wait_cycles = cycle_count().wrapping_sub(wait_start);
+                    let observed = I2S1::regs().out_eof_des_addr().read().bits();
+                    if observed != expected {
+                        return Err(explicit(TransferError::EofDescriptor {
+                            expected,
+                            observed,
+                        }));
+                    }
+                    completion(complete, true).map_err(|reason| {
+                        explicit(TransferError::CycleTiming {
+                            frame: 0,
+                            block,
+                            reason,
+                            us: complete,
+                        })
+                    })?;
+                    sample.finish();
+                    on_sample(sample);
+                    emitted = emitted.saturating_add(1);
+                }
+            }
+        }
+        self.state = crate::transport::TransferState::Ready;
+        Ok(emitted)
+    }
+
     fn optical_end_session_scan(&mut self) -> Result<(), ScanError> {
         if self.state != crate::transport::TransferState::Faulted
             || self.explicit_routed
@@ -638,6 +772,17 @@ impl ExplicitOpticalScan for ScanSlot<'_> {
     ) -> Result<(), ScanError> {
         self.active()?
             .optical_run_rows_scan(frame, step, frame_index, cycle, supervision)
+    }
+
+    #[cfg(feature = "diagnostics")]
+    fn optical_profile_producer(
+        &mut self,
+        frame: Frame<'_>,
+        pairs: u16,
+        on_sample: &mut dyn FnMut(ProducerProfileSample),
+    ) -> Result<u32, ScanError> {
+        self.active()?
+            .optical_profile_producer_scan(frame, pairs, on_sample)
     }
 
     #[cfg(any(test, feature = "diagnostics"))]

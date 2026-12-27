@@ -60,3 +60,19 @@ fn locality_inputs_have_changing_and_repeated_rows() {
     assert!(rows[320..352].windows(2).all(|pair| pair[0] != pair[1]));
     assert!(rows[112..144].iter().all(|row| row == &rows[112]));
 }
+
+#[test]
+fn row_chunks_match_full_chart_draw() {
+    let mut expected = vec![0; FRAME_BYTES];
+    let mut chunked = vec![0; FRAME_BYTES];
+    for inverted in [false, true] {
+        expected.fill(0);
+        chunked.fill(0);
+        pattern::draw(&mut Framebuffer::new(&mut expected).unwrap(), inverted);
+        let mut frame = Framebuffer::new(&mut chunked).unwrap();
+        for y_start in (0..HEIGHT).step_by(10) {
+            pattern::draw_rows(&mut frame, inverted, y_start, y_start + 10);
+        }
+        assert_eq!(chunked, expected);
+    }
+}

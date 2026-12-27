@@ -160,6 +160,29 @@ pub(crate) enum ScanError {
     Route(pins::RouteError),
 }
 
+#[cfg(feature = "diagnostics")]
+impl ScanError {
+    pub(crate) fn is_expected_deadline_fixture(&self) -> bool {
+        matches!(
+            self,
+            Self::Explicit(registers::TransferError::CycleRefill {
+                frame: 0,
+                block: 0,
+                reason: crate::explicit_frame::cadence::TimingFault::ProducerLate,
+                ..
+            })
+        )
+    }
+
+    pub(crate) fn is_expected_deadline_pending_stop(&self) -> bool {
+        matches!(
+            self,
+            Self::Route(pins::RouteError::Stop(stop))
+                if stop.reason == crate::dma_poll::PollError::DmaUnconfirmed && stop.dma_pending
+        )
+    }
+}
+
 impl crate::power::lifecycle::ScanControl for DetachedScan<'_> {
     type Error = ScanError;
 

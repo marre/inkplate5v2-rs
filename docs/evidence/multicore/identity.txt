@@ -1,0 +1,11 @@
+head 78bbfe9ba9306c57fe8301333919dc2e84a6aa38
+89531edfbe62eb15f561f8e6d815d182f924c754776815175cedec35f8c1e3fd  multicore_probe-merged.elf
+bc56f54c0760b07bbe9b61f0717218f45d9b97d5835d5c11982a0f0ab4e76cfe  /tmp/inkplate-pr107-src/Cargo.lock
+rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+binary: rustc
+commit-hash: 860c29730837cf4d09ed05567438603730388d2a
+commit-date: 2026-11-16
+host: x86_64-unknown-linux-gnu
+release: 1.100.0-nightly
+LLVM version: 23.1.2
+espflash 4.7.0
