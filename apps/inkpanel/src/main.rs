@@ -28,7 +28,9 @@ use inkplate_config_storage::{
     Settings, Store,
     layout::{Entry, settings_index},
 };
-use inkplate5v2::{BoardResources, BoardState, Frame, Inkplate5V2, PgoodInterruptResources};
+#[cfg(not(feature = "panel-off"))]
+use inkplate5v2::Frame;
+use inkplate5v2::{BoardResources, BoardState, Inkplate5V2, PgoodInterruptResources};
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -141,7 +143,7 @@ fn settings(
     }
     let s = store.load_supported().ok()??;
     let schedule = config::validate(&s).ok()?;
-    (manual || s.enabled).then_some((s, schedule))
+    (manual || (s.enabled && !cfg!(feature = "panel-off"))).then_some((s, schedule))
 }
 
 #[esp_hal::main]
@@ -201,7 +203,36 @@ async fn main(_spawner: Spawner) -> ! {
     let mut power = LowPower::new(p.LPWR);
     let mut sleep = RtcSleepConfig::deep();
     sleep.set_rtc_slowmem_pd_en(false);
+    #[cfg(feature = "panel-off")]
+    macro_rules! probe_sleep {
+        () => {{
+            if persist(retention_probe()).is_err() {
+                halt!("RTC probe write");
+            }
+            let _ = writeln!(uart, "IPTEST SLEEP 5");
+            let _ = uart.flush();
+            power.set_wakeup_deadline(Instant::now() + Duration::from_secs(5));
+            rtc.rwdt.disable();
+            power.sleep_deep(sleep)
+        }};
+    }
+    #[cfg(feature = "panel-off")]
+    if timer {
+        // Use the real slot layout with a deliberately empty display identity.
+        // Never allow a diagnostic marker to satisfy a production GET.
+        if previous != retention_probe() {
+            halt!("timer wake without expected RTC slot");
+        }
+        let _ = writeln!(uart, "IPTEST TIMER RTC_OK");
+        let _ = uart.flush();
+    } else {
+        let _ = writeln!(uart, "IPTEST PANEL_OFF");
+    }
     let Some((settings, schedule)) = settings(p.FLASH, &mut uart, &mut rtc, timer) else {
+        #[cfg(feature = "panel-off")]
+        if !timer {
+            probe_sleep!();
+        }
         // The HAL requires a wake source even without an enabled profile.
         power.set_wakeup_deadline(Instant::now() + Duration::from_secs(86400));
         rtc.rwdt.disable();
@@ -264,6 +295,13 @@ async fn main(_spawner: Spawner) -> ! {
             failures.saturating_add(1).min(4)
         }
         Ok(None) => 0,
+        #[cfg(feature = "panel-off")]
+        Ok(Some(_)) => {
+            // Drop the pending refresh without committing a validator.
+            let _ = writeln!(uart, "IPTEST FRAME_OK RADIO_OFF");
+            0
+        }
+        #[cfg(not(feature = "panel-off"))]
         Ok(Some(refresh)) => {
             let mut armed = true;
             let result = refresh.run(
@@ -292,17 +330,30 @@ async fn main(_spawner: Spawner) -> ! {
     if board.state() != BoardState::Idle {
         halt!("not idle");
     }
-    if persist(retained::encode(&id, &record, failures, false)).is_err() {
-        halt!("RTC readback");
+    #[cfg(feature = "panel-off")]
+    {
+        let _ = (schedule, failures);
+        probe_sleep!();
     }
-    let seconds = if settings.enabled {
-        schedule
-            .delay(time.map(|t| t.now()), failures)
-            .unwrap_or(3600)
-    } else {
-        86400
-    };
-    power.set_wakeup_deadline(Instant::now() + Duration::from_secs(u64::from(seconds)));
-    rtc.rwdt.disable();
-    power.sleep_deep(sleep)
+    #[cfg(not(feature = "panel-off"))]
+    {
+        if persist(retained::encode(&id, &record, failures, false)).is_err() {
+            halt!("RTC readback");
+        }
+        let seconds = if settings.enabled {
+            schedule
+                .delay(time.map(|t| t.now()), failures)
+                .unwrap_or(3600)
+        } else {
+            86400
+        };
+        power.set_wakeup_deadline(Instant::now() + Duration::from_secs(u64::from(seconds)));
+        rtc.rwdt.disable();
+        power.sleep_deep(sleep)
+    }
+}
+
+#[cfg(feature = "panel-off")]
+fn retention_probe() -> Slot {
+    retained::encode(&[0x5a; 32], &inkpanel::empty_record(), 3, false)
 }
