@@ -1,0 +1,12 @@
+0.01 rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+0.804 IPTEST PANEL_OFF
+0.812 IP1	OK	Inkpanel	0.1.0	READ,SAVE,UPDATE,RESET,EXIT
+READ non-secret settings received (contents suppressed)
+Non-secret fields verified, disabled, daily 06:00
+0.83 IP1	OK
+2.885 Network heap peak=41372 bytes
+2.892 Fetch failed: Association(NoAccessPointFound)
+2.893 IPTEST SLEEP 5
+7.836 rst:0x5 (DEEPSLEEP_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+8.633 IPTEST TIMER RTC_OK
+sleep to reinitialization marker 5.74
