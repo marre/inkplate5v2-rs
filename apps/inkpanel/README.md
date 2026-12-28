@@ -40,6 +40,24 @@ one hour. Periodic mode accepts 1–1440 minutes. Count consecutive network
 failures saturating at four, retry after 5, 15 and 60 minutes, then use
 normal scheduling with a one-hour minimum. Clear the count on success.
 
+### Several updates per day
+
+Choose **Multiple times · Europe/Stockholm** in Web Serial. Enter one to
+twelve distinct 24-hour times separated by commas. The page sorts them
+before saving. For hourly updates at five past from 05 through 10 and
+15 through 20, use
+
+```text
+05:05,06:05,07:05,08:05,09:05,10:05,15:05,16:05,17:05,18:05,19:05,20:05
+```
+
+Select **Enable scheduled updates**, save and verify, then disconnect.
+Exit starts an immediate poll. Each subsequent successful poll schedules
+the next future time. Missed times in the spring gap share one wake at
+03:00. Clock drift during sleep can shift actual wake times. Network
+failures still use the retry policy above. Changing modes replaces the
+custom list. Updating the list invalidates the retained display identity.
+
 ## Verification and remaining work
 
 Run from this directory with stable Rust and the repository's Xtensa setup.
@@ -127,14 +145,17 @@ awake time and energy for success, unchanged and error cases. See
 
 ## Settings migration
 
-The shared INKC revision 2 journal keeps tags 1–5. Inkpanel uses origin as
+The shared INKC revision 3 journal keeps tags 1–5. Inkpanel uses origin as
 the complete HTTPS source URL. Supply a DNS name, optional port and explicit
 path (including / for the root), up to 160 ASCII bytes. No userinfo or
 fragment. Only an explicit save writes settings. Revision 1 opens disabled
 with daily Stockholm time 06:00 and a 60-minute periodic option. The added
 tags 6–9 represent enabled, periodic, local minute plus one and interval
 minutes. Zero time and interval fields select defaults. Midnight encodes
-as one. Use load_supported before activation. Future revisions cannot be
+as one. Tag 10 stores a comma-separated local time list. An empty list
+preserves the behavior of revisions 1 and 2. A nonempty list requires
+periodic mode off. After saving, older firmware cannot activate the
+new revision. Use load_supported before activation. Future revisions cannot be
 activated or overwritten. Restore matching firmware to edit them.
 
 Credentials are plaintext in flash. SSIDs use 1–32 UTF-8 bytes and
@@ -172,9 +193,11 @@ After a timeout reconnect and read before retrying. Normal operation
 resumes on exit. Only service the session during the safe flash phase.
 
 - READ returns EMPTY or DATA followed by SSID, security (0 auto, 1 WPA2,
-  2 WPA3), URL, device ID, enabled and periodic flags (0/1), minute of day
-  and interval minutes. The password is never returned.
-- SAVE takes those eight fields followed by keep, replace or clear and
+  2 WPA3), URL, device ID, enabled flag (0/1), mode (0 daily, 1 periodic,
+  2 multiple), minute of day and interval minutes. Only mode 2 appends a
+  ninth field of strictly ascending HH:MM entries separated by commas
+  without spaces. Use the updated page for mode 2. The password is never returned.
+- SAVE takes the same eight or nine fields followed by keep, replace or clear and
   a final password field, empty unless replacing. The journal verifies
   the complete record before OK. The page then compares a new READ.
 - RESET requires ERASE as a second field. Confirm only for deliberate

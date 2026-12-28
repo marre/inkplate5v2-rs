@@ -81,7 +81,7 @@ export class Link {
     const [kind, ...fields] = await this.request('READ')
     if (kind === INVALID_RECORD) return INVALID_RECORD
     if (kind === 'EMPTY' && !fields.length) return null
-    if (kind !== 'DATA' || fields.length !== 8) throw Error('Invalid settings response')
+    if (kind !== 'DATA' || fields.length !== (fields[5] === '2' ? 9 : 8)) throw Error('Invalid settings response')
     return fields
   }
 
@@ -93,6 +93,6 @@ export class Link {
   async save(fields, action, password) {
     await this.ack('SAVE', ...fields, action, action === 'replace' ? password : '')
     const saved = await this.read()
-    if (!saved || !fields.every((v,i) => saved[i] === v)) throw Error('Readback mismatch')
+    if (!saved || saved.length !== fields.length || !fields.every((v,i) => saved[i] === v)) throw Error('Readback mismatch')
   }
 }

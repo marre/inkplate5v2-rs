@@ -19,7 +19,7 @@ mod generated {
 }
 
 const MAGIC: &[u8; 4] = b"INKC";
-const REVISION: u8 = 2;
+const REVISION: u8 = 3;
 const HEADER: usize = MAGIC.len() + 1;
 const VALUE_BYTES: usize = 768;
 const SCRATCH_BYTES: usize = 1024;
@@ -47,6 +47,7 @@ pub struct Settings {
     pub periodic: bool,
     pub minute_plus_one: u32,
     pub interval_minutes: u32,
+    pub wake_times: String<71>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +85,11 @@ fn encode(settings: &Settings) -> Result<Vec<u8, VALUE_BYTES>, Error> {
         periodic: settings.periodic,
         minute_plus_one: settings.minute_plus_one,
         interval_minutes: settings.interval_minutes,
+        wake_times: settings
+            .wake_times
+            .as_str()
+            .try_into()
+            .map_err(|_| Error::InvalidRecord)?,
     };
     let mut bytes = Vec::new();
     bytes
@@ -117,6 +123,11 @@ fn decode(bytes: &[u8]) -> Result<Settings, Error> {
         periodic: value.periodic,
         minute_plus_one: value.minute_plus_one,
         interval_minutes: value.interval_minutes,
+        wake_times: value
+            .wake_times
+            .as_str()
+            .try_into()
+            .map_err(|_| Error::InvalidRecord)?,
     })
 }
 
@@ -285,13 +296,16 @@ mod tests {
     fn golden_and_future_schema() {
         const GOLDEN: &[u8] = b"INKC\x01\x0a\x01n\x12\x01p\x18\x01\x22\x01o\x2a\x01d";
         let value = settings();
-        let current = *b"INKC\x02\x0a\x01n\x12\x01p\x18\x01\x22\x01o\x2a\x01d";
+        let current = *b"INKC\x03\x0a\x01n\x12\x01p\x18\x01\x22\x01o\x2a\x01d";
         assert_eq!(encode(&value).unwrap().as_slice(), current);
+        let mut v2 = current;
+        v2[4] = 2;
+        assert!(decode(&v2).unwrap() == value);
         assert!(decode(GOLDEN).unwrap() == value);
         assert!(decode(&GOLDEN[..GOLDEN.len() - 1]).is_err());
         let mut future = encode(&value).unwrap();
-        future[4] = 3;
-        future.extend_from_slice(&[0x50, 42]).unwrap();
+        future[4] = 4;
+        future.extend_from_slice(&[0x58, 42]).unwrap();
         assert!(decode(&future).unwrap() == value);
         let mut flash = Flash::default();
         {
@@ -319,7 +333,7 @@ mod tests {
     #[test]
     fn defaults_maximum_values_and_invalid_records() {
         let default = Settings::default();
-        assert_eq!(encode(&default).unwrap().as_slice(), b"INKC\x02");
+        assert_eq!(encode(&default).unwrap().as_slice(), b"INKC\x03");
         assert!(decode(b"INKC\x01").unwrap() == default);
 
         let mut max = Settings::default();

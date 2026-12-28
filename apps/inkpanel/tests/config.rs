@@ -79,3 +79,32 @@ fn unsupported_security_is_never_downgraded() {
     s.password = "test-only".try_into().unwrap();
     assert!(matches!(validate(&s), Err(Invalid::Password)));
 }
+
+#[test]
+fn stockholm_multiple_wakes() {
+    let mut s = example();
+    let old = identity(&s);
+    s.wake_times = "05:05,06:05,07:05,08:05,09:05,10:05,15:05,16:05,17:05,18:05,19:05,20:05"
+        .try_into()
+        .unwrap();
+    let schedule = validate(&s).unwrap();
+    assert_ne!(old, identity(&s));
+    // 2026-12-28 at 05:05 Stockholm.
+    let mut now = 1798430700;
+    for hours in [1, 1, 1, 1, 1, 5, 1, 1, 1, 1, 1, 9] {
+        assert_eq!(schedule.delay(Some(now - 1), 0), Some(1));
+        assert_eq!(schedule.delay(Some(now), 0), Some(hours * 3600));
+        now += u64::from(hours) * 3600;
+    }
+    // Local 20:05 on the nights before the March and October clock changes.
+    assert_eq!(schedule.delay(Some(1774724700), 0), Some(8 * 3600));
+    assert_eq!(schedule.delay(Some(1792865100), 0), Some(10 * 3600));
+    s.periodic = true;
+    assert!(validate(&s).is_err());
+    s.periodic = false;
+    s.wake_times = "02:15,02:45,04:00".try_into().unwrap();
+    let dst = validate(&s).unwrap();
+    assert_eq!(dst.delay(Some(1774745999), 0), Some(1));
+    assert_eq!(dst.delay(Some(1774746000), 0), Some(3600));
+    assert_eq!(dst.delay(Some(1792890000), 0), Some(7200));
+}

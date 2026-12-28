@@ -23,9 +23,12 @@
 <label>Device ID (optional)<input id="tag" maxlength="64"></label>
 <label class="toggle"><input id="enabled" type="checkbox"> Enable scheduled updates</label>
 <h2>Schedule</h2>
-<label>Update mode<select id="mode"><option value="0">Daily · Europe/Stockholm</option><option value="1">Periodic</option></select></label>
+<label>Update mode<select id="mode"><option value="0">Daily · Europe/Stockholm</option><option value="1">Periodic</option><option value="2">Multiple times · Europe/Stockholm</option></select></label>
 <label>Local time<input id="time" type="time" required value="06:00"></label>
 <label>Interval in minutes<input id="interval" type="number" min="1" max="1440" required value="60"></label>
+<label class="wide" id="timesLabel" hidden>Local times · Europe/Stockholm
+<input id="times" placeholder="05:05, 06:05, 15:05" required maxlength="94" aria-describedby="timesHint">
+<small id="timesHint">Enter up to 12 different times in 24-hour format, separated by commas.</small></label>
 <footer><button id="save">Save and verify</button> <button type="button" id="update">Update now</button></footer>
 </fieldset></form>
 <button type="button" disabled id="reset">Factory reset</button>

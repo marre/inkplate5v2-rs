@@ -13,4 +13,5 @@ message StoredSettings {
     bool periodic = 7;
     uint32 minute_plus_one = 8; // zero defaults to 06:00 Stockholm
     uint32 interval_minutes = 9; // zero defaults to 60
+    string wake_times = 10; // sorted Stockholm HH:MM entries separated by commas
 }

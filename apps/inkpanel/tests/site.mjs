@@ -27,7 +27,11 @@ test('page negotiates, verifies, clears secrets, requires reset confirmation and
     if (cmd === 'READ' && invalid) return 'IP1\tERR\tRECORD\n'
     if (cmd === 'READ') return saved ? 'IP1\tDATA\t'+saved.join('\t')+'\n' : 'IP1\tEMPTY\n'
     if (cmd === 'SAVE') {
-      saved = values.slice(0,8)
+      saved = values.slice(0,-2)
+      if (saved[5] === '2') {
+        assert.deepEqual(values.slice(-2), ['keep',''])
+        return 'IP1\tOK\n'
+      }
       assert.deepEqual(values.slice(8), ['replace','test-only'])
     }
     if (cmd === 'RESET') { assert.deepEqual(values,['ERASE']); resets++; invalid = false; saved = null }
@@ -48,6 +52,17 @@ test('page negotiates, verifies, clears secrets, requires reset confirmation and
   await form.onsubmit({preventDefault(){}})
   assert.equal(get('status').textContent,'Saved and verified.')
   assert.equal(get('password').value,'')
+  get('mode').value='2'
+  get('mode').onchange()
+  assert.equal(get('times').disabled,false)
+  get('times').value='07:05,07:05'
+  await form.onsubmit({preventDefault(){}})
+  assert.match(get('status').textContent,/distinct/)
+  get('times').value='20:05, 05:05, 07:05'
+  await form.onsubmit({preventDefault(){}})
+  assert.equal(saved[8],'05:05,07:05,20:05')
+  assert.equal(get('times').value,'05:05, 07:05, 20:05')
+  assert.equal(get('status').textContent,'Saved and verified.')
   globalThis.confirm=()=>false
   await get('reset').onclick()
   assert.equal(resets,0)

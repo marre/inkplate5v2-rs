@@ -14,8 +14,9 @@ function controls() {
   el('settings').disabled = busy || !link || recovery
   el('password').disabled = value('action') !== 'replace'
   el('password').required = !el('password').disabled
-  el('time').disabled = value('mode') === '1'
-  el('interval').disabled = !el('time').disabled
+  el('time').disabled = value('mode') !== '0'
+  el('interval').disabled = value('mode') !== '1'
+  el('timesLabel').hidden = el('times').disabled = value('mode') !== '2'
 }
 function clearSecret() {
   el('password').value = ''
@@ -24,7 +25,8 @@ function clearSecret() {
 function display(fields) {
   form.reset()
   if (!fields) return
-  const [ssid,security,url,tag,enabled,mode,minute,interval] = fields
+  const [ssid,security,url,tag,enabled,mode,minute,interval,times = ''] = fields
+  el('times').value = times.split(',').join(', ')
   for (const [id,v] of Object.entries({ssid,security,url,tag,mode,interval})) el(id).value = v
   el('enabled').checked = enabled === '1'
   el('time').value = [Math.floor(minute/60), minute%60].map(n => String(n).padStart(2,'0')).join(':')
@@ -42,7 +44,14 @@ function settings() {
       (value('action') === 'clear' && value('security') !== '0')) {
     throw Error('Check network, HTTPS address, password and schedule.')
   }
-  return [value('ssid'),value('security'),value('url'),value('tag'),el('enabled').checked?'1':'0',value('mode'),String(minutes),String(interval)]
+  const fields = [value('ssid'),value('security'),value('url'),value('tag'),el('enabled').checked?'1':'0',value('mode'),String(minutes),String(interval)]
+  if (value('mode') === '2') {
+    const times = value('times').split(',').map(t => t.trim()).sort()
+    if (times.length > 12 || times.some(t => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ||
+        new Set(times).size !== times.length) throw Error('Enter 1–12 distinct times such as 05:05, 16:05.')
+    fields.push(times.join(','))
+  }
+  return fields
 }
 
 async function disconnect() {
@@ -101,6 +110,7 @@ form.onsubmit = event => {
   try { fields = settings() } catch (e) { clearSecret(); controls(); status(e.message); return }
   return run(async () => {
     await link.save(fields, value('action'), value('password'))
+    display(fields)
     return 'Saved and verified.'
   })
 }

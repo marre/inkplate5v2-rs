@@ -94,3 +94,32 @@ fn bounded_entry_fragments_and_exit() {
     request(&mut s, &mut f, "IP1\tEXIT");
     assert_eq!(s.poll(2), Exit::Normal);
 }
+
+#[test]
+fn multiple_times_are_strict_and_reversible() {
+    let mut store = Store::new(Flash([255; 8192])).unwrap();
+    let mut s = Session::new(0);
+    let mut send = |cmd: &str| request(&mut s, &mut store, cmd);
+    send("IP1\tENTER");
+    let prefix = "wifi\t0\thttps://host/image\tdesk\t1";
+    let fields = format!("{prefix}\t2\t360\t60\t00:00,06:05,23:59");
+    assert_eq!(send(&format!("IP1\tSAVE\t{fields}\tclear\t")), "IP1\tOK\n");
+    for bad in [
+        "",
+        "9:00",
+        "24:00",
+        "00:60",
+        "01:00,01:00",
+        "17:00,03:00",
+        "00:00,",
+        "00:00,01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00,11:00,12:00",
+    ] {
+        assert!(
+            send(&format!("IP1\tSAVE\t{prefix}\t2\t360\t60\t{bad}\tkeep\t")).contains("INVALID")
+        );
+    }
+    assert_eq!(send("IP1\tREAD").as_str(), format!("IP1\tDATA\t{fields}\n"));
+    let daily = format!("{prefix}\t0\t360\t60");
+    assert_eq!(send(&format!("IP1\tSAVE\t{daily}\tkeep\t")), "IP1\tOK\n");
+    assert_eq!(send("IP1\tREAD").as_str(), format!("IP1\tDATA\t{daily}\n"));
+}

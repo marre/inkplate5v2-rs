@@ -4,6 +4,36 @@
 pub enum Schedule {
     Stockholm { minute: u16 },
     Periodic { minutes: u16 },
+    Times(WakeTimes),
+}
+
+/// Sorted local minutes. Unused slots contain the end-of-day sentinel.
+#[derive(Clone, Copy)]
+pub struct WakeTimes([u16; 12]);
+
+impl WakeTimes {
+    pub fn parse(list: &str) -> Option<Self> {
+        let mut times = [1440; 12];
+        let mut previous = None;
+        for (i, entry) in list.split(',').enumerate() {
+            let (h, m) = entry.split_once(':')?;
+            if h.len() != 2
+                || m.len() != 2
+                || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            let h = h.parse::<u16>().ok()?;
+            let m = m.parse::<u16>().ok()?;
+            let time = h * 60 + m;
+            if h >= 24 || m >= 60 || previous.is_some_and(|v| time <= v) {
+                return None;
+            }
+            *times.get_mut(i)? = time;
+            previous = Some(time);
+        }
+        Some(Self(times))
+    }
 }
 
 impl Default for Schedule {
@@ -40,20 +70,34 @@ impl Schedule {
             Self::Periodic {
                 minutes: minutes @ 1..=1440,
             } => u32::from(minutes) * 60,
-            Self::Stockholm { minute } if minute < 1440 => {
+            Self::Stockholm { minute } if minute >= 1440 => return None,
+            Self::Stockholm { .. } | Self::Times(_) => {
                 let Some(now) = unix.filter(|s| (946684800..4102444800).contains(s)) else {
                     return Some(3600);
                 };
                 let (day, time) = local_minute(now / 60);
-                let target = u64::from(minute);
-                // During the repeated hour the first occurrence has already
-                // passed if an earlier minute today reached the target.
-                let passed = time >= target
-                    || (0..=60).any(|back| {
-                        let (d, m) = local_minute(now / 60 - back);
-                        d == day && m >= target
-                    });
-                let next = day + u64::from(passed);
+                // During the autumn fold, skip every minute already reached
+                // in the first occurrence of the repeated hour.
+                let mut reached = time;
+                for back in 1..=60 {
+                    let (d, m) = local_minute(now / 60 - back);
+                    if d == day {
+                        reached = reached.max(m);
+                    }
+                }
+                let targets: &[u16] = match &self {
+                    Self::Stockholm { minute } => core::slice::from_ref(minute),
+                    Self::Times(times) => &times.0,
+                    _ => return None,
+                };
+                let (next, target) = match targets
+                    .iter()
+                    .copied()
+                    .find(|&m| m < 1440 && u64::from(m) > reached)
+                {
+                    Some(m) => (day, u64::from(m)),
+                    None => (day + 1, u64::from(targets[0])),
+                };
                 let minutes = (1..=1500).find(|delta| {
                     let (d, m) = local_minute(now / 60 + delta);
                     d == next && m >= target
