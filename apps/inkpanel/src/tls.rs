@@ -21,6 +21,9 @@ use tests::TcpSocket;
 #[derive(Debug, Clone, Copy)]
 pub enum Failure {
     Wifi,
+    #[cfg(target_arch = "xtensa")]
+    Association(esp_radio::wifi::DisconnectReason),
+    Entropy,
     Time,
     Dns,
     Tcp,

@@ -192,7 +192,7 @@ pub async fn download<'a, 'b>(
         .map_err(|_| Failure::Wifi)?;
         let interface = Interface::try_station().ok_or(Failure::Wifi)?;
         let mut resources = StackResources::<4>::new();
-        let rng = Trng::try_new().map_err(|_| Failure::Wifi)?;
+        let rng = Trng::try_new().map_err(|_| Failure::Entropy)?;
         let seed = (u64::from(rng.random()) << 32) | u64::from(rng.random());
         drop(rng);
         let (stack, mut runner) = embassy_net::new(
@@ -204,7 +204,10 @@ pub async fn download<'a, 'b>(
         with_timeout(Duration::from_secs(15), controller.connect_async())
             .await
             .map_err(|_| Failure::Timeout)?
-            .map_err(|_| Failure::Wifi)?;
+            .map_err(|error| match error {
+                esp_radio::wifi::ConnectionError::Failed(info) => Failure::Association(info.reason),
+                _ => Failure::Wifi,
+            })?;
         match select(
             fetch(stack, settings, record, frame, scratch, time),
             runner.run(),
