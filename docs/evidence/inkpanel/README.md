@@ -64,3 +64,29 @@ non-secret fields matched without a new save. One explicit UPDATE reported
 The driver teardown check passed and the timer wake verified the probe.
 These attempts did not reach DHCP, time establishment or TLS. No result
 here establishes stack or heap margins during a successful download.
+
+## Authenticated download with the panel off
+
+On the same association diagnostic build, [saved an updated disabled
+profile](corrected-save.log). A [fresh boot](corrected-update.log)
+verified the fields and timed out about 12.4 seconds after UPDATE.
+That build did not distinguish timeout stages. The cause remains unknown.
+
+Rebuilt with stage-specific timeout errors at
+`648ef7779b8a55a0c1523b9c00772466bf50f9f8` with the same lock and command.
+ELF SHA-256 `6b1c477ea4abddefba5407e2ead250c860ae08f520ae07c424c3c96558ea5469`.
+Application SHA-256 `909c5dc69931d1ebbb1ec2cc990384c5688fd805d6ed568427a50baf820c0420`
+(1,743,088 bytes). Rechecked the partition sector and flashed the app alone.
+
+The [manual UPDATE](stage.log) used the preserved disabled profile and
+`https://marre.github.io/yesterink/latest.bin`. About 10.05 seconds
+after acknowledgement the app reported a validated 460,800-byte frame
+and successful driver teardown. This path requires Wi-Fi, DHCP, DNS,
+SNTP and certificate-verified HTTPS. The allocator reported a peak of
+73,496 bytes. The diagnostic discarded the pending frame. The timer
+wake verified the synthetic record 5.729 seconds after the sleep marker.
+
+This single success does not measure stack margin, radio current or
+reliability. Conditional reuse of an actually displayed image, powered
+refresh, optical output, long sleeps and battery measurements remain
+separate gates.
