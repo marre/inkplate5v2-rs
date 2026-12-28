@@ -90,3 +90,5 @@ This single success does not measure stack margin, radio current or
 reliability. Conditional reuse of an actually displayed image, powered
 refresh, optical output, long sleeps and battery measurements remain
 separate gates.
+
+See the [subsequent powered test](powered.md) for a manual update on this board.
