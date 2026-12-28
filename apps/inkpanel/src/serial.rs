@@ -133,7 +133,13 @@ fn command<F: NorFlash>(
                     return Err("RECORD");
                 }
             }
-            writeln!(
+            let multiple = !s.wake_times.is_empty();
+            if multiple
+                && (s.periodic || crate::schedule::WakeTimes::parse(&s.wake_times).is_none())
+            {
+                return Err("RECORD");
+            }
+            write!(
                 out,
                 "IP1\tDATA\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 s.ssid,
@@ -141,11 +147,15 @@ fn command<F: NorFlash>(
                 s.origin,
                 s.device_id,
                 s.enabled as u8,
-                s.periodic as u8,
+                if multiple { 2 } else { s.periodic as u8 },
                 minute(&s).map_err(|_| "RECORD")?,
                 interval(&s).map_err(|_| "RECORD")?
             )
             .map_err(|_| "FRAME")?;
+            if multiple {
+                write!(out, "\t{}", s.wake_times).map_err(|_| "FRAME")?;
+            }
+            out.push('\n').map_err(|_| "FRAME")?;
             return Ok(());
         }
         "RESET\tERASE" => {
@@ -192,7 +202,11 @@ fn edit(fields: &str, mut s: Settings) -> Result<Settings, &'static str> {
         _ => Err(INVALID),
     };
     s.enabled = boolean(next()?)?;
-    s.periodic = boolean(next()?)?;
+    let mode = next()?;
+    s.periodic = match mode {
+        "2" => false,
+        _ => boolean(mode)?,
+    };
     s.minute_plus_one = next()?
         .parse::<u32>()
         .map_err(|_| INVALID)?
@@ -201,6 +215,13 @@ fn edit(fields: &str, mut s: Settings) -> Result<Settings, &'static str> {
     s.interval_minutes = next()?.parse().map_err(|_| INVALID)?;
     if s.interval_minutes == 0 {
         return Err(INVALID);
+    }
+    s.wake_times.clear();
+    if mode == "2" {
+        s.wake_times.push_str(next()?).map_err(|_| INVALID)?;
+        if s.wake_times.is_empty() {
+            return Err(INVALID);
+        }
     }
     match (next()?, next()?) {
         ("keep", "") => (),

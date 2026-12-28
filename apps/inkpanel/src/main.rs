@@ -324,6 +324,7 @@ async fn main(_spawner: Spawner) -> ! {
             if result.is_err() {
                 halt!("RTC commit");
             }
+            let _ = writeln!(uart, "Refresh complete, digital shutdown verified");
             0
         }
     };
@@ -347,6 +348,8 @@ async fn main(_spawner: Spawner) -> ! {
         } else {
             86400
         };
+        let _ = writeln!(uart, "Idle, sleep seconds={seconds}");
+        let _ = uart.flush();
         power.set_wakeup_deadline(Instant::now() + Duration::from_secs(u64::from(seconds)));
         rtc.rwdt.disable();
         power.sleep_deep(sleep)

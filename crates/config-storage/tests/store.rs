@@ -32,6 +32,9 @@ fn settings(generation: u32) -> Settings {
         periodic: generation % 2 == 1,
         minute_plus_one: generation % 1440 + 1,
         interval_minutes: 60,
+        wake_times: "05:05,06:05,07:05,08:05,09:05,10:05,15:05,16:05,17:05,18:05,19:05,20:05"
+            .try_into()
+            .unwrap(),
     }
 }
 

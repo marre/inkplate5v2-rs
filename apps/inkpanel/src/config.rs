@@ -99,7 +99,12 @@ pub fn validate(s: &Settings) -> Result<Schedule, Invalid> {
         return Err(Invalid::DeviceId);
     }
     Url::parse(&s.origin)?;
-    Ok(if s.periodic {
+    Ok(if !s.wake_times.is_empty() {
+        if s.periodic {
+            return Err(Invalid::Schedule);
+        }
+        Schedule::Times(crate::schedule::WakeTimes::parse(&s.wake_times).ok_or(Invalid::Schedule)?)
+    } else if s.periodic {
         Schedule::Periodic { minutes }
     } else {
         Schedule::Stockholm { minute }
@@ -116,5 +121,6 @@ pub fn identity(s: &Settings) -> [u8; 32] {
     hash.update([s.security as u8, s.enabled as u8, s.periodic as u8]);
     hash.update(s.minute_plus_one.to_le_bytes());
     hash.update(s.interval_minutes.to_le_bytes());
+    hash.update(s.wake_times.as_bytes());
     hash.finalize().into()
 }
