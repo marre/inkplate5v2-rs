@@ -129,7 +129,9 @@ async fn fetch<'a, 'b>(
     scratch: &mut [u8; SCRATCH],
     time: &mut Option<Clock>,
 ) -> Result<Option<Refresh<'a, 'b>>, Failure> {
-    with_timeout(Duration::from_secs(10), stack.wait_config_up())
+    // smoltcp retries DHCP discovery after 10 s. Allow a second discover
+    // and time for its request/ack within the overall 75 s budget.
+    with_timeout(Duration::from_secs(20), stack.wait_config_up())
         .await
         .map_err(|_| Failure::DhcpTimeout)?;
     let clock = with_timeout(Duration::from_secs(10), synchronize(stack))

@@ -92,3 +92,5 @@ refresh, optical output, long sleeps and battery measurements remain
 separate gates.
 
 See the [subsequent powered test](powered.md) for a manual update on this board.
+
+See the [one-minute test](timer.md) for a subsequent conditional timer poll.

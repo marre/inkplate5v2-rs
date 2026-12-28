@@ -198,7 +198,7 @@ Auto with a passphrase uses WPA2-Personal. WPA3-only settings remain
 readable for migration and are rejected for activation and saving.
 
 The single task races the Embassy network runner against one fetch. Bounds
-are 15 seconds for association, 10 for DHCP, 10 for SNTP, 5 per IPv4 DNS
+are 15 seconds for association, 20 for DHCP, 10 for SNTP, 5 per IPv4 DNS
 query, 6 per TCP connect, a 15-second handshake budget checked between
 records, 10 per read and 75 overall. Cooperative timers cannot preempt
 synchronous driver calls or cryptography. Independent watchdog supervision
