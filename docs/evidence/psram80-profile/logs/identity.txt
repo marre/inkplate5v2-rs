@@ -20,7 +20,8 @@ expected_readback_80=SPI0.date high bits31/30 clear; SPI0.clock=0x80000000; SPI0
 expected_readback_40=SPI0.date bit31=1 bit30=0; SPI0.clock=0x00001001; SPI0.cache_sctrl sram_dummy_cyclelen=6; DPORT pro/app dram_hl/split clear (Normal)
 raw_readback_crosscheck_source=7a654193c036130481c1e424fe5ac4c8e8af8da2 archived evidence/compact-native16/psram80 logs: 40 date=0x81604270 clock=0x1001 cache_sctrl=0x15c18834; 80 date=0x01604270 clock=0x80000000 cache_sctrl=0x15c1c834; DPORT=0x28/0x20 both; candidate verify() returned readback compatible on every boot
 pr=140 (draft, feature/138-psram80-profile; experimental archive PR #139 / tag archive/issue138-compact-native16)
-flash_app_sizes=blocking diagnostics 286592 B (80) / 286544 B (40); ordinary 277040 B / 277264 B; Embassy diagnostics 296192 B / 296080 B; all fit 4,120,576 B reduced factory
+flash_app_sizes=blocking diagnostics 286592 B (80) / 286544 B (40); ordinary 277040 B / 277264 B; Embassy diagnostics 296192 B / 296080 B; Embassy async 335552 B both; all fit 4,120,576 B reduced factory
+powered_qualification=operator-authorized exact 40/80 ELF normal/invert powered refreshes passed for blocking diagnostics (2x each + rollback confirmation), ordinary, Embassy compatibility and Embassy async worker; verified shutdown/Idle/Ready and zero supervision events; operator monitored screen and confirmed normal/inverted grayscale output correct; raw logs logs/powered/
 elf_hashes_see=logs/elf-sha256.txt
 --- prod-demo80 ---
  265087	   3192	 193672	 461951	  70c7f	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/prod-demo80.elf

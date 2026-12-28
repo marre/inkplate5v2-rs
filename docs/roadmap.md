@@ -8,6 +8,12 @@
   diagnostics mode.
 - Hardware bring-up on one Inkplate 5 Gen 2 (ESP32 v3.1, Normal single-core
   40 MHz PSRAM, LUT4), with staged logic-only and powered evidence.
+- Typed startup profiles (PR #140): Normal 80 MHz default with readback
+  verification, 60 us image cadence and explicit Normal 40 MHz rollback;
+  exact-ELF panel-off integrity/counted logic and operator-visual-confirmed
+  powered normal/invert refreshes passed for blocking, ordinary, Embassy and
+  async Embassy variants. No scope/LA, analog or energy measurement claim;
+  #91 unrelated configuration/I2C profile work remains open.
 - Consolidation to one production refresh path; experiment surfaces and
   obsolete feature flags retired (see [HISTORY.md](../HISTORY.md)).
 - Post-validation review fixes and producer hardening (`a7e70e3`) revalidated
@@ -59,14 +65,8 @@
 
 ## Open validation (not new feature scope)
 
-- Issue #91 / #138 default profile (draft PR #140): typed startup profiles
-  for Normal 80 MHz (default candidate) and explicit Normal 40 MHz
-  (rollback) passed panel-off full-mapped integrity and normal/invert counted
-  logic transport on exact 40/80 ELFs. Separate operator-authorized powered
-  normal/invert and representative grayscale optical qualification of the
-  changed CKV-low dwell is still required before promoting 80 MHz. Inkpanel
-  (#130) currently retains the 40 MHz legacy/qualified path and needs an
-  explicit profile selection after network teardown qualification.
+- Inkpanel (#130) currently retains the 40 MHz legacy/qualified path and
+  needs an explicit profile selection after network teardown qualification.
 - Issue #103: shared-PSRAM/APP-core startup, detached dual-core
   cache-contention stress, actual workaround activation, coexistence of the
   TIMG1 timer0 runtime alarm and HAL WDT, periodic ISR/livelock latency

@@ -1,13 +1,15 @@
 # Issue #138 production promotion: typed 80 MHz default / 40 MHz explicit PSRAM profiles
 
-Status: **production-profile implementation and panel-off device qualification
-complete on the exact candidate source; draft PR #140 open; not merged.** The
-separate operator-authorized powered optical qualification of the changed
-CKV-low dwell (80 MHz / 60 us in-block) and issue #91 operating-profile
-promotion remain pending. No panel bias, OE, GMODE, SPV or powered refresh was
-requested or performed in this evidence set; terminal panel-off logic checks
-ended `Faulted`. The device was restored to the verified explicit 40 MHz
-rollback diagnostics ELF at the end.
+Status: **production-profile implementation, panel-off device qualification,
+powered normal/invert refresh qualification and operator visual confirmation
+complete on the exact candidate source; draft PR #140 pending final
+CI/Codex review and merge.** Powered tests were separately authorized by the
+operator, who monitored the screen; normal/invert output was reported
+correct on both profiles. The changed 80 MHz CKV-low dwell (60 us in-block)
+passed on-panel normal/invert refreshes with verified shutdown. No scope/LA,
+analog rail or energy measurement is claimed. The device was restored to the
+verified explicit 40 MHz rollback diagnostics ELF showing the normal chart
+at the end.
 
 Measurement source commit `7a30495a7db94a0869b0e4b3caf0edc948d75a1f` on
 `feature/138-psram80-profile` (based on current main `ee503d4e…`), branch
@@ -134,6 +136,38 @@ block; the 40 MHz rollback visibly used the slower 1911/2120 schedule
 80 MHz 60 us schedule. The p95/p99/max refill ranges match the earlier
 experiment's conservative expectations (~1.02 ms at 80, ~1.50 ms at 40).
 
+### Powered normal/invert refreshes and visual confirmation
+
+After separate operator authorization and with the operator monitoring the
+screen, exact candidate ELFs were flashed and fresh-boot normal/invert
+refreshes were run for both profiles (raw logs under
+[logs/powered](logs/powered/)). Every run returned `Refresh: Ok(())` (or
+async worker `Ready`), `Digital shutdown verified`, `Refresh complete;
+board Idle and ready for another refresh`, `state=Idle`, no reset/fault and
+zero supervision events (`arm_successes=1, disarms=1, checkpoints=9,
+input_checks=0, events=0`). All 58-frame refresh plans, 319 blocks, 49
+uniform frames and 9 image frames completed with `valid=true`. The native
+chart includes eight grayscale levels, text and one-pixel patterns; the
+operator visually confirmed both normal and inverted output looked correct
+on the monitored panel at 40 MHz rollback and 80 MHz default (no
+shifted/ghosted/banded/missing shades or text reported).
+
+| Exact ELF / interface | 40 MHz rollback powered results | 80 MHz default powered results |
+| --- | --- | --- |
+| Blocking diagnostics (`ARM PROFILED NORMAL/INVERT`, two fresh boots each + rollback confirmation) | Refresh total 2,289,635–2,289,640 µs; profile total 2,289,511–2,289,516; power-up 93,043–93,050; scan 1,490,070–1,490,073; shutdown 706,395–706,396; uniform rows 850,562–850,563; image rows 571,807; max refill 1,499 µs; min margin 323–325 µs; late 1 µs; handoff 175 µs | Refresh total 2,157,064–2,157,095 µs; profile total 2,156,958–2,156,989; power-up 92,244–92,258; scan 1,358,298–1,358,323; shutdown 706,408–706,409; uniform rows 850,585–850,589; image rows 444,666; max refill 1,027 µs; min margin 333 µs; late 1 µs; handoff 174 µs |
+| Ordinary blocking (`ARM REFRESH NORMAL/INVERT`) | 2,296,835–2,296,840 µs; verified shutdown/Idle | 2,164,530–2,164,541 µs; verified shutdown/Idle |
+| Embassy compatibility (`ARM PROFILED NORMAL/INVERT`) | Refresh total 2,286,013–2,293,189 µs; scan 1,493,183–1,493,184; max refill 1,504 µs; margin 310 µs; late 5 µs; handoff 162 µs; events 0 | Refresh total 2,161,017–2,161,022 µs; scan 1,361,877–1,361,880; max refill 1,024 µs; margin 319 µs; late 3 µs; handoff 159 µs; events 0 |
+| Embassy async worker (`ARM REFRESH NORMAL/INVERT`) | `Ready`/Idle; total 2,295,903–2,295,916 µs; scan 1,499,058–1,499,065; max refill 1,499 µs; margin 301 µs; late 1 µs; handoff 193 µs | `Ready`/Idle; total 2,163,239–2,163,242 µs; scan 1,367,029–1,367,030; max refill 1,024 µs; margin 304 µs; late 1 µs; handoff 193–194 µs |
+
+The 80 MHz default reduces the measured image row phase by 127,141 µs
+(22.2%) and total refresh by ~132.5 ms (~5.8%) versus the 40 MHz rollback on
+the same source/chart; uniform rows and shutdown remain effectively
+unchanged. All powered runs used the unchanged IRQ-simple policy, exact
+waveform/row stream, 500 ms discharge dwell and verified shutdown; no
+fault/retry occurred. The async worker adds its existing static-framebuffer
+worker overhead (slightly higher scan and lower 301–304 µs margin) while
+remaining positive and verified.
+
 ### Recovery boundary observed
 
 Calling `RECOVER` after a terminal logic check (already cleaned and parked)
@@ -166,21 +200,21 @@ was restored to the exact 40 MHz rollback diagnostics ELF and re-verified
 
 ## Remaining gates and coordination
 
-- **Powered/optical qualification pending (blocker for promotion/merge).**
-  The changed 80 MHz CKV-low dwell (24-row 1440/1649 µs cadence) requires
-  separate operator-authorized normal/invert and representative grayscale
-  optical refreshes with verified shutdown and physical review, including
-  the separate #91 operating-profile qualification and analog/timing scope
-  limits. This comment/work does not constitute that authorization; no
-  powered test was run. No scope/logic analyzer is available; digital counts
-  are not physical timing or optical evidence. Energy per refresh was not
-  measured (no suitable instrumentation).
+- **Powered/optical qualification completed for this board/unit.** Under
+  separate operator authorization, normal/invert representative grayscale
+  refreshes passed on the exact 40/80 ELFs for blocking, Embassy and async
+  Embassy, and the operator visually confirmed the monitored screens. This
+  is one-unit visual/functional evidence for the specified WROVER-E board,
+  not scope/LA pulse-width, analog rail-voltage, voltage/temperature-margin,
+  long-duration or energy-per-refresh qualification; no energy instrument was
+  available. #91 production-profile work outside this qualified single-core
+  Wi-Fi-off Normal subset remains open.
 - **Issue #91:** qualified subset/status for this change is the single-core
   Wi-Fi-off Normal 80 MHz startup profile (F80mS80m) with readback-verified
-  configuration, 60 us cadence schedule, panel-off full-mapped integrity and
-  counted normal/invert logic evidence on the exact ELFs above; unrelated
-  configuration/I2C/profile work stays open and 80 MHz remains a draft
-  candidate until powered/optical gates pass.
+  configuration, 60 us cadence schedule, panel-off full-mapped integrity,
+  counted normal/invert logic evidence and powered normal/invert optical
+  confirmation on the exact ELFs above; unrelated configuration/I2C/profile
+  work stays open.
 - **Issue #130 / Inkpanel:** not modified in this production PR. Inkpanel
   keeps the legacy explicit 40 MHz path (`Inkplate5V2::new` → 79.625 us and
   HAL default F80mS40m) and verifies radio uninitialized before refresh;

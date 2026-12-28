@@ -56,7 +56,7 @@ profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
 exact-ELF logic check exposed the producer-late layout regression; both
 review fixes remain included.
 
-## Typed 80 MHz default / 40 MHz explicit profile candidate (issue #138, draft PR #140)
+## Typed 80 MHz default / 40 MHz explicit profile (issue #138, PR #140)
 
 Source `7a30495a7db94a0869b0e4b3caf0edc948d75a1f` on
 `feature/138-psram80-profile` (based on current main `ee503d4`), built from
@@ -64,10 +64,11 @@ fresh target directories with the pinned toolchain/lock recorded in
 [profile evidence](evidence/psram80-profile/logs/identity.txt). Exact
 blocking diagnostics ELFs: 80 MHz `a8305f59…55d06`, 40 MHz rollback
 `cf219faf…6cdd0`; ordinary and Embassy variants and hashes are in
-[the evidence record](evidence/psram80-profile/README.md). Panel-off only:
-no panel bias/OE/GMODE/SPV or powered scan was run; the changed 80 MHz
-CKV-low dwell optical qualification and #91 profile qualification remain
-pending gates for merge.
+[the evidence record](evidence/psram80-profile/README.md). Panel-off and
+operator-authorized powered tests ran; the operator visually confirmed
+normal/invert representative grayscale output at 80/40 MHz. No scope/LA,
+analog rail or energy measurement is claimed; #91 unrelated configuration
+work remains open.
 
 | Profile / schedule | `ExplicitLogicReport` (counted normal/invert) | Refill distribution µs (28 samples) | Counts (all 8 runs) |
 | --- | --- | --- | --- |
@@ -86,10 +87,28 @@ rollback uses the unchanged 1911/2120 schedule and shows the expected
 4,194,304 B masks 0x55/0xaa plus 4 address-sensitive rounds and readback
 verification; exact ordinary and Embassy diagnostics ELFs booted both
 profiles; an Embassy 80 MHz counted logic run passed (margin 328 us, late
-15 us). `RECOVER` after an already-cleaned terminal logic check remains
-fail-closed (`digital_shutdown_verified=false`, no rearm); active-fault
-first-recovery requires separate safe-fixture/powered qualification. See
-[profile evidence](evidence/psram80-profile/README.md).
+15 us).
+
+Powered normal/invert refreshes were separately authorized and run with the
+operator monitoring the screen; the operator reported all normal/inverted
+images correct. Every diagnostic/ordinary/Embassy/async refresh returned
+verified shutdown and Idle with zero supervision events. Measured powered
+refresh boundaries (exact ELFs; 40 → 80 MHz): blocking diagnostics total
+2,289,635–2,289,640 → 2,157,064–2,157,095 µs (-~132.5 ms, -5.8%);
+scan 1,490,072 → 1,358,323 µs; image rows 571,807 → 444,666 µs
+(-127,141 µs, -22.2%); uniform rows 850,563 → 850,585 (unchanged);
+shutdown 706,395 → 706,408; margin 323–325 → 333 µs; max refill
+1,499 → 1,027 µs; late 1 µs; events 0. Ordinary blocking totals
+2,296,835–2,296,840 → 2,164,530–2,164,541 µs. Embassy compatibility
+totals 2,286,013–2,293,189 → 2,161,017–2,161,022 µs (margin 310 → 319 µs,
+late 5 → 3 µs, events 0). Async Embassy worker totals
+2,295,903–2,295,916 → 2,163,239–2,163,242 µs (scan 1,499,058–1,499,065 →
+1,367,029–1,367,030; margin 301 → 304 µs; late 1 µs; handoff 193–194 µs;
+all Ready/Idle/verified shutdown). `RECOVER` after an already-cleaned
+terminal logic check remains fail-closed (`digital_shutdown_verified=false`,
+no rearm); active-fault first-recovery remains existing host/earlier
+fault-path coverage. See [profile evidence](evidence/psram80-profile/README.md)
+and raw [powered logs](evidence/psram80-profile/logs/powered/).
 
 ## PGOOD IRQ-shadow qualification (issue #87, historical)
 

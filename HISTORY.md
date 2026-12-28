@@ -232,10 +232,17 @@ logic pass with exact totals `CL=241920 SPH-low=230400 LE=720 D0=17280
 D1=0 mismatches=0`, 80 margin 333–334 us / max refill 1023 us / refill
 p50 1021 p95/p99 1023, 40 margin 324–325 us / max refill 1497 us / p50
 1494 p95/p99 1497; ordinary and Embassy boot integration pass; device
-restored to the 40 MHz rollback ELF. No powered panel/serial
-fault claim: changed 80 MHz CKV-low dwell still requires separate
-operator-authorized normal/invert and representative grayscale optical
-qualification plus #91 profile qualification, so PR remains draft/unmerged.
-Inkpanel (#130) stays explicitly on the legacy 40 MHz path pending
-network-teardown/profile qualification; no settings/Web Serial change.
+restored to the 40 MHz rollback ELF. After separate operator authorization,
+powered normal/invert refreshes on exact 40/80 ELFs passed for blocking
+diagnostics (40 total 2,289,635–2,289,640 us / 80 2,157,064–2,157,095 us;
+image rows 571,807 → 444,666 us; margin 323–325 → 333 us; events 0),
+ordinary (2,296,835–2,296,840 → 2,164,530–2,164,541 us), Embassy compatibility
+(2,286,013–2,293,189 → 2,161,017–2,161,022 us) and async Embassy worker
+(2,295,903–2,295,916 → 2,163,239–2,163,242 us), all verified
+shutdown/Idle/Ready; the operator monitored the screen and confirmed all
+normal/inverted grayscale images correct. No scope/LA, analog rail or energy
+measurement is claimed. #91 qualified subset updated; unrelated profile/I2C
+work stays open. Inkpanel (#130) stays explicitly on the legacy 40 MHz path
+pending network-teardown/profile qualification; no settings/Web Serial
+change.
 [Evidence](docs/evidence/psram80-profile/README.md), [performance](docs/performance.md).
