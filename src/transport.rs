@@ -108,6 +108,12 @@ pub(crate) struct OpticalStorage {
     pub(crate) descriptor_count: usize,
 }
 
+#[cfg(feature = "compact-native16")]
+pub(crate) struct NativeStorage {
+    pub(crate) arena: *mut u8,
+    pub(crate) descriptors: *mut esp_hal::dma::DmaDescriptor,
+}
+
 /// Owns the I2S1 clock guards and every scan pad. Initially detached; powered
 /// routing requires a separate checked step.
 pub(crate) struct DetachedScan<'d> {
@@ -121,12 +127,30 @@ pub(crate) struct DetachedScan<'d> {
     optical_session_active: bool,
     ckv_direct: bool,
     schedule: ImageSchedule,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) native_clock: Option<crate::native16::NativeClock>,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) native_routed: bool,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) native_session_active: bool,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) native_storage: Option<NativeStorage>,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) explicit_cadence: Option<crate::explicit_frame::cadence::ImageCadence>,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) explicit_block_us: u64,
+    #[cfg(feature = "compact-native16")]
+    pub(crate) explicit_slot_us: u64,
 }
 
 impl<'d> PendingScan<'d> {
     /// This is a hardware operation. Call only after the owning board has
     /// inspected retained power and established verified digital standby.
     pub(crate) fn initialize_detached(self) -> DetachedScan<'d> {
+        self.initialize_detached_with_rate(Rate::from_mhz(32))
+    }
+
+    pub(crate) fn initialize_detached_with_rate(self, rate: Rate) -> DetachedScan<'d> {
         let pins = Pins {
             data: self.data.map(park),
             cl: park(self.cl),
@@ -137,7 +161,7 @@ impl<'d> PendingScan<'d> {
         let parallel = I2sParallel::new(
             self.i2s,
             self.dma_channel,
-            Rate::from_mhz(32),
+            rate,
             TxEightBits::new(NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin, NoPin),
             NoPin,
         );
@@ -152,6 +176,20 @@ impl<'d> PendingScan<'d> {
             optical_session_active: false,
             ckv_direct: false,
             schedule: self.schedule,
+            #[cfg(feature = "compact-native16")]
+            native_clock: None,
+            #[cfg(feature = "compact-native16")]
+            native_routed: false,
+            #[cfg(feature = "compact-native16")]
+            native_session_active: false,
+            #[cfg(feature = "compact-native16")]
+            native_storage: None,
+            #[cfg(feature = "compact-native16")]
+            explicit_cadence: None,
+            #[cfg(feature = "compact-native16")]
+            explicit_block_us: self.schedule.block_us,
+            #[cfg(feature = "compact-native16")]
+            explicit_slot_us: self.schedule.slot_us,
         }
     }
 }
@@ -166,6 +204,8 @@ mod pins;
 pub(crate) enum ScanError {
     Configuration(registers::ConfigError),
     Explicit(registers::TransferError),
+    #[cfg(feature = "compact-native16")]
+    Native(registers::NativeError),
     NotPrepared,
     Route(pins::RouteError),
 }
@@ -204,6 +244,8 @@ impl crate::power::lifecycle::ScanControl for DetachedScan<'_> {
 pub(crate) struct ScanSlot<'d> {
     pending: Option<PendingScan<'d>>,
     active: Option<DetachedScan<'d>>,
+    #[cfg(feature = "compact-native16")]
+    native_clock: Option<crate::native16::NativeClock>,
 }
 
 impl<'d> ScanSlot<'d> {
@@ -211,6 +253,20 @@ impl<'d> ScanSlot<'d> {
         Self {
             pending: Some(pending),
             active: None,
+            #[cfg(feature = "compact-native16")]
+            native_clock: None,
+        }
+    }
+
+    #[cfg(feature = "compact-native16")]
+    pub(crate) fn new_native_clock(
+        pending: PendingScan<'d>,
+        clock: crate::native16::NativeClock,
+    ) -> Self {
+        Self {
+            pending: Some(pending),
+            active: None,
+            native_clock: Some(clock),
         }
     }
 
@@ -244,8 +300,22 @@ impl crate::power::lifecycle::ScanControl for ScanSlot<'_> {
 
     fn prepare(&mut self) -> Result<(), Self::Error> {
         let pending = self.pending.take().ok_or(ScanError::NotPrepared)?;
+        #[cfg(feature = "compact-native16")]
+        let scan = match self.native_clock {
+            Some(clock) => pending
+                .initialize_detached_with_rate(esp_hal::time::Rate::from_hz(clock.request_hz())),
+            None => pending.initialize_detached(),
+        };
+        #[cfg(not(feature = "compact-native16"))]
         let scan = pending.initialize_detached();
         self.active = Some(scan);
+        #[cfg(feature = "compact-native16")]
+        if let Some(clock) = self.native_clock {
+            return self
+                .active()?
+                .prepare_native_clock(clock)
+                .map_err(ScanError::Configuration);
+        }
         self.active()?
             .configure_scan_profile()
             .map_err(ScanError::Configuration)

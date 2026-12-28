@@ -1,0 +1,38 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0508ch ( 20620) map
+I (80) esp_image: segment 1: paddr=000150b4 vaddr=3ffb0000 size=01208h (  4616) load
+I (82) esp_image: segment 2: paddr=000162c4 vaddr=40080000 size=04aa4h ( 19108) load
+I (95) esp_image: segment 3: paddr=0001ad70 vaddr=00000000 size=052a8h ( 21160) 
+I (103) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=35a14h (219668) map
+I (184) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 compact native16 producer probe
+CPU clock: 240000000 Hz; single core; Wi-Fi off; RTC WDT 30 s stage0 ResetSystem
+No automatic panel power or scan
+Select clock before initialize: CLK 16 | CLK 13 | CLK 8 | CLK EXP (default 16 after 2000 ms)
+Native CL selected: Mhz16
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes; mode Normal
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+Chart drawn (normal); board Idle; no panel power
+Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72
+Logic Native16: Ok(NativeLogicReport { stage: One, rows: 1, phases: 1, first: PadCountValues { cl: 336, sph_low: 320, le: 1, d0_high: 144, d1_high: 110 }, last: PadCountValues { cl: 336, sph_low: 320, le: 1, d0_high: 144, d1_high: 110 }, max_d0_high: 144, max_d1_high: 110, release: NativeReleaseReport { driven_high: false, handover_high: false, released_high: true, cl_before_disconnect: 336, cl_after_disconnect: 336, cl_before_release: 336, cl_after_release: 336 }, timing: NativeRowCaseReport { mode: OverlappedChanging, phases: 1, rows: 1, elapsed_cycles: 236100, elapsed_us: 983, precheck: NativeTimingStat { sum_cycles: 1520, min_cycles: 1520, max_cycles: 1520, samples: 1 }, reset: NativeTimingStat { sum_cycles: 8939, min_cycles: 8939, max_cycles: 8939, samples: 1 }, descriptor: NativeTimingStat { sum_cycles: 1525, min_cycles: 1525, max_cycles: 1525, samples: 1 }, start: NativeTimingStat { sum_cycles: 11916, min_cycles: 11916, max_cycles: 11916, samples: 1 }, eof_wait: NativeTimingStat { sum_cycles: 8452, min_cycles: 8452, max_cycles: 8452, samples: 1 }, drain_wait: NativeTimingStat { sum_cycles: 9452, min_cycles: 9452, max_cycles: 9452, samples: 1 }, eof_to_idle: NativeTimingStat { sum_cycles: 10962, min_cycles: 10962, max_cycles: 10962, samples: 1 }, stop: NativeTimingStat { sum_cycles: 10385, min_cycles: 10385, max_cycles: 10385, samples: 1 }, latch: NativeTimingStat { sum_cycles: 4029, min_cycles: 4029, max_cycles: 4029, samples: 1 }, producer: NativeTimingStat { sum_cycles: 16247, min_cycles: 16247, max_cycles: 16247, samples: 1 }, handoff: NativeTimingStat { sum_cycles: 0, min_cycles: 4294967295, max_cycles: 0, samples: 0 }, row_period: NativeTimingStat { sum_cycles: 0, min_cycles: 4294967295, max_cycles: 0, samples: 0 }, row_period_p50_cycles: 0, row_period_p95_cycles: 0, row_period_p99_cycles: 0, row_period_samples: 0, producer_budget_us: 70, max_producer_us: 68, missed_deadlines: 0, lut_setup: NativeTimingStat { sum_cycles: 22601, min_cycles: 22601, max_cycles: 22601, samples: 1 }, validated: true, cpu_hz: 240000000, row_bytes: 672, slot_storage_bytes: 1344, clkm_conf: 1064965, sample_rate_conf: 4259905, fifo_conf: 1652768, conf1: 393 }, validated: true }); 663851 us; state=Faulted

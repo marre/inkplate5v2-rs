@@ -21,6 +21,8 @@ jobs:
       - run: cargo +stable clippy --lib --tests --features diagnostics -- -D warnings
       - run: cargo +stable test
       - run: cargo +stable test --lib --tests --features diagnostics
+      - run: cargo +stable clippy --lib --tests --features compact-native16 -- -D warnings
+      - run: cargo +stable test --lib --tests --features compact-native16
       - run: cargo +stable clippy --lib --tests --features defmt,diagnostics -- -D warnings
       - run: cargo +stable test --lib --tests --features defmt
       - run: cargo +stable test --lib --tests --features defmt,diagnostics
@@ -147,6 +149,10 @@ jobs:
           sha256sum tools/defmt-hal-probe/Cargo.lock
       - name: Build panel-off multicore probe
         run: cargo build --release --example multicore_probe --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build compact native16 producer/transport probe
+        run: cargo build --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build compact probe with 80 MHz PSRAM diagnostic
+        run: cargo build --release --example compact_probe --features compact-native16,compact-psram80 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Record and audit multicore diagnostic ELF
         run: |
           mkdir -p multicore-artifact

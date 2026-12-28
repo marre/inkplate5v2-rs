@@ -1,0 +1,70 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=052ech ( 21228) map
+I (80) esp_image: segment 1: paddr=00015314 vaddr=3ffb0000 size=011f0h (  4592) load
+I (82) esp_image: segment 2: paddr=0001650c vaddr=40080000 size=04aa4h ( 19108) load
+I (95) esp_image: segment 3: paddr=0001afb8 vaddr=00000000 size=05060h ( 20576) 
+I (103) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=3961ch (235036) map
+I (190) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 compact native16 producer probe
+CPU clock: 240000000 Hz; single core; Wi-Fi off; RTC WDT 30 s stage0 ResetSystem
+No automatic panel power or scan
+Select clock before initialize: CLK 16 | CLK 13 | CLK 8 | CLK EXP (default 16 after 2000 ms)
+Explicit 32 MHz clock selected
+Initialize: Ok(()); state=Idle
+PSRAM profile request: F80mS40m; Normal; size AutoDetect; full 4 MiB mapping required
+PSRAM config readback: SPI0.date=0x81604270 SPI0.clock=0x1001 SPI0.cache_sctrl=0x15c18834 DPORT.pro_cache=0x28 DPORT.app_cache=0x20
+PSRAM capacity detected: 4194304 bytes
+PSRAM full-capacity probe passed: 4194304 bytes, mask 85, APP=false
+PSRAM full-capacity probe passed: 4194304 bytes, mask 170, APP=false
+Chart drawn (normal); board Idle; no panel power
+Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER [NORMAL|INVERT] 79|77|75|72|68|65|62|60|58|55|52|50
+Bench Explicit phase=0 rows=720 lut_setup_cycles=34990 tail_init_cycles=0 row_cycles_sum=10712715 wall_cycles=10815886 elapsed_us=45066 row_elapsed_us=44636 mean_cycles=14878 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=1 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=2 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=3 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=4 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=5 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=6 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=7 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=8 rows=720 lut_setup_cycles=34991 tail_init_cycles=0 row_cycles_sum=10711745 wall_cycles=10812482 elapsed_us=45052 row_elapsed_us=44632 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Explicit phase=ALL rows=6480 lut_setup_cycles=314918 tail_init_cycles=5832 row_cycles_sum=96406675 wall_cycles=97811712 elapsed_us=407548 row_elapsed_us=401694 mean_cycles=14877 p50_cycles=14849 p95_cycles=14849 p99_cycles=16311 max_cycles=16311 input_bytes=640 output_bytes=1536 lut_bytes=2560 cpu_hz=240000000 validated=true
+Bench Native8 phase=0 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10877558 wall_cycles=10963783 elapsed_us=45682 row_elapsed_us=45323 mean_cycles=15107 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=1 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=2 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=3 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=4 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=5 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=6 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=7 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=8 rows=720 lut_setup_cycles=23928 tail_init_cycles=0 row_cycles_sum=10876583 wall_cycles=10960858 elapsed_us=45670 row_elapsed_us=45319 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native8 phase=ALL rows=6480 lut_setup_cycles=215352 tail_init_cycles=503 row_cycles_sum=97890222 wall_cycles=99145208 elapsed_us=413105 row_elapsed_us=407875 mean_cycles=15106 p50_cycles=15078 p95_cycles=15078 p99_cycles=16538 max_cycles=16538 input_bytes=640 output_bytes=336 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=0 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10758969 elapsed_us=44829 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=1 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10756537 elapsed_us=44818 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=2 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10757026 elapsed_us=44820 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=3 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10756537 elapsed_us=44818 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=4 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10757026 elapsed_us=44820 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=5 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10756537 elapsed_us=44818 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=6 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10757026 elapsed_us=44820 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=7 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10756537 elapsed_us=44818 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=8 rows=720 lut_setup_cycles=24738 tail_init_cycles=0 row_cycles_sum=10650683 wall_cycles=10757026 elapsed_us=44820 row_elapsed_us=44377 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench Native16 phase=ALL rows=6480 lut_setup_cycles=222642 tail_init_cycles=1496 row_cycles_sum=95856147 wall_cycles=97366039 elapsed_us=405691 row_elapsed_us=399400 mean_cycles=14792 p50_cycles=14773 p95_cycles=14774 p99_cycles=15261 max_cycles=15261 input_bytes=640 output_bytes=672 lut_bytes=512 cpu_hz=240000000 validated=true
+Bench result: Ok(()); 5570867 us; state=Idle

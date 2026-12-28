@@ -1,0 +1,30 @@
+Issue #138 follow-up: 80 MHz Normal PSRAM diagnostic A/B
+source_commit=7a654193c036130481c1e424fe5ac4c8e8af8da2
+branch=experiment/138-compact-native16
+base_main=fb564ebffa73996eefbab53aa8a7f8c8b1cdbfd8
+features_40=compact-native16
+features_80=compact-native16,compact-psram80
+build_command_40=. "$HOME/export-esp.sh"; cargo +esp build --locked --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
+build_command_80=. "$HOME/export-esp.sh"; cargo +esp build --locked --release --example compact_probe --features compact-native16,compact-psram80 --target xtensa-esp32-none-elf -Zbuild-std=core
+elf_sha256_40=2abd9c091aeadfa287614898cb3d4dba70124aab195ef28317fcb3d180defbbb
+elf_sha256_80=1ae58209e51d71bf1b0527373f7acd42a184f8ea95d2246d3d7e79c910d4ebaf
+cargo_lock_sha256=53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66 (archived ../Cargo.lock)
+toolchain_xtensa=rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+toolchain_host=rustc 1.100.1 (20ddd0171 2026-11-25)
+espflash=espflash 4.7.0
+flash_command=espflash flash --port /dev/ttyUSB0 --baud 115200 --non-interactive --skip-update-check <elf>
+board=ESP32 revision v3.1, 40 MHz crystal, 4 MB flash, 240 MHz CPU, dual-core/WiFi/BT features
+module=Inkplate 5 Gen 2 board spec identifies WROVER-E N4R8 (4 MB flash/8 MB PSRAM); physical PSRAM ID not read; HAL auto-detect mapped/probed capacity 4194304 bytes
+profile_40=HAL PsramCacheSpeed::PsramCacheF80mS40m, PsramVaddrMode::Normal, PsramSize::AutoDetect
+profile_80=HAL PsramCacheSpeed::PsramCacheF80mS80m, PsramVaddrMode::Normal, PsramSize::AutoDetect
+readback_40=PSRAM config readback: SPI0.date=0x81604270 SPI0.clock=0x1001 SPI0.cache_sctrl=0x15c18834 DPORT.pro_cache=0x28 DPORT.app_cache=0x20 (3/3 identical cold boots)
+readback_80=PSRAM config readback: SPI0.date=0x1604270 SPI0.clock=0x80000000 SPI0.cache_sctrl=0x15c1c834 DPORT.pro_cache=0x28 DPORT.app_cache=0x20 (3/3 identical cold boots)
+bootloader_log=SPI Speed 40MHz in both profiles (pre-HAL bootloader stage); HAL runtime profile F80mS40m=flash80/PSRAM40 and F80mS80m=flash80/PSRAM80 (matched F80m flash family; no raw clock writes or forced sizing)
+integrity=full mapped 4,194,304 B probes masks 0x55 and 0xaa passed on every cold boot/performance log; APP=false; no multi-banner reset in archived final logs
+flash_app_size_40=300,640 / 4,128,768 bytes (7.28%) partition factory 0x10000 length0x3f0000; fit verified by espflash
+flash_app_size_80=300,656 / 4,128,768 bytes (7.28%); fit verified by espflash
+elf_sections_40=.rwtext=0x468c (18,060 B) at0x40080400; .text=0x3961b (235,035 B); .rodata=0x51ec (20,972 B); .data=0x11f0 (4,592 B); .bss=0x1d960 (121,184 B); .stack=0x114b0 (70,832 B)
+elf_sections_80=.rwtext=0x468c (18,060 B) at0x40080400; .text=0x3961f (235,039 B); .rodata=0x51ec (20,972 B); .data=0x11f0 (4,592 B); .bss=0x1d960 (121,184 B); .stack=0x114b0 (70,832 B)
+static_symbols_common=ATTR_SCRATCH=0xf00 (3,840 B) at0x3ffb1584; SAMPLES=0x6540 (25,920 B) at0x3ffb2488; NATIVE_MEMORY=0x558 (1,368 B) at0x3ffb89d4; TIMING_BUFFER=0xffc (4,092 B) at0x3ffb8f34; OPTICAL_TABLES=0x800 (2,048 B) at0x3ffb9f30; fill_native16_active=0x145 B at0x40084690 (16-byte aligned); fill_native8_active=0x152 B at0x40084824; attribution_checksum_aligned=0x22 B at0x400847d8; attribution_copy_aligned=0x26 B at0x400847fc
+host_checks=195 default host tests pass; 197 compact-native16 feature tests pass; clippy -D warnings clean for compact-native16; cargo fmt --check clean
+recovery=40 MHz default ELF reflashed after 80 MHz runs; final40-recovery.log shows Initialize Ok/state Idle, full-capacity probes pass, readback 40 profile

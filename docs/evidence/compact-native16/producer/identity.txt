@@ -1,0 +1,9 @@
+source: main fb564ebffa73996eefbab53aa8a7f8c8b1cdbfd8 plus commit 751512fdec3ab6aa3a8d4c4ce2b7d47493001128
+elf: ea7b0f9443d41fa948577a7964420323a0f0385a58fc978de05e162e04216b87
+Cargo.lock: 53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66
+toolchain: rustc +esp 1.100.0-nightly (860c29730 2026-11-16); cargo +esp 1.100.0-nightly (3acc79c0c 2026-11-05)
+espflash: 4.7.0
+board: Inkplate 5 Gen 2, ESP32 v3.1, 40 MHz crystal, 4 MB flash, MAC d0:ef:76:05:69:98, /dev/ttyUSB0
+features: compact-native16
+build: cargo +esp build --locked --release --example compact_probe --features compact-native16 --target xtensa-esp32-none-elf -Zbuild-std=core
+flash: espflash flash --port /dev/ttyUSB0 --baud 115200 --non-interactive --skip-update-check target/xtensa-esp32-none-elf/release/examples/compact_probe

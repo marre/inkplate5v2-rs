@@ -24,6 +24,30 @@ pub use board::{
     BoardInitError, BoardState, Display, Inkplate5V2, RecoveryOutcome, RefreshFailure,
 };
 
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::Native16Failure;
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use board::Native16LogicFailure;
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use compact_experiment::{
+    NativePadCounters, PsramAttributionError, PsramControl, PsramControlStat,
+    psram_attribution_benchmark,
+};
+
+#[cfg(feature = "compact-native16")]
+#[doc(hidden)]
+pub use explicit_frame::cadence::{ReducedFillerReport, ReducedFillerTarget};
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use native16::{
+    NativeClock, NativeLogicReport, NativeLogicStage, NativeReleaseReport, NativeRowCaseReport,
+    NativeRowMode, NativeTimingStat, PadCountValues,
+};
+
 #[allow(dead_code)]
 mod psram_profile;
 
@@ -87,6 +111,21 @@ mod dma_poll;
 
 #[allow(dead_code)]
 mod explicit_frame;
+
+#[allow(dead_code)]
+mod compact_frame;
+
+#[allow(dead_code)]
+mod native16;
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+mod compact_experiment;
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use compact_experiment::{
+    CompactBenchStat, CompactEncoder, CompactProducerError, producer_benchmark,
+};
 
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 mod transport;

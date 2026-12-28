@@ -1,0 +1,44 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003f0000
+I (65) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=0508ch ( 20620) map
+I (80) esp_image: segment 1: paddr=000150b4 vaddr=3ffb0000 size=01208h (  4616) load
+I (82) esp_image: segment 2: paddr=000162c4 vaddr=40080000 size=04aa4h ( 19108) load
+I (95) esp_image: segment 3: paddr=0001ad70 vaddr=00000000 size=052a8h ( 21160) 
+I (103) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=35a14h (219668) map
+I (184) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 compact native16 producer probe
+CPU clock: 240000000 Hz; single core; Wi-Fi off; RTC WDT 30 s stage0 ResetSystem
+No automatic panel power or scan
+Select clock before initialize: CLK 16 | CLK 13 | CLK 8 | CLK EXP (default 16 after 2000 ms)
+Native CL selected: Mhz8
+Initialize: Ok(()); state=Idle
+PSRAM capacity: 4194304 bytes; mode Normal
+PSRAM probe passed: 460800 bytes, mask 85, APP=false
+PSRAM probe passed: 460800 bytes, mask 170, APP=false
+Chart drawn (normal); board Idle; no panel power
+Commands: STATUS | BENCH COMPACT | BENCH NATIVE16 | BENCH PSRAM 0|1|2 | ARM NATIVE16 LOGIC NORMAL|INVERT 1|2|32|720|6480 | ARM FILLER 79|77|75|72
+Bench Native16 mode=SequentialPrefilled phases=1 rows=720 elapsed_cycles=12320047 elapsed_us=51333 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=18446744073709551615 max_producer_us=0 missed=0 row_samples=719 p50_cycles=16875 p95_cycles=17430 p99_cycles=17430 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=720/622/898/1520/646768 reset=720/1219/1332/8939/959644 descriptor=720/66/68/1525/48979 start=720/1699/1713/11916/1233497 eof=720/7015/8489/8941/6112500 drain=720/1336/1348/10148/970780 eof_idle=720/1386/1400/11658/1008240 stop=720/1128/1140/10385/821417 latch=720/1174/1315/4029/947357 producer=0/0/0/0/0 handoff=719/3782/4031/10748/2898337 period=719/16740/17039/60135/12251580 lut_setup=1/21626/21626/21626/21626
+Bench Native16 mode=SequentialChanging phases=1 rows=720 elapsed_cycles=24260841 elapsed_us=101086 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=70 max_producer_us=64 missed=0 row_samples=719 p50_cycles=32895 p95_cycles=39183 p99_cycles=42060 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=720/621/984/1520/708977 reset=720/1217/1529/7480/1101155 descriptor=720/66/122/1525/88445 start=720/1285/1902/8857/1369747 eof=720/5186/8396/9615/6045568 drain=720/1090/1447/4583/1042060 eof_idle=720/1140/1525/6093/1098500 stop=720/1128/1336/5653/962351 latch=720/1174/1542/3189/1110571 producer=720/4729/14793/15276/10651650 handoff=719/9752/20090/29180/14445325 period=719/22710/33665/42138/24205545 lut_setup=1/18218/18218/18218/18218
+Bench Native16 mode=OverlappedPrefilled phases=1 rows=720 elapsed_cycles=12263626 elapsed_us=51098 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=18446744073709551615 max_producer_us=0 missed=0 row_samples=719 p50_cycles=16875 p95_cycles=17430 p99_cycles=17430 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=720/760/897/1036/646284 reset=720/1219/1322/1979/952546 descriptor=720/66/66/554/48008 start=720/1699/1701/3509/1225090 eof=720/5642/8486/8497/6110161 drain=720/1252/1335/1384/961908 eof_idle=720/1302/1385/1434/997908 stop=720/1128/1128/1752/812784 latch=720/1174/1312/1939/945267 producer=0/0/0/0/0 handoff=719/3782/4024/6497/2893672 period=719/16740/16985/21423/12212328 lut_setup=1/21626/21626/21626/21626
+Bench Native16 mode=OverlappedChanging phases=1 rows=720 elapsed_cycles=18976693 elapsed_us=79069 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=70 max_producer_us=64 missed=0 row_samples=719 p50_cycles=24840 p95_cycles=33735 p99_cycles=37710 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=720/621/886/1106/638548 reset=720/1219/1319/2393/950114 descriptor=720/66/103/1525/74781 start=720/1285/1866/8509/1343634 eof=720/1008/1217/8497/876959 drain=720/898/1337/5558/962774 eof_idle=720/1086/1415/6093/1019214 stop=720/1128/1434/5165/1032736 latch=720/1174/1735/7297/1249453 producer=720/4729/14794/15277/10651837 handoff=719/3920/4725/13574/3397357 period=719/16893/26325/40155/18927978 lut_setup=1/18219/18219/18219/18219
+Bench Native16 mode=SequentialChanging phases=9 rows=6480 elapsed_cycles=218711746 elapsed_us=911298 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=70 max_producer_us=64 missed=0 row_samples=6471 p50_cycles=32970 p95_cycles=37968 p99_cycles=41100 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=6480/621/988/1520/6406135 reset=6480/1217/1538/7480/9970162 descriptor=6480/66/122/1525/796493 start=6480/1285/1907/8719/12360181 eof=6480/5090/8396/9127/54406485 drain=6480/898/1436/4583/9307448 eof_idle=6480/948/1514/6093/9815408 stop=6480/1128/1339/5653/8676799 latch=6480/1174/1549/3052/10042454 producer=6480/14787/14817/15276/96014416 handoff=6471/19109/20127/29180/130248114 period=6471/32070/33697/42279/218058669 lut_setup=9/21626/21788/22112/196092
+Bench Native16 mode=OverlappedChanging phases=9 rows=6480 elapsed_cycles=171033259 elapsed_us=712638 validated=true cpu_hz=240000000 row_bytes=672 slot_storage=1344 budget_us=70 max_producer_us=68 missed=0 row_samples=6471 p50_cycles=24840 p95_cycles=33960 p99_cycles=37710 clkm_conf=0x10400a sample_rate_conf=0x410041 fifo_conf=0x193820 conf1=0x189 stats(samples/min/mean/max/sum) precheck=6480/621/887/1106/5747773 reset=6480/1219/1321/3235/8564257 descriptor=6480/66/103/1525/673517 start=6480/1285/1864/8719/12085111 eof=6480/1008/1214/8497/7868070 drain=6480/898/1337/5558/8667854 eof_idle=6480/1086/1416/6093/9175814 stop=6480/1128/1436/5791/9306490 latch=6480/1174/1732/8062/11225322 producer=6480/14787/14818/16248/96022075 handoff=6471/3782/4723/13574/30567903 period=6471/24153/26333/40425/170401563 lut_setup=9/21626/21842/22601/196581
+Bench Native16 result: Ok(()); 2405053 us; state=Faulted

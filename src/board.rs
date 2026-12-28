@@ -17,6 +17,11 @@ use crate::power::lifecycle::{
     optical::{ExplicitLogicError, ExplicitPgoodFixtureError},
     refresh::ProfileCollector,
 };
+
+#[cfg(feature = "compact-native16")]
+use crate::explicit_frame::cadence::{ReducedFillerReport, ReducedFillerTarget};
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+use crate::power::lifecycle::native16::{Native16Error, Native16LogicError};
 use esp_hal::{
     Blocking,
     delay::Delay,
@@ -104,6 +109,16 @@ impl ExplicitLogicFailure {
 #[allow(dead_code)]
 pub struct ExplicitPgoodFixtureFailure(Option<ExplicitPgoodFixtureError<Error, ScanError>>);
 
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct Native16Failure(Option<Native16Error<Error, ScanError>>);
+
+#[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+#[derive(Debug)]
+#[allow(dead_code)]
+pub struct Native16LogicFailure(Option<Native16LogicError<Error, ScanError>>);
+
 #[derive(Debug)]
 pub struct RecoveryOutcome {
     result: Result<Cleanup<Error, ScanError>, OperationError<Error, ScanError>>,
@@ -130,6 +145,13 @@ enum Owned<'d> {
         _scl: GPIO22<'d>,
         _pgood: Option<PgoodInterruptResources<'d>>,
     },
+}
+
+#[derive(Clone, Copy)]
+enum ScanSelection {
+    Explicit,
+    #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+    Native(crate::native16::NativeClock),
 }
 
 pub struct Inkplate5V2<'d> {
@@ -183,7 +205,7 @@ impl<'d> Inkplate5V2<'d> {
     /// path; omitting them selects the validated polled path. Selection is
     /// fixed before any power-up and never switches under bias.
     pub fn initialize(&mut self) -> Result<(), BoardInitError> {
-        self.initialize_with_policy(false)
+        self.initialize_with_selection(false, ScanSelection::Explicit)
     }
 
     /// Diagnostics-only comparison selection for the archived IRQ-shadow
@@ -191,10 +213,23 @@ impl<'d> Inkplate5V2<'d> {
     /// selects the supported simple IRQ policy when tokens are supplied.
     #[cfg(feature = "diagnostics")]
     pub fn initialize_shadow_irq(&mut self) -> Result<(), BoardInitError> {
-        self.initialize_with_policy(true)
+        self.initialize_with_selection(true, ScanSelection::Explicit)
     }
 
-    fn initialize_with_policy(&mut self, shadow_irq: bool) -> Result<(), BoardInitError> {
+    #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn initialize_native_clock(
+        &mut self,
+        clock: crate::native16::NativeClock,
+    ) -> Result<(), BoardInitError> {
+        self.initialize_with_selection(false, ScanSelection::Native(clock))
+    }
+
+    fn initialize_with_selection(
+        &mut self,
+        shadow_irq: bool,
+        selection: ScanSelection,
+    ) -> Result<(), BoardInitError> {
         if !matches!(self.owned.as_ref(), Some(Owned::Pending { .. })) {
             return Err(BoardInitError(InitCause::InvalidState));
         }
@@ -236,9 +271,14 @@ impl<'d> Inkplate5V2<'d> {
         } else {
             SelectedSupervision::from_optional_irq(line)
         };
+        let scan = match selection {
+            ScanSelection::Explicit => ScanSlot::new(scan),
+            #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+            ScanSelection::Native(clock) => ScanSlot::new_native_clock(scan, clock),
+        };
         self.owned = Some(Owned::Controller(Controller::new_supervised(
             i2c,
-            ScanSlot::new(scan),
+            scan,
             supervision,
         )));
         let Some(Owned::Controller(controller)) = self.owned.as_mut() else {
@@ -457,6 +497,52 @@ impl<'d> Display<'_, 'd> {
         controller
             .explicit_pgood_fixture(frame, &mut Delay::new(), now_ms, now_us)
             .map_err(|error| ExplicitPgoodFixtureFailure(Some(error)))
+    }
+
+    #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn native16_detached_benchmark(
+        &mut self,
+        frame: Frame<'_>,
+        on_case: &mut dyn FnMut(crate::native16::NativeRowCaseReport),
+    ) -> Result<(), Native16Failure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(Native16Failure(None));
+        };
+        controller
+            .native16_detached_benchmark(frame, &mut Delay::new(), now_ms, on_case)
+            .map_err(|error| Native16Failure(Some(error)))
+    }
+
+    #[cfg(all(feature = "compact-native16", target_arch = "xtensa"))]
+    #[doc(hidden)]
+    pub fn native16_logic_check(
+        &mut self,
+        frame: Frame<'_>,
+        stage: crate::native16::NativeLogicStage,
+        probe: &mut crate::compact_experiment::NativePadCounters<'d>,
+    ) -> Result<crate::native16::NativeLogicReport, Native16LogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(Native16LogicFailure(None));
+        };
+        controller
+            .native16_logic_check(frame, stage, probe, &mut Delay::new(), now_ms)
+            .map_err(|error| Native16LogicFailure(Some(error)))
+    }
+
+    #[cfg(feature = "compact-native16")]
+    #[doc(hidden)]
+    pub fn explicit_reduced_filler(
+        &mut self,
+        frame: Frame<'_>,
+        target: ReducedFillerTarget,
+    ) -> Result<ReducedFillerReport, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        controller
+            .explicit_reduced_filler_check(frame, target, &mut Delay::new(), now_ms)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
     /// Attempt containment; success never clears the fault or rearms.

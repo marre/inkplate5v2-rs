@@ -34,6 +34,9 @@ pub(crate) const NORMAL80_IMAGE_SCHEDULE: ImageSchedule = ImageSchedule {
     slot_us: 1649,
 };
 
+/// Compatibility/provisional 40 MHz target used by the archived experiment surfaces.
+pub(crate) const PROVISIONAL_IMAGE_EXTRA_PAIRS: u32 = NORMAL40_IMAGE_SCHEDULE.extra_pairs;
+
 /// Shared timing-filler length for a deterministic image cadence.
 /// Each extra pair contributes two 16-bit SPH-high, clock-low samples.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -85,6 +88,103 @@ impl ImageCadence {
     }
 }
 
+#[cfg(feature = "compact-native16")]
+pub const REDUCED_SLOT_GAP_US: u64 = 209;
+
+#[cfg(feature = "compact-native16")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum ReducedFillerTarget {
+    Baseline,
+    Row77,
+    Row75,
+    Row72,
+    Row68,
+    Row65,
+    Row62,
+    Row60,
+    Row58,
+    Row55,
+    Row52,
+    Row50,
+}
+
+#[cfg(feature = "compact-native16")]
+impl ReducedFillerTarget {
+    pub const fn extra_pairs(self) -> u32 {
+        match self {
+            Self::Baseline => PROVISIONAL_IMAGE_EXTRA_PAIRS,
+            Self::Row77 => 848,
+            Self::Row75 => 816,
+            Self::Row72 => 768,
+            Self::Row68 => 704,
+            Self::Row65 => 656,
+            Self::Row62 => 608,
+            Self::Row60 => 576,
+            Self::Row58 => 544,
+            Self::Row55 => 496,
+            Self::Row52 => 448,
+            Self::Row50 => 416,
+        }
+    }
+
+    pub const fn row_nanos(self) -> u64 {
+        match self {
+            Self::Baseline => 79_625,
+            Self::Row77 => 77_000,
+            Self::Row75 => 75_000,
+            Self::Row72 => 72_000,
+            Self::Row68 => 68_000,
+            Self::Row65 => 65_000,
+            Self::Row62 => 62_000,
+            Self::Row60 => 60_000,
+            Self::Row58 => 58_000,
+            Self::Row55 => 55_000,
+            Self::Row52 => 52_000,
+            Self::Row50 => 50_000,
+        }
+    }
+
+    pub const fn block_us(self) -> u64 {
+        self.row_nanos() * BLOCK_ROWS as u64 / 1000
+    }
+
+    pub const fn slot_us(self) -> u64 {
+        self.block_us() + REDUCED_SLOT_GAP_US
+    }
+
+    pub(crate) const fn cadence(self) -> Option<ImageCadence> {
+        ImageCadence::new(self.extra_pairs())
+    }
+}
+
+#[cfg(feature = "compact-native16")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct ReducedFillerReport {
+    pub target: Option<ReducedFillerTarget>,
+    pub extra_pairs: u32,
+    pub row_nanos: u64,
+    pub block_us: u64,
+    pub slot_us: u64,
+    pub phases: u32,
+    pub blocks: u32,
+    pub max_refill_us: u64,
+    pub min_margin_us: u64,
+    pub max_late_us: u64,
+    pub max_handoff_us: u64,
+    pub total_elapsed_us: u64,
+    pub min_phase_elapsed_us: u64,
+    pub max_phase_elapsed_us: u64,
+    pub refill_samples: u32,
+    pub refill_min_us: u64,
+    pub refill_mean_us: u64,
+    pub refill_p50_us: u64,
+    pub refill_p95_us: u64,
+    pub refill_p99_us: u64,
+    pub pads_ok: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct PacedEntry {
     pub(crate) timing: bool,
@@ -125,6 +225,8 @@ pub(crate) fn fill_timing(buffer: &mut [u8], cadence: ImageCadence) -> Option<()
 }
 
 pub(crate) const BLOCK_ROWS: usize = 24;
+pub(crate) const SLOT_US: u64 = NORMAL40_IMAGE_SCHEDULE.slot_us;
+pub(crate) const BLOCK_US: u64 = NORMAL40_IMAGE_SCHEDULE.block_us;
 pub(crate) const UNIFORM_US: u64 = 17280;
 /// Documented allowed lateness for a link submission, including setup.
 pub(crate) const LAUNCH_LATE_US: u64 = 20;
@@ -143,6 +245,10 @@ pub struct CycleReport {
     pub uniform_range_us: [u64; 2],
     pub image_range_us: [u64; 2],
     pub elapsed_us: u64,
+    #[cfg(feature = "compact-native16")]
+    pub refill_us: [u64; 30],
+    #[cfg(feature = "compact-native16")]
+    pub refill_count: u8,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -226,6 +332,10 @@ impl ProgressWatch {
         }
     }
 
+    pub(crate) const fn new_with_budget(descriptor: u32, budget_us: u64) -> Self {
+        Self::new(descriptor, budget_us)
+    }
+
     /// Preserve the producer budget, reject early terminal EOF and
     /// descriptor-pointer stalls. Return the remaining producer margin.
     pub(crate) fn observe(
@@ -283,6 +393,10 @@ pub(crate) fn completion(us: u64, expected_us: u64) -> Result<(), TimingFault> {
     } else {
         Ok(())
     }
+}
+
+pub(crate) fn completion_with_budget(us: u64, expected_us: u64) -> Result<(), TimingFault> {
+    completion(us, expected_us)
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -563,6 +677,52 @@ mod tests {
         assert_eq!(sample.row_samples(), 2668);
         assert_eq!(sample.row_nanos(), Some(83_375));
         assert_eq!(sample.frame_nanos(720), Some(60_030_000));
+    }
+}
+
+#[cfg(all(test, feature = "compact-native16"))]
+mod reduced_tests {
+    use super::*;
+
+    #[test]
+    fn reduced_filler_targets_derive_exact_cadence_and_slot_shrink() {
+        for (target, pairs, row_ns, block_us, slot_us) in [
+            (ReducedFillerTarget::Baseline, 890, 79_625, 1911, 2120),
+            (ReducedFillerTarget::Row77, 848, 77_000, 1848, 2057),
+            (ReducedFillerTarget::Row75, 816, 75_000, 1800, 2009),
+            (ReducedFillerTarget::Row72, 768, 72_000, 1728, 1937),
+            (ReducedFillerTarget::Row68, 704, 68_000, 1632, 1841),
+            (ReducedFillerTarget::Row65, 656, 65_000, 1560, 1769),
+            (ReducedFillerTarget::Row62, 608, 62_000, 1488, 1697),
+            (ReducedFillerTarget::Row60, 576, 60_000, 1440, 1649),
+            (ReducedFillerTarget::Row58, 544, 58_000, 1392, 1601),
+            (ReducedFillerTarget::Row55, 496, 55_000, 1320, 1529),
+            (ReducedFillerTarget::Row52, 448, 52_000, 1248, 1457),
+            (ReducedFillerTarget::Row50, 416, 50_000, 1200, 1409),
+        ] {
+            let cadence = target.cadence().unwrap();
+            assert_eq!(target.extra_pairs(), pairs);
+            assert_eq!(cadence.extra_pairs(), pairs);
+            assert_eq!(cadence.row_nanos(), Some(row_ns));
+            assert_eq!(target.block_us(), block_us);
+            assert_eq!(target.slot_us(), slot_us);
+            assert_eq!(target.slot_us() - target.block_us(), REDUCED_SLOT_GAP_US);
+            assert!(target.slot_us() - target.block_us() <= 250);
+        }
+    }
+
+    #[test]
+    fn reduced_progress_budget_and_completion_use_the_selected_block_time() {
+        let mut watch = ProgressWatch::new_with_budget(100, 1800);
+        assert_eq!(watch.observe(1799, false, 112), Ok(1));
+        assert_eq!(
+            watch.observe(1800, false, 112),
+            Err(TimingFault::ProducerLate)
+        );
+        assert_eq!(completion_with_budget(1799, 1800), Ok(()));
+        assert_eq!(completion_with_budget(1798, 1800), Err(TimingFault::Short));
+        assert_eq!(completion_with_budget(2050, 1800), Ok(()));
+        assert_eq!(completion_with_budget(2051, 1800), Err(TimingFault::Stall));
     }
 }
 
