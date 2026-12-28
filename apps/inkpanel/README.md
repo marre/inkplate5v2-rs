@@ -2,7 +2,9 @@
 
 Inkpanel lives in its own Cargo workspace under apps/inkpanel so it can consume
 the local BSP and configuration journal without adding application dependencies
-to either library. The firmware targets one PRO CPU on the classic ESP32. It is experimental and has not been run on a board.
+to either library. The firmware targets one PRO CPU on the classic ESP32. It remains experimental.
+An [instrumented build](../../docs/evidence/inkpanel/powered.md) completed
+one operator-confirmed full refresh on hardware.
 
 ## Polling contract
 
@@ -121,7 +123,7 @@ then sleep/retention and network-only validation with bias inhibited.
 Only after those stages and explicit powered authorization check full
 refresh, verified shutdown, no-change and recovery. Measure sleep current,
 awake time and energy for success, unchanged and error cases. See
-[testing](../../docs/testing.md). No device or battery results are claimed.
+[testing](../../docs/testing.md). Battery measurements remain open.
 
 ## Settings migration
 
