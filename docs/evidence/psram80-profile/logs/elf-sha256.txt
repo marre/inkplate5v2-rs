@@ -1,0 +1,9 @@
+b80af1bed483a65e777b9f1472eb517b10e5fb1dbbc9535f308c887579ccf7a8  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-async-demo40.elf
+d2eac973b8b27a1805c4cb4ce6e654cbf33eac6edb811128c1056aaa5c48703d  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-async-demo80.elf
+f421cf7681bb44bca4fe18b51e210c5e2e928eff7affda7a8b97e92700c3db51  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-demo40.elf
+70901addd6259913de8d84a9c648a711c5a8a006be528a3840215d59dd7d91d8  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-demo80.elf
+886c7a30234d7b9523042d618077eab3acb1a2351756e3b2fb016de171d0704d  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/ordinary-demo40.elf
+c86e500def2d9d61a66917a3af4cd1c85ee9a1efe0731375f9344f7d3b9f205a  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/ordinary-demo80.elf
+cf219faf530133fe3e5ac7d0a4326f7bde3bb21fbadb5256c1e53416a266cdd0  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/prod-demo40.elf
+a8305f597d5727d6b552fce8db3eba02548f59d24bbd4386ab44263b6ee55d06  /tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/prod-demo80.elf
+53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66  Cargo.lock

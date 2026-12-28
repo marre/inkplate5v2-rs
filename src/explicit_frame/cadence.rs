@@ -12,8 +12,30 @@ pub(crate) const BASE_ROW_PAIRS: u32 = (ROW_STREAM_BYTES / 4) as u32;
 pub(crate) const TIMING_PAIR_BYTES: [u8; 4] = [0x00, 0x01, 0x00, 0x01];
 pub(crate) const MAX_TIMING_BYTES: usize = 4092;
 pub(crate) const MAX_EXTRA_PAIRS: u32 = (MAX_TIMING_BYTES / 4) as u32;
-/// Provisional per-row filler target; exposure still needs waveform/panel review.
-pub(crate) const PROVISIONAL_IMAGE_EXTRA_PAIRS: u32 = 890;
+/// Image-phase timing schedule selected once from the verified PSRAM profile.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ImageSchedule {
+    pub(crate) extra_pairs: u32,
+    pub(crate) block_us: u64,
+    pub(crate) slot_us: u64,
+}
+
+/// 40 MHz Normal PSRAM compatibility schedule: 79.625 us row target.
+pub(crate) const NORMAL40_IMAGE_SCHEDULE: ImageSchedule = ImageSchedule {
+    extra_pairs: 890,
+    block_us: 1911,
+    slot_us: 2120,
+};
+
+/// 80 MHz Normal PSRAM default schedule: 60 us row target, unchanged 209 us gap.
+pub(crate) const NORMAL80_IMAGE_SCHEDULE: ImageSchedule = ImageSchedule {
+    extra_pairs: 576,
+    block_us: 1440,
+    slot_us: 1649,
+};
+
+/// Compatibility/provisional 40 MHz target used by the archived experiment surfaces.
+pub(crate) const PROVISIONAL_IMAGE_EXTRA_PAIRS: u32 = NORMAL40_IMAGE_SCHEDULE.extra_pairs;
 
 /// Shared timing-filler length for a deterministic image cadence.
 /// Each extra pair contributes two 16-bit SPH-high, clock-low samples.
@@ -203,8 +225,8 @@ pub(crate) fn fill_timing(buffer: &mut [u8], cadence: ImageCadence) -> Option<()
 }
 
 pub(crate) const BLOCK_ROWS: usize = 24;
-pub(crate) const SLOT_US: u64 = 2120;
-pub(crate) const BLOCK_US: u64 = 1911;
+pub(crate) const SLOT_US: u64 = NORMAL40_IMAGE_SCHEDULE.slot_us;
+pub(crate) const BLOCK_US: u64 = NORMAL40_IMAGE_SCHEDULE.block_us;
 pub(crate) const UNIFORM_US: u64 = 17280;
 /// Documented allowed lateness for a link submission, including setup.
 pub(crate) const LAUNCH_LATE_US: u64 = 20;
@@ -298,20 +320,20 @@ pub(crate) const PROGRESS_STALL_US: u64 = 500;
 pub(crate) struct ProgressWatch {
     descriptor: u32,
     last_progress_us: u64,
-    budget_us: u64,
+    block_us: u64,
 }
 
 impl ProgressWatch {
-    pub(crate) const fn new(descriptor: u32) -> Self {
-        Self::new_with_budget(descriptor, BLOCK_US)
-    }
-
-    pub(crate) const fn new_with_budget(descriptor: u32, budget_us: u64) -> Self {
+    pub(crate) const fn new(descriptor: u32, block_us: u64) -> Self {
         Self {
             descriptor,
             last_progress_us: 0,
-            budget_us,
+            block_us,
         }
+    }
+
+    pub(crate) const fn new_with_budget(descriptor: u32, budget_us: u64) -> Self {
+        Self::new(descriptor, budget_us)
     }
 
     /// Preserve the producer budget, reject early terminal EOF and
@@ -322,7 +344,7 @@ impl ProgressWatch {
         total_eof: bool,
         descriptor: u32,
     ) -> Result<u64, TimingFault> {
-        if us >= self.budget_us {
+        if us >= self.block_us {
             return Err(TimingFault::ProducerLate);
         }
         if total_eof {
@@ -335,7 +357,7 @@ impl ProgressWatch {
         if us.saturating_sub(self.last_progress_us) >= PROGRESS_STALL_US {
             return Err(TimingFault::Stall);
         }
-        Ok(self.budget_us - us)
+        Ok(self.block_us - us)
     }
 
     /// Completion-wait progress check. Called while total EOF is clear; any
@@ -363,18 +385,55 @@ impl ProgressWatch {
 
 /// Diagnostic envelope only. Allow one microsecond of timestamp quantization
 /// and at most 250 us of link setup and observation latency.
-pub(crate) fn completion(us: u64, image: bool) -> Result<(), TimingFault> {
-    let expected = if image { BLOCK_US } else { UNIFORM_US };
-    completion_with_budget(us, expected)
-}
-
-pub(crate) fn completion_with_budget(us: u64, expected: u64) -> Result<(), TimingFault> {
-    if us < expected - 1 {
+pub(crate) fn completion(us: u64, expected_us: u64) -> Result<(), TimingFault> {
+    if us < expected_us - 1 {
         Err(TimingFault::Short)
-    } else if us > expected + 250 {
+    } else if us > expected_us + 250 {
         Err(TimingFault::Stall)
     } else {
         Ok(())
+    }
+}
+
+pub(crate) fn completion_with_budget(us: u64, expected_us: u64) -> Result<(), TimingFault> {
+    completion(us, expected_us)
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RefillStats {
+    pub(crate) samples: u32,
+    pub(crate) min_us: u64,
+    pub(crate) mean_us: u64,
+    pub(crate) p50_us: u64,
+    pub(crate) p95_us: u64,
+    pub(crate) p99_us: u64,
+    pub(crate) max_us: u64,
+}
+
+pub(crate) fn summarize_refills(samples: &mut [u16]) -> RefillStats {
+    if samples.is_empty() {
+        return RefillStats::default();
+    }
+    samples.sort_unstable();
+    let count = samples.len();
+    let at = |percent: usize| {
+        let index = (percent * count).div_ceil(100);
+        u64::from(
+            samples
+                .get(index.saturating_sub(1).min(count - 1))
+                .copied()
+                .unwrap_or(0),
+        )
+    };
+    let sum: u64 = samples.iter().map(|&value| u64::from(value)).sum();
+    RefillStats {
+        samples: count as u32,
+        min_us: u64::from(samples[0]),
+        mean_us: sum / (count as u64),
+        p50_us: at(50),
+        p95_us: at(95),
+        p99_us: at(99),
+        max_us: u64::from(samples[count - 1]),
     }
 }
 
@@ -428,7 +487,7 @@ mod tests {
 
     #[test]
     fn completion_watch_enforces_stall_until_total_eof() {
-        let mut watch = ProgressWatch::new(0x3ffb_8a00);
+        let mut watch = ProgressWatch::new(0x3ffb_8a00, NORMAL40_IMAGE_SCHEDULE.block_us);
         assert_eq!(watch.observe_completion(100, 0x3ffb_8a54), Ok(()));
         assert_eq!(watch.observe_completion(599, 0x3ffb_8a54), Ok(()));
         assert_eq!(
@@ -440,7 +499,7 @@ mod tests {
             watch.observe_completion(50, 0x3ffb_8aa8),
             Err(TimingFault::Clock)
         );
-        let mut final_block = ProgressWatch::new(0x3ffb_9a60);
+        let mut final_block = ProgressWatch::new(0x3ffb_9a60, NORMAL40_IMAGE_SCHEDULE.block_us);
         assert_eq!(
             final_block.observe_completion(500, 0x3ffb_9a60),
             Err(TimingFault::Stall)
@@ -450,51 +509,113 @@ mod tests {
 
     #[test]
     fn progress_watch_distinguishes_transient_idle_from_stalled_progress() {
-        let mut watch = ProgressWatch::new(0x3ffb_8a00);
+        let mut watch = ProgressWatch::new(0x3ffb_8a00, NORMAL40_IMAGE_SCHEDULE.block_us);
         // Hardware-observed pattern: OUT_TOTAL_EOF clear while OUTLINK_DSCR
         // advances and TX_IDLE may stay set. Only progress is evaluated.
-        assert_eq!(watch.observe(293, false, 0x3ffb_8a54), Ok(BLOCK_US - 293));
-        assert_eq!(watch.observe(554, false, 0x3ffb_8aa8), Ok(BLOCK_US - 554));
+        assert_eq!(
+            watch.observe(293, false, 0x3ffb_8a54),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 293)
+        );
+        assert_eq!(
+            watch.observe(554, false, 0x3ffb_8aa8),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 554)
+        );
         // The same descriptor for 499 us since progress is tolerated; at the
         // 500 us bound without an advance the block is stalled even if the
         // stale pointer is nonzero.
-        assert_eq!(watch.observe(1053, false, 0x3ffb_8aa8), Ok(BLOCK_US - 1053));
+        assert_eq!(
+            watch.observe(1053, false, 0x3ffb_8aa8),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 1053)
+        );
         assert_eq!(watch.observe(1054, false, 0x3ffb_8aa8), Err(Stall));
         // A fresh descriptor transition restores forward progress.
-        assert_eq!(watch.observe(1054, false, 0x3ffb_8afc), Ok(BLOCK_US - 1054));
+        assert_eq!(
+            watch.observe(1054, false, 0x3ffb_8afc),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 1054)
+        );
         // Hardware-observed near-end transition: the descriptor pointer
         // can clear to 0 before OUT_TOTAL_EOF sets while the final filler
         // drains. That transition is progress; an unchanged 0 is not.
-        let mut ending = ProgressWatch::new(0x3ffb_9a60);
-        assert_eq!(ending.observe(1857, false, 0), Ok(BLOCK_US - 1857));
-        let mut stalled_end = ProgressWatch::new(0x3ffb_9a60);
-        assert_eq!(stalled_end.observe(100, false, 0), Ok(BLOCK_US - 100));
+        let mut ending = ProgressWatch::new(0x3ffb_9a60, NORMAL40_IMAGE_SCHEDULE.block_us);
+        assert_eq!(
+            ending.observe(1857, false, 0),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 1857)
+        );
+        let mut stalled_end = ProgressWatch::new(0x3ffb_9a60, NORMAL40_IMAGE_SCHEDULE.block_us);
+        assert_eq!(
+            stalled_end.observe(100, false, 0),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 100)
+        );
         assert_eq!(stalled_end.observe(600, false, 0), Err(Stall));
         // Zero reads from the launch state do not count until they change.
-        let mut zero = ProgressWatch::new(0);
-        assert_eq!(zero.observe(499, false, 0), Ok(BLOCK_US - 499));
+        let mut zero = ProgressWatch::new(0, NORMAL40_IMAGE_SCHEDULE.block_us);
+        assert_eq!(
+            zero.observe(499, false, 0),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 499)
+        );
         assert_eq!(zero.observe(500, false, 0), Err(Stall));
-        assert_eq!(zero.observe(500, false, 0x3ffb_8a00), Ok(BLOCK_US - 500));
+        assert_eq!(
+            zero.observe(500, false, 0x3ffb_8a00),
+            Ok(NORMAL40_IMAGE_SCHEDULE.block_us - 500)
+        );
+    }
+
+    #[test]
+    fn refill_summary_uses_sorted_nearest_rank_and_handles_empty() {
+        assert_eq!(summarize_refills(&mut []), RefillStats::default());
+        let mut samples = [32u16, 10, 20, 40, 100, 60, 80, 90, 50, 70];
+        let stats = summarize_refills(&mut samples);
+        assert_eq!(stats.samples, 10);
+        assert_eq!(stats.min_us, 10);
+        assert_eq!(stats.mean_us, 55);
+        assert_eq!(stats.p50_us, 50);
+        assert_eq!(stats.p95_us, 100);
+        assert_eq!(stats.p99_us, 100);
+        assert_eq!(stats.max_us, 100);
+        assert_eq!(
+            &samples,
+            &[10, 20, 32, 40, 50, 60, 70, 80, 90, 100],
+            "summary sorts in place"
+        );
     }
 
     #[test]
     fn production_budget_and_terminal_event_fault_boundaries() {
-        let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS).unwrap();
-        assert_eq!(cadence.extra_bytes(), 3560);
-        assert_eq!(cadence.frame_nanos(BLOCK_ROWS), Some(BLOCK_US * 1000));
-        assert_eq!(cadence.frame_nanos(720), Some(57_330_000));
-        let mut watch = ProgressWatch::new(100);
-        assert_eq!(watch.observe(10, false, 100), Ok(BLOCK_US - 10));
-        assert_eq!(watch.observe(1910, false, 112), Ok(1));
-        assert_eq!(watch.observe(1911, false, 112), Err(ProducerLate));
-        assert_eq!(watch.observe(u64::MAX, false, 112), Err(ProducerLate));
-        let mut terminal = ProgressWatch::new(100);
-        assert_eq!(terminal.observe(100, true, 112), Err(UnexpectedEnd));
-        for (image, us) in [(true, 1911), (false, 17280)] {
-            assert_eq!(completion(us - 2, image), Err(Short));
-            assert_eq!(completion(us, image), Ok(()));
-            assert_eq!(completion(us + 251, image), Err(Stall));
+        for schedule in [NORMAL40_IMAGE_SCHEDULE, NORMAL80_IMAGE_SCHEDULE] {
+            let cadence = ImageCadence::new(schedule.extra_pairs).unwrap();
+            assert_eq!(cadence.extra_bytes(), schedule.extra_pairs as usize * 4);
+            assert_eq!(
+                cadence.frame_nanos(BLOCK_ROWS),
+                Some(schedule.block_us * 1000)
+            );
+            let mut watch = ProgressWatch::new(100, schedule.block_us);
+            assert_eq!(watch.observe(10, false, 100), Ok(schedule.block_us - 10));
+            assert_eq!(watch.observe(schedule.block_us - 1, false, 112), Ok(1));
+            assert_eq!(
+                watch.observe(schedule.block_us, false, 112),
+                Err(ProducerLate)
+            );
+            assert_eq!(watch.observe(u64::MAX, false, 112), Err(ProducerLate));
+            let mut terminal = ProgressWatch::new(100, schedule.block_us);
+            assert_eq!(terminal.observe(100, true, 112), Err(UnexpectedEnd));
+            for expected in [schedule.block_us, UNIFORM_US] {
+                assert_eq!(completion(expected - 2, expected), Err(Short));
+                assert_eq!(completion(expected, expected), Ok(()));
+                assert_eq!(completion(expected + 251, expected), Err(Stall));
+            }
         }
+        let cadence = ImageCadence::new(NORMAL40_IMAGE_SCHEDULE.extra_pairs).unwrap();
+        assert_eq!(cadence.frame_nanos(720), Some(57_330_000));
+        let cadence = ImageCadence::new(NORMAL80_IMAGE_SCHEDULE.extra_pairs).unwrap();
+        assert_eq!(cadence.frame_nanos(720), Some(43_200_000));
+        assert_eq!(
+            NORMAL40_IMAGE_SCHEDULE.slot_us - NORMAL40_IMAGE_SCHEDULE.block_us,
+            209
+        );
+        assert_eq!(
+            NORMAL80_IMAGE_SCHEDULE.slot_us - NORMAL80_IMAGE_SCHEDULE.block_us,
+            209
+        );
     }
 
     use super::*;

@@ -2,7 +2,7 @@
 
 Inkpanel lives in its own Cargo workspace under apps/inkpanel so it can consume
 the local BSP and configuration journal without adding application dependencies
-to either library. This first stage implements portable polling policy only.
+to either library. The firmware targets one PRO CPU on the classic ESP32. It is experimental and has not been run on a board.
 
 ## Polling contract
 
@@ -46,7 +46,13 @@ Run from this directory with stable Rust and the repository's Xtensa setup.
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo +esp check --locked --lib --target xtensa-esp32-none-elf -Zbuild-std=core
+node tests/site.mjs
+. "$HOME/export-esp.sh"
+cargo +esp build --locked --release --features device --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+elf=target/xtensa-esp32-none-elf/release/inkpanel
+espflash save-image --chip esp32 --flash-size 4mb --partition-table ../../crates/config-storage/partitions-4m.csv "$elf" target/inkpanel.bin
+sha256sum Cargo.lock "$elf" target/inkpanel.bin
+xtensa-esp32-elf-size -A "$elf"
 ```
 
 On 2026-12-27 a desktop curl GET of
@@ -54,11 +60,68 @@ https://marre.github.io/yesterink/latest.bin returned HTTP/2 200 with
 460800 bytes and ETag `"6b3134c7-70800"`. Repeating with that If-None-Match
 returned 304. CI uses synthetic fragments with no live endpoint dependency.
 
-Issue #130 still requires storage schema and validation, Web Serial provisioning
-and Pages, Embassy Wi-Fi/time/TLS and HTTP transport, RTC persistence including
-retry state, timer sleep and BSP integration. There is no flashable Inkpanel
-binary yet. Size, watchdog bounds, retention and electrical behavior remain
-unverified. Follow the repository's separate hardware authorization gates.
+## Installation and recovery
+
+Install protoc and espflash 4.7.0 in addition to the repository toolchain.
+The commands above are offline packaging steps. Do not connect a board
+without separate authorization. First check the actual partition table
+against [the 4 MiB layout](../../crates/config-storage/partitions-4m.csv)
+and use the [panel-off procedure](../config-demo/README.md) for missing
+or unverified layouts. Do not overwrite another application's data.
+An enabled existing configuration can activate the panel at boot.
+
+Only after approval for this exact image and a verified matching factory
+layout, the application-only installation command from this directory is
+`espflash write-bin --port PORT 0x10000 target/inkpanel.bin`. It can reset
+and start firmware. Preserve the bootloader, table and ink_cfg sectors.
+Never install a merged image at that offset. Verify settings after a
+routine reflash using a disabled test profile first.
+
+On reset the BSP performs power preflight before UART provisioning or
+Wi-Fi. Timer wakes skip the USB window. Disabled, missing or invalid settings
+leave Wi-Fi and refresh off with a 24-hour timer. Reset to enter the USB
+window again. Saving an enabled profile authorizes automatic operation on
+exit or timeout. Use a disabled profile to avoid automatic updates.
+A manual UPDATE runs once even if disabled. A failure during refresh can
+leave a partial image. The firmware holds the board, reports the fault over
+UART and stops. A valid interrupted-refresh marker blocks another scan even
+after reset. Stop testing, isolate power, inspect and perform the documented
+[hardware recovery and fresh boot procedure](../../docs/testing.md).
+RTC contents can be lost when power fails. Never infer rail state from reset.
+
+## Offline resource audit
+
+At source `ff0f270`, espflash 4.7.0 produced 1,860,640 bytes with image
+overhead in a 4,120,576-byte factory partition. The linked ELF reserved
+68,256 bytes for the stack, 98,304 bytes of reclaimed internal DRAM for the
+heap, 116,784 bytes BSS and 11,556 bytes initialized DRAM. Wi-Fi has six
+static and eight dynamic RX buffers, four dynamic TX buffers and queues of
+six and four. The internal heap also serves TLS, roots and RTOS allocation.
+Check the logged heap peak and measure stack high water under real certificate
+chains and radio load. Static fit cannot establish runtime margin.
+
+PSRAM Normal mode reserves 460,800 bytes of image and 40,960 scratch
+(8192/2048 TCP RX/TX, 20480/6144 TLS input/output and 4096 HTTP header).
+No allocator or atomics use that mapping. RTC slow memory stays powered
+in deep sleep. The 301-byte IPR1 slot (304 linked bytes) holds retry count,
+refresh marker, configuration identity, the 229-byte IPD1 record and a
+SHA-256 checksum. The RTC alarm holds the next wake. No journal save is
+part of polling. Reads can repair journal metadata.
+
+The RTC watchdog uses 30 seconds for provisioning, preflight and display,
+100 seconds for the bounded 75-second network phase and is disabled for
+deep sleep. TIMG1 timer0 supplies esp-rtos, TIMG0 LACT remains with HAL,
+TIMG1 WDT is untouched. UART0 uses GPIO1/3. The BSP takes the same I2C0,
+PGOOD GPIO34 and I2S1 DMA resources as the single-core Embassy example.
+Flash work finishes before PSRAM mapping and radio setup.
+
+Remaining gates require separate authorization, fresh boots and exact ELF,
+lock and serial evidence. Start with panel-off provisioning and reflash,
+then sleep/retention and network-only validation with bias inhibited.
+Only after those stages and explicit powered authorization check full
+refresh, verified shutdown, no-change and recovery. Measure sleep current,
+awake time and energy for success, unchanged and error cases. See
+[testing](../../docs/testing.md). No device or battery results are claimed.
 
 ## Settings migration
 
@@ -77,3 +140,97 @@ passphrases use 8–63 printable ASCII bytes. Auto with an empty password
 selects open Wi-Fi. Device ID is optional, up to 64 UTF-8 bytes. Never
 print settings. Keep the existing partition table and flash only the factory
 application at 0x10000 after checking layout and image size. Never erase all.
+
+## Local provisioning (IP1)
+
+The static site and protocol can be tested before firmware installation.
+Enable Pages with GitHub Actions as source, then dispatch **Inkpanel Pages**
+on main. This publishes a whole repository Pages artifact with the site under
+`/inkplate5v2-rs/inkpanel/`. Check for any other Pages content first. The
+workflow never runs on a settings change. Locally run
+`python3 -m http.server 8080 --directory site` and open localhost.
+
+Use desktop Chromium with Web Serial over HTTPS or localhost. iOS Safari
+is unsupported. Check the USB-UART driver and Linux dialout permissions,
+close any monitor, connect a data cable, reset and choose the correct port.
+The page requests 115200 baud without flow control and never toggles DTR
+or RTS explicitly. Bridge drivers may still reset the board on open.
+The site cannot install firmware. Trust both the site and attached USB
+device. Local USB grants configuration access without authentication.
+No telemetry, server submission or browser storage. Clear the password
+action only for an open network. Update now uses persisted settings.
+
+IP1 uses UTF-8 lines terminated by LF and tab-separated fields. No escaping,
+control characters, echo or pipelining. Maximum 768 bytes excluding LF.
+Oversize or two-second partial frames drain through LF. Enter with IP1 and
+ENTER within ten seconds of session start. The reply contains IP1, OK,
+Inkpanel, firmware version and capabilities. Every command starts with IP1.
+A session ends on EXIT, UPDATE, 120 seconds idle or five minutes total.
+After a timeout reconnect and read before retrying. Normal operation
+resumes on exit. Only service the session during the safe flash phase.
+
+- READ returns EMPTY or DATA followed by SSID, security (0 auto, 1 WPA2,
+  2 WPA3), URL, device ID, enabled and periodic flags (0/1), minute of day
+  and interval minutes. The password is never returned.
+- SAVE takes those eight fields followed by keep, replace or clear and
+  a final password field, empty unless replacing. The journal verifies
+  the complete record before OK. The page then compares a new READ.
+- RESET requires ERASE as a second field. Confirm only for deliberate
+  recovery. Verify EMPTY after reset. Future revisions require matching
+  firmware. UPDATE and EXIT acknowledge with OK before leaving.
+- ERR reports VERSION, LOCKED, COMMAND, FRAME, INVALID, RECORD, FUTURE or
+  FLASH. The browser times out a request after five seconds.
+
+Run `node tests/site.mjs` for mocked transport and form tests. For later
+authorized panel-off testing use a disabled profile, test replace/keep/clear,
+disconnect and reconnect after reset, verify persistence and check that
+cancelling factory reset preserves settings. Confirm reset only on a test
+journal. Test UPDATE separately under the powered hardware gates.
+
+## Network constraints
+
+Run Cargo from this directory so the app-specific getrandom backend is
+selected. The binary must provide HAL true randomness during radio operation.
+The pinned esp-radio 1.0.0-rc.0 supports open and WPA2-Personal here.
+Auto with a passphrase uses WPA2-Personal. WPA3-only settings remain
+readable for migration and are rejected for activation and saving.
+
+The single task races the Embassy network runner against one fetch. Bounds
+are 15 seconds for association, 10 for DHCP, 10 for SNTP, 5 per IPv4 DNS
+query, 6 per TCP connect, a 15-second handshake budget checked between
+records, 10 per read and 75 overall. Cooperative timers cannot preempt
+synchronous driver calls or cryptography. Independent watchdog supervision
+is required. SNTP uses pool.ntp.org, checks the endpoint and random origin
+token and limits the date range. It is unauthenticated. Network attackers
+can influence clock and certificate validity checks.
+
+TLS 1.3 uses rustls 0.23.49 with WebPKI roots and hostname verification.
+The no_std RustCrypto provider 0.1.0-pre.0 carries an upstream warning
+against production use. Treat this as experimental until independently
+qualified. No fallback to plaintext or skipped verification. Updating
+trust anchors requires a firmware update. After dropping all network
+owners, require the Wi-Fi driver's uninitialized status before proceeding.
+
+HTTP/1.1 uses Connection close. Up to 40 headers and 4096 bytes, one
+absolute HTTPS redirect, identity body and explicit Content-Length.
+Reject chunked and close-delimited images. A TCP FIN is sufficient only
+at an exact HTTP boundary without a partial TLS record. The parser tests
+cover fragmented input, excess and truncated bodies without Internet access.
+
+## TLS interoperability tests
+
+Host tests require OpenSSL to create an ephemeral test CA and server key
+in a private temporary directory. The in-memory fixture runs the production
+rustls record loop with fragmented ciphertext. It checks hostname and root
+failures before HTTP, timeout injection, truncated and oversized frames and
+an exact native response. Firmware always uses WebPKI roots. Test keys
+and custom test trust stores are excluded from target builds.
+
+For a separate live host check, choose a stable direct HTTPS endpoint with
+ETag support. CI skips this test. It exercises the same TLS exchange using
+the host clock and TCP stack, including the conditional follow-up and
+unchanged result. It cannot verify ESP32 radio behavior.
+
+```sh
+INKPANEL_TEST_URL=https://marre.github.io/yesterink/latest.bin cargo test --locked --lib live_conditional_get -- --ignored
+```

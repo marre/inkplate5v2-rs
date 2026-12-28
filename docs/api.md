@@ -20,7 +20,8 @@ The retired experiment features (`encoded-demo`, `explicit-frame-demo`,
 `explicit-input-controls`, `explicit-normal-control`, `explicit-optical-demo`,
 `explicit-psram-80`, `explicit-uniform-logic`, `transport-profile`,
 `iram-transport`, `lean-transport`) were removed in the consolidation. Their
-evidence and older branches remain archived.
+evidence and older branches remain archived. PSRAM profile selection is a
+typed startup parameter (not a Cargo feature).
 
 ## Portable image API
 
@@ -39,13 +40,38 @@ evidence and older branches remain archived.
 ## Target board API
 
 ```rust,ignore
-let mut board = Inkplate5V2::new(BoardResources { /* typed tokens */ });
+let profile = PsramProfile::default();       // Normal80MHz; explicit Normal40MHz rollback
+let psram = Psram::new(p.PSRAM, profile.config()); // application-owned HAL PSRAM init
+let (ptr, capacity) = psram.raw_parts();
+let verified = profile.verify()?;            // fail closed on clock/mapping mismatch
+let mut board = Inkplate5V2::new_with_profile(
+    BoardResources { /* typed tokens */ },
+    verified,
+);
 board.initialize()?;                        // preflight + checked standby
 let mut fb = Framebuffer::new(psram_bytes)?; // application-owned PSRAM
 board.display().refresh(fb.as_frame())?;    // blocking refresh + shutdown
 board.display().recover();                   // containment; never rearms
 ```
 
+- `PsramProfile` selects one single-core Normal PSRAM operating profile once
+  at startup, before board initialization: `Normal80MHz` (BSP default; HAL
+  `PsramCacheF80mS80m`, 60 us in-block target) and `Normal40MHz` (explicit
+  conservative/compatibility option; HAL `PsramCacheF80mS40m`, existing
+  79.625 us target). `PsramProfile::config()` returns the HAL-owned
+  `PsramConfig` with `AutoDetect` size and Normal mapping; the application
+  retains ownership of `Psram::new` and no shared clock is changed by the
+  BSP. `PsramProfile::verify()` reads SPI0/DPORT and returns the private
+  `VerifiedPsramProfile` token only when the mapping and cache-speed
+  readback match. `Inkplate5V2::new_with_profile(resources, verified)` is
+  the production constructor; the profile is fixed before initialization
+  and never changes under bias or at runtime. The legacy infallible
+  `Inkplate5V2::new(resources)` retains the 40 MHz 79.625 us timing schedule
+  so an existing caller with 40 MHz PSRAM does not silently acquire the
+  60 us cadence; new applications should use `new_with_profile` with
+  `PsramProfile::default()` or an explicitly verified `Normal40MHz` token.
+  Verify actual board/module scope and #91 profile qualification before
+  relying on 80 MHz; no runtime clock or profile switching is supported.
 - `BoardResources<'d>` holds the fixed board tokens: `i2c`, `sda`, `scl`,
   `i2s`, `dma_channel`, `cl`, `le`, `ckv`, `sph`, `d0`..`d7`. Unused
   peripherals/pins stay with the application. Token collection is inert: it
@@ -114,7 +140,7 @@ board.display().recover();                   // containment; never rearms
 With `diagnostics`:
 
 - `Display::refresh_profiled(Frame<'_>) -> Result<ExplicitRefreshReport, ExplicitRefreshFailure>`
-  performs the same refresh and returns `RefreshProfile` (power-up, scan,
+  performs the same refresh with the startup-selected cadence and returns `RefreshProfile` (power-up, scan,
   shutdown, uniform/image frame groups; rail_before is nonzero only on frame
   0, shared boundary checks count in rail_after), `CycleReport` (frame/
   block counts, ranges, refill/margin/late/handoff maxima),
@@ -132,6 +158,20 @@ With `diagnostics`:
   performs a routed logic-only check (logic supply + clock gate only; bias,
   OE, GMODE and SPV inactive): samples pad masks, executes one 30-block LUT4
   image frame and always ends Faulted with checked cleanup. Reset required.
+- `Display::explicit_logic_check_counted(Frame<'_>, &mut PadCounters<'_>) -> Result<ExplicitLogicReport, ExplicitLogicFailure>`
+  runs the same panel-off logic-only lifecycle with application-owned
+  `PadCounters` (constructed from five otherwise unused `PCNT0_UNIT*`
+  tokens). It uses only the HAL's frozen read-only peripheral input route,
+  steals no pin ownership and leaves bias/OE/GMODE/SPV inactive. Each block's
+  exact CL, SPH-low, LE and D0/D1 data-high counts are compared against the
+  encoded row stream; `PadCounters::report()` returns block/row totals,
+  actual and expected counts, mismatch count, and the captured refill
+  distribution (`refill_samples`, min/mean/p50/p95/p99/max microseconds).
+  Call `pad_counters.disconnect()` after the terminal check. The counted
+  diagnostic adds instrumentation/precomputation overhead and is not a
+  production cadence or optical measurement; return to normal logic checks/
+  refresh after reset. Reset required; errors retain primary and cleanup
+  evidence with terminal Faulted.
 - `Display::explicit_pgood_fixture(Frame<'_>) -> Result<PgoodFixtureReport, ExplicitPgoodFixtureFailure>`
   is diagnostics-only and panel-off: it requires Idle, supplied IRQ resources
   and an unarmed supervisor; uses the unconnected P1.7 weak-pull stimulus to
@@ -146,10 +186,14 @@ With `diagnostics`:
 ## Timing and safety contract
 
 - Fixed 58-frame plan, 16 MHz CL nominal (336/320/1 row split + 16 padding
-  clocks), 24 us base row, 24-row paced image blocks (1911 us nominal,
-  2120 us launch slots), 230 us settle, 15 s scan budget, 50 ms chain
-  deadline, bounded I2C/DMA polls, 20 us launch-late and 10 us spin bounds,
-  500 ms shutdown discharge dwell.
+  clocks), 24 us base row, 24-row paced image blocks with selected profile
+  schedule: default 80 MHz Normal PSRAM uses 60 us in-block target
+  (1440 us block, 1649 us launch slots); explicit 40 MHz Normal PSRAM keeps
+  the existing 79.625 us target (1911 us block, 2120 us slots). The 209 us
+  nominal slot gap, grammar/row data, 230 us settle, 15 s scan budget,
+  50 ms chain deadline, bounded I2C/DMA polls, 20 us launch-late, 10 us spin,
+  progress-stall and 500 ms shutdown discharge dwell are unchanged for both
+  profiles.
 - The normal IRQ path writes one verified cached SPV byte per transition with
   line/sticky checkpoints (116 writes for 58 frames, no input ACK or
   intermediate frame audit) and one final full audit; the polled path keeps
@@ -170,8 +214,11 @@ With `diagnostics`:
   source; the paced LUT fill wrapper and word kernel are IRAM-resident. First
   image phase pre-fills both 24-row slots before vertical start and skips
   block-0 refill (progress and early-EOF observation remain active), moving
-  post-draw cache work out of the 1911 us producer budget. No shared
-  clock configuration is modified.
+  post-draw cache work out of the selected profile's producer window
+  (1440 us at 80 MHz or 1911 us at 40 MHz). The bounded launch-target spin
+  is IRAM-resident beside `now_us` so a post-PSRAM flash cache miss cannot
+  consume the documented 10 us spin envelope. No shared clock configuration
+  is modified.
 - The P1.7/GPIO34 fixture and same-ELF A/B on `8f74f1a` are digital evidence
   only; async mid-DMA stimulus/edge latency, analog rails, optical output and
   a hardware interlock remain unverified. The simplified hybrid policy in
@@ -184,10 +231,19 @@ With `diagnostics`:
 
 No physical pulse-width/setup/hold or analog rail measurements are available.
 The ED052TC4 XSTL 240-period hold upper bound conflicts with the accepted
-320-clock low window; see [panel timing](panel-timing.md). Final consolidated
-longer-term physical/async/analog gates remain documented in [PGOOD
-supervision](pgood-supervision.md); no powered authorization follows from
-host or target-compile checks. The normal IRQ path deliberately defers
+320-clock low window; see [panel timing](panel-timing.md). The 80 MHz default
+profile changes CKV-low dwell (60 us in-block target) and requires separate
+powered/optical qualification (normal/invert and representative grayscale
+refreshes with verified shutdown) under separate operator authorization;
+issue #91 owns production operating-profile qualification and this PR does
+not waive that gate. Board/module scope is the specified Inkplate 5 Gen 2
+WROVER-E (4 MiB mapped Normal window); physical PSRAM ID, voltage/temperature
+margins, energy-per-refresh (no suitable instrumentation) and long-duration
+stability remain unqualified. The legacy 40 MHz/79.625 us path remains the
+explicit rollback; no runtime clock switching is supported. Final
+consolidated longer-term physical/async/analog gates remain documented in
+[PGOOD supervision](pgood-supervision.md); no powered authorization follows
+from host or target-compile checks. The normal IRQ path deliberately defers
 expander POR/mask-loss/stuck-high and missed non-PGOOD PMIC detection to the
 final audit without a heartbeat; that maintainer-accepted coverage trade-off
 is not an analog or hardware-safety claim. Temperature, endurance,

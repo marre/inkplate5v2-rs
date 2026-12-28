@@ -30,6 +30,8 @@ jobs:
         run: cargo +stable fmt --manifest-path tools/defmt-hal-probe/Cargo.toml --check
       - name: Install protobuf compiler
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Test Web Serial provisioning with mocked USB
+        run: node apps/inkpanel/tests/site.mjs
       - name: Test portable Inkpanel polling
         working-directory: apps/inkpanel
         run: |
@@ -76,9 +78,13 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           cargo build --manifest-path apps/config-demo/Cargo.toml --release --features device --bins --target xtensa-esp32-none-elf -Zbuild-std=core --locked
-      - name: Check portable Inkpanel on Xtensa
+      - name: Link Inkpanel firmware on Xtensa
         working-directory: apps/inkpanel
-        run: cargo check --locked --lib --target xtensa-esp32-none-elf -Zbuild-std=core
+        run: |
+          cargo build --locked --release --features device --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+          elf=target/xtensa-esp32-none-elf/release/inkpanel
+          sha256sum Cargo.lock "$elf"
+          readelf -W -l -S "$elf"
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo and record baseline ELF layout
@@ -89,6 +95,11 @@ jobs:
           sha256sum Cargo.lock "$elf"
           readelf -W -l -S "$elf"
       - name: Build diagnostics demo
+        run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build explicit 40 MHz rollback diagnostics demo
+        env:
+          INKPLATE_PSRAM_40MHZ: "1"
+          CARGO_TARGET_DIR: target/psram40
         run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build opt-in HIL diagnostics demo (compile only)
         env:

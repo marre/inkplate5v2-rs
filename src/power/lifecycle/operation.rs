@@ -533,7 +533,7 @@ impl<Ie, Te> RefreshMachine<Ie, Te> {
                         .inner_mut()
                         .is_some_and(|s| s.line_check(MonitorPhase::Transport).is_some())
                 };
-                scan.optical_run_rows(frame, step, index, &mut cycle, &mut checkpoint)
+                scan.optical_run_rows(frame, step, index, &mut cycle, &mut checkpoint, None)
             };
             if let Err(primary) = rows_result {
                 return Err(FailureSlot::Frame {

@@ -1,8 +1,9 @@
 # Performance measurements
 
 Measured/observed on one Inkplate 5 Gen 2 (classic ESP32, ED052TC4,
-240 MHz CPU, 16 MHz CL nominal, 400 kHz I2C, Normal single-core 40 MHz
-PSRAM, LUT4 explicit engine) unless marked historical. BSP/EPDPi full refresh
+240 MHz CPU, 16 MHz CL nominal, 400 kHz I2C, Normal single-core PSRAM,
+LUT4 explicit engine), with 40 MHz as the historical baseline and 80 MHz as
+the typed default candidate in draft PR #140 unless marked historical. BSP/EPDPi full refresh
 times include power-up, scan and shutdown; the Soldered reference is scan
 only with different pulse timing and checks. CPU/digital timings are not
 analog rail or pulse measurements.
@@ -54,6 +55,60 @@ The remaining group differences are run/layout variance.
 profiles and logs. Review-fix `cea7751` was superseded by `a7e70e3` after its
 exact-ELF logic check exposed the producer-late layout regression; both
 review fixes remain included.
+
+## Typed 80 MHz default / 40 MHz explicit profile (issue #138, PR #140)
+
+Source `7a30495a7db94a0869b0e4b3caf0edc948d75a1f` on
+`feature/138-psram80-profile` (based on current main `ee503d4`), built from
+fresh target directories with the pinned toolchain/lock recorded in
+[profile evidence](evidence/psram80-profile/logs/identity.txt). Exact
+blocking diagnostics ELFs: 80 MHz `a8305f59…55d06`, 40 MHz rollback
+`cf219faf…6cdd0`; ordinary and Embassy variants and hashes are in
+[the evidence record](evidence/psram80-profile/README.md). Panel-off and
+operator-authorized powered tests ran; the operator visually confirmed
+normal/invert representative grayscale output at 80/40 MHz. No scope/LA,
+analog rail or energy measurement is claimed; #91 unrelated configuration
+work remains open.
+
+| Profile / schedule | `ExplicitLogicReport` (counted normal/invert) | Refill distribution µs (28 samples) | Counts (all 8 runs) |
+| --- | --- | --- | --- |
+| 80 MHz default / 60 us in-block, 1440 us block, 1649 us slot | 30 blocks, max refill 1,023, min margin 333–334, late 1, handoff 165, diagnostic elapsed 797,362–797,385 us | min 1,017 / mean 1,020 / p50 1,021 / p95 1,023 / p99 1,023 / max 1,023 | blocks=30, rows=720, CL=241920, SPH-low=230400, LE=720, D0-high=17280, D1-high=0, mismatches=0 |
+| 40 MHz rollback / 79.625 us in-block, 1911 us block, 2120 us slot | 30 blocks, max refill 1,497, min margin 324–325, late 1, handoff 162–163, diagnostic elapsed 826,907–826,914 us | min 1,491 / mean 1,493–1,494 / p50 1,494 / p95 1,497 / p99 1,497 / max 1,497 | same exact expected totals, mismatches=0 |
+
+The 80 MHz schedule is the measured conservative candidate from the
+archived experiment (60 us target, 337 us experimental minimum margin,
+443.5 ms experiment nine-phase duration); the production candidate's counted
+diagnostic includes expected-row precomputation and PCNT reads, so its
+elapsed (~797 ms) is instrumentation-inflated and not a production scan
+time. Its refill distribution and unchanged production guards (margin
+333–334 us, late 1 us) match the expected conservative headroom. The 40 MHz
+rollback uses the unchanged 1911/2120 schedule and shows the expected
+~1.5 ms refill / ~324 us margin. Three cold boots per profile passed full
+4,194,304 B masks 0x55/0xaa plus 4 address-sensitive rounds and readback
+verification; exact ordinary and Embassy diagnostics ELFs booted both
+profiles; an Embassy 80 MHz counted logic run passed (margin 328 us, late
+15 us).
+
+Powered normal/invert refreshes were separately authorized and run with the
+operator monitoring the screen; the operator reported all normal/inverted
+images correct. Every diagnostic/ordinary/Embassy/async refresh returned
+verified shutdown and Idle with zero supervision events. Measured powered
+refresh boundaries (exact ELFs; 40 → 80 MHz): blocking diagnostics total
+2,289,635–2,289,640 → 2,157,064–2,157,095 µs (-~132.5 ms, -5.8%);
+scan 1,490,072 → 1,358,323 µs; image rows 571,807 → 444,666 µs
+(-127,141 µs, -22.2%); uniform rows 850,563 → 850,585 (unchanged);
+shutdown 706,395 → 706,408; margin 323–325 → 333 µs; max refill
+1,499 → 1,027 µs; late 1 µs; events 0. Ordinary blocking totals
+2,296,835–2,296,840 → 2,164,530–2,164,541 µs. Embassy compatibility
+totals 2,286,013–2,293,189 → 2,161,017–2,161,022 µs (margin 310 → 319 µs,
+late 5 → 3 µs, events 0). Async Embassy worker totals
+2,295,903–2,295,916 → 2,163,239–2,163,242 µs (scan 1,499,058–1,499,065 →
+1,367,029–1,367,030; margin 301 → 304 µs; late 1 µs; handoff 193–194 µs;
+all Ready/Idle/verified shutdown). `RECOVER` after an already-cleaned
+terminal logic check remains fail-closed (`digital_shutdown_verified=false`,
+no rearm); active-fault first-recovery remains existing host/earlier
+fault-path coverage. See [profile evidence](evidence/psram80-profile/README.md)
+and raw [powered logs](evidence/psram80-profile/logs/powered/).
 
 ## PGOOD IRQ-shadow qualification (issue #87, historical)
 

@@ -22,6 +22,7 @@ use super::{
 };
 #[cfg(any(test, feature = "diagnostics"))]
 use super::{OperationError, State, logic};
+use crate::explicit_frame::PadBlockCounts;
 #[cfg(any(test, feature = "diagnostics"))]
 use crate::explicit_frame::ProducerProfileSample;
 #[cfg(feature = "compact-native16")]
@@ -59,6 +60,12 @@ pub struct ExplicitLogicReport {
     pub min_margin_us: u64,
     pub max_late_us: u64,
     pub max_handoff_us: u64,
+}
+
+pub(crate) trait LogicPadProbe {
+    fn begin_block(&mut self);
+    fn end_block(&mut self, expected: PadBlockCounts) -> bool;
+    fn record_refill(&mut self, us: u64);
 }
 
 #[cfg(any(test, feature = "diagnostics"))]
@@ -179,6 +186,7 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
         frame_index: usize,
         cycle: &mut CycleReport,
         supervision: &mut dyn FnMut() -> bool,
+        probe: Option<&mut dyn LogicPadProbe>,
     ) -> Result<(), Self::Error>;
     /// Diagnostic panel-off producer timing loop. It fills, prepares and
     /// launches image blocks sequentially without cadence starts or the
@@ -194,6 +202,11 @@ pub(crate) trait ExplicitOpticalScan: ScanControl {
     /// new value. Bit order: 0=CL,1=SPH,2=LE,3=CKV,4=D0,5=D1.
     #[cfg(any(test, feature = "diagnostics"))]
     fn optical_sample_pads(&mut self) -> Result<u8, Self::Error>;
+    #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+    fn optical_attach_pad_counters(
+        &mut self,
+        counters: &mut crate::PadCounters<'_>,
+    ) -> Result<(), Self::Error>;
     /// End the active explicit session after verified shutdown and confirmed
     /// stop/detach, restoring the transport to the Idle preparation state for
     /// reuse of the persistent session storage on another refresh.
@@ -472,7 +485,8 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 FrameStep::Image(0),
                 0,
                 &mut cycle,
-                &mut || false
+                &mut || false,
+                None
             ));
             for &step in timing::FRAME_SETTLE {
                 scan_step!(self.scan.optical_direct_step(step));
@@ -642,7 +656,108 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
             FrameStep::Image(0),
             0,
             &mut cycle,
-            checkpoint
+            checkpoint,
+            None
+        ));
+        for &step in timing::FRAME_SETTLE {
+            scan_step!(self.scan.optical_direct_step(step));
+        }
+        let rows_pads = sample_checked!(4, 0x02);
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+            return Err(ExplicitLogicError::Logic { primary, cleanup });
+        }
+        scan_step!(self.scan.optical_begin_frame());
+        let second_begin_pads = sample_checked!(5, 0x02);
+        if let Err(primary) = logic::verify_refresh_logic(&mut self.bus) {
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+            return Err(ExplicitLogicError::Logic { primary, cleanup });
+        }
+        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+        if !cleanup.verified() {
+            return Err(ExplicitLogicError::Shutdown(cleanup));
+        }
+        Ok(ExplicitLogicReport {
+            idle_pads,
+            begin_pads,
+            vertical_pads,
+            handover_pads,
+            rows_pads,
+            second_begin_pads,
+            blocks: cycle.blocks,
+            max_refill_us: cycle.max_refill_us,
+            min_margin_us: cycle.min_margin_us,
+            max_late_us: cycle.max_late_us,
+            max_handoff_us: cycle.max_handoff_us,
+        })
+    }
+
+    #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+    pub(crate) fn explicit_logic_check_counted<D: DelayNs>(
+        &mut self,
+        frame: Frame<'_>,
+        delay: &mut D,
+        mut now_ms: impl FnMut() -> u64,
+        counters: &mut crate::PadCounters<'_>,
+    ) -> Result<ExplicitLogicReport, ExplicitLogicError<I::Error, T::Error>> {
+        let mut now_us = || 0u64;
+        self.logic_only_start(delay, &mut now_ms)?;
+        if let Err(primary) = self.scan.optical_attach_pad_counters(counters) {
+            let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+            return Err(ExplicitLogicError::Transport { primary, cleanup });
+        }
+        macro_rules! sample_checked {
+            ($stage:expr, $expected:expr) => {{
+                let actual = match self.scan.optical_sample_pads() {
+                    Ok(actual) => actual,
+                    Err(primary) => {
+                        let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                        return Err(ExplicitLogicError::Transport { primary, cleanup });
+                    }
+                };
+                if actual != $expected {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Pads {
+                        stage: $stage,
+                        expected: $expected,
+                        actual,
+                        cleanup,
+                    });
+                }
+                actual
+            }};
+        }
+        macro_rules! scan_step {
+            ($call:expr) => {{
+                if let Err(primary) = $call {
+                    let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
+                    return Err(ExplicitLogicError::Transport { primary, cleanup });
+                }
+            }};
+        }
+        let idle_pads = sample_checked!(0, 0x02);
+        scan_step!(self.scan.optical_begin_frame());
+        let begin_pads = sample_checked!(1, 0x02);
+        scan_step!(self.scan.optical_prepare_frame(frame, FrameStep::Image(0)));
+        for &step in timing::FRAME_START {
+            if !matches!(step, Step::Spv(_)) {
+                scan_step!(self.scan.optical_direct_step(step));
+            }
+        }
+        let vertical_pads = sample_checked!(2, 0x0a);
+        scan_step!(self.scan.optical_end_vertical());
+        let handover_pads = sample_checked!(3, 0x0a);
+        let mut cycle = CycleReport {
+            min_margin_us: u64::MAX,
+            ..Default::default()
+        };
+        scan_step!(self.scan.optical_run_rows(
+            frame,
+            FrameStep::Image(0),
+            0,
+            &mut cycle,
+            &mut || false,
+            Some(counters),
         ));
         for &step in timing::FRAME_SETTLE {
             scan_step!(self.scan.optical_direct_step(step));
@@ -766,7 +881,8 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                 FrameStep::Image(phase),
                 phase,
                 &mut cycle,
-                &mut || false
+                &mut || false,
+                None
             ));
             for &step in timing::FRAME_SETTLE {
                 scan_step!(self.scan.optical_direct_step(step));
@@ -910,7 +1026,14 @@ impl<I: I2c, T: ExplicitOpticalScan, L: IrqLine> Controller<I, T, L> {
                     .inner_mut()
                     .is_some_and(|s| s.line_check(MonitorPhase::Transport).is_some())
             };
-            scan.optical_run_rows(frame, FrameStep::Image(0), 0, &mut cycle, &mut checkpoint)
+            scan.optical_run_rows(
+                frame,
+                FrameStep::Image(0),
+                0,
+                &mut cycle,
+                &mut checkpoint,
+                None,
+            )
         };
         let cleanup = self.cleanup(delay, &mut now_ms, &mut now_us);
         let cleanup_ok = cleanup.verified();
@@ -1096,6 +1219,7 @@ pub(crate) mod tests {
             frame_index: usize,
             cycle: &mut CycleReport,
             supervision: &mut dyn FnMut() -> bool,
+            _: Option<&mut dyn LogicPadProbe>,
         ) -> Result<(), Self::Error> {
             if supervision() {
                 if let Some(flag) = self.signal_on_rows_supervision {

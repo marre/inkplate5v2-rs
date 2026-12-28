@@ -193,6 +193,7 @@ pub(crate) enum TransferError {
         us: u64,
     },
     SupervisionEvent,
+    PadCounts,
     Poll(PollError),
     Stop(StopFailure),
 }

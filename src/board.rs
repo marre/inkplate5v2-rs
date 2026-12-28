@@ -3,7 +3,7 @@
 //! Target board API; owns all display resources even after a failed operation.
 
 use crate::{
-    BoardResources, Frame, PgoodInterruptResources,
+    BoardResources, Frame, PgoodInterruptResources, PsramProfile, VerifiedPsramProfile,
     power::{
         lifecycle::{Cleanup, Controller, InitError, OperationError, State, refresh::RefreshError},
         supervision::SelectedSupervision,
@@ -132,7 +132,10 @@ impl RecoveryOutcome {
 }
 
 enum Owned<'d> {
-    Pending(BoardResources<'d>),
+    Pending {
+        resources: BoardResources<'d>,
+        profile: PsramProfile,
+    },
     Controller(PowerController<'d>),
     // I2c::new consumes its peripheral token even on ConfigError. Retain
     // untouched scan and pin tokens; this terminal state requires reset.
@@ -165,10 +168,31 @@ fn now_us() -> u64 {
 }
 
 impl<'d> Inkplate5V2<'d> {
-    /// Inert constructor. Does not access GPIO, I2C, I2S or panel power.
+    /// Legacy inert constructor retaining the verified 40 MHz Normal PSRAM
+    /// timing schedule (1911 us blocks / 2120 us slots). Existing callers
+    /// initialized with 40 MHz PSRAM do not silently acquire the faster
+    /// cadence. New applications should use [`Self::new_with_profile`] with
+    /// a `VerifiedPsramProfile` obtained after `Psram::new`; the BSP default
+    /// profile is `PsramProfile::Normal80MHz`.
     pub fn new(resources: BoardResources<'d>) -> Self {
         Self {
-            owned: Some(Owned::Pending(resources)),
+            owned: Some(Owned::Pending {
+                resources,
+                profile: PsramProfile::Normal40MHz,
+            }),
+        }
+    }
+
+    /// Inert constructor for a verified startup PSRAM profile. Select once
+    /// before initialization; the profile never changes under bias or at
+    /// runtime. `VerifiedPsramProfile` can only be produced by
+    /// `PsramProfile::verify` after the application calls `Psram::new`.
+    pub fn new_with_profile(resources: BoardResources<'d>, verified: VerifiedPsramProfile) -> Self {
+        Self {
+            owned: Some(Owned::Pending {
+                resources,
+                profile: verified.profile(),
+            }),
         }
     }
 
@@ -206,21 +230,21 @@ impl<'d> Inkplate5V2<'d> {
         shadow_irq: bool,
         selection: ScanSelection,
     ) -> Result<(), BoardInitError> {
-        if !matches!(self.owned.as_ref(), Some(Owned::Pending(_))) {
+        if !matches!(self.owned.as_ref(), Some(Owned::Pending { .. })) {
             return Err(BoardInitError(InitCause::InvalidState));
         }
         if shadow_irq
             && matches!(
                 self.owned.as_ref(),
-                Some(Owned::Pending(resources)) if resources.pgood_interrupt.is_none()
+                Some(Owned::Pending { resources, .. }) if resources.pgood_interrupt.is_none()
             )
         {
             return Err(BoardInitError(InitCause::IrqRequired));
         }
-        let Some(Owned::Pending(resources)) = self.owned.take() else {
+        let Some(Owned::Pending { resources, profile }) = self.owned.take() else {
             unreachable!("checked pending resources");
         };
-        let (bus, scan) = transport::split(resources);
+        let (bus, scan) = transport::split(resources, profile.image_schedule());
         let config = Config::default()
             .with_frequency(Rate::from_khz(400))
             .with_software_timeout(SoftwareTimeout::Transaction(Duration::from_millis(20)));
@@ -267,7 +291,7 @@ impl<'d> Inkplate5V2<'d> {
 
     pub fn state(&self) -> BoardState {
         match self.owned.as_ref() {
-            Some(Owned::Pending(_)) => BoardState::Uninitialized,
+            Some(Owned::Pending { .. }) => BoardState::Uninitialized,
             Some(Owned::Controller(c)) if c.state() == State::Idle => BoardState::Idle,
             _ => BoardState::Faulted,
         }
@@ -364,6 +388,24 @@ impl<'d> Display<'_, 'd> {
             .map_err(|error| ExplicitLogicFailure(Some(error)))
     }
 
+    /// Diagnostics-only routed logic check with application-owned PCNT
+    /// counters. Same logic-only lifecycle and terminal Faulted cleanup as
+    /// `explicit_logic_check`; additionally validates exact per-block CL,
+    /// SPH-low, LE and D0/D1 data-high counts against the encoded row stream.
+    #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+    pub fn explicit_logic_check_counted(
+        &mut self,
+        frame: Frame<'_>,
+        counters: &mut crate::PadCounters<'_>,
+    ) -> Result<crate::ExplicitLogicReport, ExplicitLogicFailure> {
+        let Some(Owned::Controller(controller)) = self.board.owned.as_mut() else {
+            return Err(ExplicitLogicFailure(None));
+        };
+        controller
+            .explicit_logic_check_counted(frame, &mut Delay::new(), now_ms, counters)
+            .map_err(|error| ExplicitLogicFailure(Some(error)))
+    }
+
     /// Diagnostics-only panel-off repeated paced image transport. Repeats the
     /// production image phase cadence with APP running concurrently, calls
     /// `on_window` at verified window boundaries, aborts on first failure and
@@ -415,8 +457,8 @@ impl<'d> Display<'_, 'd> {
     }
 
     /// Inject a 2.5 ms delay at the first image block's post-launch
-    /// checkpoint, with bias/OE/GMODE/SPV off. The production 1911 us producer
-    /// guard must reject it and the existing lifecycle must verify cleanup.
+    /// checkpoint, with bias/OE/GMODE/SPV off. The selected producer guard
+    /// must reject it and the existing lifecycle must verify cleanup.
     /// Terminal Faulted; no automatic retry. An Ok result is a test failure.
     #[cfg(feature = "diagnostics")]
     pub fn explicit_deadline_fixture(

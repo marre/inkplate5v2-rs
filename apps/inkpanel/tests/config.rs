@@ -71,3 +71,11 @@ fn reject_ambiguous_urls_and_invalid_credentials() {
     s.ssid = "ö".repeat(17).as_str().try_into().unwrap();
     assert!(matches!(validate(&s), Err(Invalid::Ssid)));
 }
+
+#[test]
+fn unsupported_security_is_never_downgraded() {
+    let mut s = example();
+    s.security = WifiSecurity::Wpa3;
+    s.password = "test-only".try_into().unwrap();
+    assert!(matches!(validate(&s), Err(Invalid::Password)));
+}

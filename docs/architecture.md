@@ -10,8 +10,13 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
 
 - `Inkplate5V2` owns the display board I2C0/expander/PMIC, I2S1/DMA
   peripheral guards and all display pads. The application retains unused
-  peripherals, allocates the PSRAM framebuffer, owns `CPU_CTRL` and supervises
-  watchdog/reset. `TIMG0` remains the HAL LACT monotonic timer.
+  peripherals, initializes caller-owned PSRAM through the HAL using the typed
+  `PsramProfile` helper, allocates the PSRAM framebuffer, owns `CPU_CTRL` and
+  supervises watchdog/reset. The BSP verifies the applied Normal PSRAM
+  readback once before initialization and never writes shared clock or sizing
+  registers; the verified profile fixes the image cadence for the session and
+  is not switched under bias or at runtime. `TIMG0` remains the HAL LACT
+  monotonic timer.
   The application must not use the `TIMG1` watchdog when the selected HAL's
   cache-livelock workaround can run (PSRAM mapped and APP core running); the
   demo uses the independent RTC WDT instead.
@@ -46,7 +51,7 @@ integration tree. Historical rationale is in [HISTORY.md](../HISTORY.md) and
 | RTC WDT | Application reset supervisor | Demo uses 30 s stage-0 `ResetSystem`, fed only at idle command boundaries. A reset is not proof of panel power-down. |
 | FROM_CPU_INTR0 / FROM_CPU_INTR1 | esp-hal IPC + esp-rtos context switching | Reserved on Xtensa by esp-hal 1.3.0; the Embassy example uses the thread-mode executor only and never constructs an interrupt-mode executor. |
 | GPIO34 / IO_MUX | BSP only when optional IRQ tokens are supplied | One HAL GPIO dispatcher at default priority 1 (CPU interrupt 1), not level-4 interrupt 24; IRAM sticky ISR clears only the owned status bit. The Embassy example's TIMG1 timer0 tick shares the HAL priority-1 dispatcher. |
-| CPU_CTRL / PSRAM | Application | The BSP never starts or parks a core and only borrows the framebuffer region. |
+| CPU_CTRL / PSRAM | Application | The BSP never starts or parks a core; it verifies the HAL-applied Normal clock/mapping readback and only borrows the framebuffer region. |
 | I2C0, expander, PMIC | BSP | One serialized owner and checked power lifecycle. |
 | I2S1 + DMA_I2S1 + display pads | BSP | HAL clock guards retained; register access isolated in the private transport. |
 
@@ -121,13 +126,20 @@ only for evidence, not as the production default.
   fresh before frame 0 and after every frame; that post-check covers the next
   frame's pre-state because no expander/PMIC write intervenes. Uniform frames
   submit one 720-row finite chain. Image frames use two alternating 24-row
-  slots with a shared timing filler (910 pairs/row-equivalent total cadence),
-  1911 us blocks on 2120 us slots; progress is descriptor advance (including
-  to 0), with 500 us stall bound; total EOF/TX idle/stop/final-EOF are
-  required completion evidence. The first image phase pre-fills both slots
-  before vertical start and skips block-0 refill; the IRAM-resident fill
-  wrapper and word kernel keep post-draw PSRAM cache work outside the
-  1911 us producer window while progress and early-EOF checks still run.
+  slots with a shared timing filler; the selected startup profile sets the
+  image cadence: 80 MHz Normal PSRAM default uses the measured conservative
+  60 us row target (576 extra pairs, 1440 us blocks on 1649 us slots) and
+  explicit 40 MHz keeps the existing 79.625 us target (890 extra pairs,
+  1911 us blocks on 2120 us slots), with the 209 us nominal slot gap and all
+  absolute guards unchanged. Progress is descriptor advance (including to 0),
+  with the 500 us stall bound; total EOF/TX idle/stop/final-EOF are required
+  completion evidence. The first image phase pre-fills both slots before
+  vertical start and skips block-0 refill; the IRAM-resident fill wrapper and
+  word kernel keep post-draw PSRAM cache work outside the selected producer
+  window while progress and early-EOF checks still run. The default profile
+  is selected before initialization after HAL PSRAM startup/readback
+  verification; the legacy infallible constructor keeps the 40 MHz schedule
+  so existing 40 MHz callers do not silently acquire the faster cadence.
 - **Vertical sequence:** GPIO CKV direct edges with shared-SPV transitions
   (one verified cached full-byte write per transition with IRQ line/sticky
   checkpoints on the normal path; six-transaction read/write/readback and
@@ -141,7 +153,11 @@ only for evidence, not as the production default.
   Primary and cleanup errors are retained.
 - **Diagnostics:** `refresh_profiled` records phases after verified shutdown;
   `explicit_logic_check` performs a routed 30-block LUT4 frame with bias/OE/
-  GMODE/SPV inactive and ends Faulted.
+  GMODE/SPV inactive and ends Faulted. The diagnostics-only counted variant
+  accepts application-owned PCNT units through the HAL frozen read-only
+  input route and validates exact per-block CL/SPH/LE/D0/D1 counts and refill
+  distributions; its instrumentation/precomputation overhead is reported as
+  diagnostic, not production cadence.
 
 ## Safety and verification
 
@@ -149,7 +165,9 @@ All hardware state is fail-closed: unknown controls/configuration are not
 written; bounded I2C/DMA waits and finite poll caps apply; unverified
 shutdown is not off; reset is not proof of power-down. PGOOD and PMIC checks
 are digital, not rail-voltage measurements; the IRQ path is not a hardware
-interlock. ## Async display ownership and wait points
+interlock. The 80 MHz profile's changed CKV-low dwell is not optically
+qualified here; powered/optical qualification and #91 operating-profile
+qualification remain separate gates. ## Async display ownership and wait points
 
 The opt-in async display API is a runtime-independent worker/client layer over the same `Controller` and resumable power machines; it adds no executor, allocator or runtime dependency to the BSP. `DisplayWorker` owns the exclusive controller and is moved into a long-lived task or future that calls `run(&mut wait, &clock)`. `DisplayShared` holds a bounded single-operation command/completion slot and a four-entry event ring behind a short spin lock; `DisplayClient` submits, cancels queued work, polls status/events and awaits completions/frames. No lock is held across hardware I/O, timers or `.await`.
 

@@ -77,6 +77,63 @@ impl ProducerProfileSample {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub(crate) struct PadBlockCounts {
+    pub rows: u32,
+    pub cl: u32,
+    pub sph_low: u32,
+    pub le: u32,
+    pub d0_high: u32,
+    pub d1_high: u32,
+}
+
+impl PadBlockCounts {
+    pub(crate) fn add(&mut self, other: Self) {
+        self.rows = self.rows.saturating_add(other.rows);
+        self.cl = self.cl.saturating_add(other.cl);
+        self.sph_low = self.sph_low.saturating_add(other.sph_low);
+        self.le = self.le.saturating_add(other.le);
+        self.d0_high = self.d0_high.saturating_add(other.d0_high);
+        self.d1_high = self.d1_high.saturating_add(other.d1_high);
+    }
+}
+
+/// Logical row-stream pad expectations: 336 CL rises, 320 SPH-low clocks,
+/// one LE rise and D0/D1 data-high clock counts. These are digital checks,
+/// not physical pulse-width or setup/hold evidence.
+pub(crate) fn row_pad_counts(row: &[u8; ROW_STREAM_BYTES]) -> PadBlockCounts {
+    let mut counts = PadBlockCounts {
+        rows: 1,
+        ..PadBlockCounts::default()
+    };
+    let clock_bytes = ACTIVE_BYTES + PAD_BYTES * 4;
+    for pair in row[..clock_bytes].as_chunks::<4>().0 {
+        let low = u16::from_le_bytes([pair[0], pair[1]]);
+        if low & CL != 0 {
+            counts.cl = counts.cl.saturating_add(1);
+            if low & SPH == 0 {
+                counts.sph_low = counts.sph_low.saturating_add(1);
+            }
+            if pair[0] & 1 != 0 {
+                counts.d0_high = counts.d0_high.saturating_add(1);
+            }
+            if pair[0] & 2 != 0 {
+                counts.d1_high = counts.d1_high.saturating_add(1);
+            }
+        }
+    }
+    let mut previous_le = false;
+    for word in row.as_chunks::<2>().0 {
+        let le = u16::from_le_bytes(*word) & LE != 0;
+        if le && !previous_le {
+            counts.le = counts.le.saturating_add(1);
+        }
+        previous_le = le;
+    }
+    counts
+}
+
 pub(crate) const fn clock_matches(value: u32) -> bool {
     value & 0x002f_ffff == 0x0000_8102
 }
@@ -179,6 +236,21 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn row_pad_counts_match_fixed_pattern_lanes() {
+        for (pattern, d0, d1) in [(0x55, 320, 0), (0xaa, 0, 320)] {
+            let mut row = [0; ROW_STREAM_BYTES];
+            encode_drive(&[pattern; DRIVE_ROW_BYTES], &mut row);
+            let counts = row_pad_counts(&row);
+            assert_eq!(counts.rows, 1);
+            assert_eq!(counts.cl, 336);
+            assert_eq!(counts.sph_low, 320);
+            assert_eq!(counts.le, 1);
+            assert_eq!(counts.d0_high, d0);
+            assert_eq!(counts.d1_high, d1);
+        }
+    }
     use crate::{
         scanline::pack_gray_row,
         waveform::{GrayPhase, PHASES},

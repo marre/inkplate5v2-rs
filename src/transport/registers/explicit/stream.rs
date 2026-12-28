@@ -11,8 +11,8 @@ use crate::{
     explicit_frame::{
         FusedPhase, ROW_STREAM_BYTES,
         cadence::{
-            BLOCK_ROWS, ImageCadence, MAX_TIMING_BYTES, PROVISIONAL_IMAGE_EXTRA_PAIRS, fill_timing,
-            paced_count, paced_entry,
+            BLOCK_ROWS, ImageCadence, ImageSchedule, MAX_TIMING_BYTES, fill_timing, paced_count,
+            paced_entry,
         },
         initialize_tail,
         word::WordKernel,
@@ -24,8 +24,8 @@ use esp_hal::dma::DmaDescriptor;
 struct TimingBuffer([u8; MAX_TIMING_BYTES]);
 static mut TIMING_BUFFER: TimingBuffer = TimingBuffer([0; MAX_TIMING_BYTES]);
 
-pub(super) fn prepare_optical_timing() -> Option<(*mut u8, usize)> {
-    let cadence = ImageCadence::new(PROVISIONAL_IMAGE_EXTRA_PAIRS)?;
+pub(super) fn prepare_optical_timing(schedule: ImageSchedule) -> Option<(*mut u8, usize)> {
+    let cadence = ImageCadence::new(schedule.extra_pairs)?;
     prepare_optical_timing_cadence(cadence)
 }
 
@@ -37,13 +37,15 @@ pub(super) fn prepare_optical_timing_cadence(cadence: ImageCadence) -> Option<(*
     Some((timing.as_mut_ptr(), cadence.extra_bytes()))
 }
 
-pub(super) fn optical_timing() -> (*mut u8, usize) {
+#[inline(never)]
+pub(super) fn optical_timing(schedule: ImageSchedule) -> (*mut u8, usize) {
     // SAFETY: static storage; only its address is exposed, never an aliasing
     // Rust reference while DMA owns the immutable timing buffer.
     let base = unsafe { core::ptr::addr_of_mut!(TIMING_BUFFER.0) as *mut u8 };
-    (base, PROVISIONAL_IMAGE_EXTRA_PAIRS as usize * 4)
+    (base, schedule.extra_pairs as usize * 4)
 }
 
+#[cfg(feature = "compact-native16")]
 pub(super) fn optical_timing_cadence(cadence: ImageCadence) -> (*mut u8, usize) {
     // SAFETY: static storage; only its address is exposed, never an aliasing
     // Rust reference while DMA owns the immutable timing buffer.
