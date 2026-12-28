@@ -120,6 +120,109 @@ after successful panel-off gates. No intentional powered fault injection,
 no automatic recovery/retry and no relaxed timing or safety guards.
 No performance result or hardware qualification is asserted by this plan.
 
+## DMA buffer alignment (classic ESP32 I2S1)
+
+Status: source-level preliminary investigation; linked addresses and device
+measurements are pending. Inspired by the independent Tesserae ESP32-S3
+parallel driver, which requests 64-byte-aligned DMA line buffers and uses
+32-byte LCD DMA bursts. Its i80/GDMA hardware is not the classic ESP32 I2S
+DMA engine; neither setting is evidence of a benefit on this board. No
+external driver code is imported.
+
+### Existing evidence and scope
+
+- [Current allocation and address checks](../src/transport/registers/explicit.rs):
+  `claim_storage` uses the pinned HAL's static internal DMA allocation
+  macros; `in_dram` checks 4-byte alignment and the addressable DRAM range.
+  That check is a minimum, not proof of the actual linker placement or the
+  macro's effective alignment.
+- [Current slot partitioning](../src/transport/registers/explicit/stream/optical.rs)
+  and [timing storage](../src/transport/registers/explicit/stream.rs):
+  inspect the arena base, both slots, each half, row starts and the timing
+  buffer independently. The 1,536-byte row stream is divisible by 64;
+  12-row half-slot and 24-row slot offsets therefore preserve a 64-byte
+  arena base alignment. Descriptor alignment is a separate contract;
+  do not pad or change the hardware descriptor layout.
+- [Prior aligned word experiments](explicit-frame-engine.md#aligned-fused-word-controls)
+  already established aligned u32 encoder stores and selected LUT4.
+  A previous input-control experiment also used 32-byte-aligned input.
+  Neither isolates output arena alignment at fixed code, cadence and
+  workload. Do not reopen already rejected staging/encoder experiments.
+- Production uses internal SRAM for DMA; PSRAM is CPU-accessed input.
+  No direct PSRAM DMA, partial updates, neutral-row skipping, new
+  waveforms, faster clocks, reduced safety checks or shortened holds.
+
+### Offline deliverables
+
+1. Pin main SHA, lockfile, toolchain and HAL source; inspect actual macro
+   expansions/types, classic ESP32 I2S DMA descriptor requirements,
+   burst configuration and any relevant silicon errata. Use classic ESP32
+   TRM and HAL sources, distinguishing I2S DMA from ESP32-S3 GDMA.
+   Document which alignments are mandatory versus merely hypothetical.
+2. Build the ordinary and diagnostics ELFs with the repository's existing
+   build profile; inspect symbol addresses, section alignment and map/
+   disassembly (e.g. Xtensa readelf -sW/-SW and nm -n). Record address
+   modulo 4/16/32/64 for the arena, all slots/halves/row starts, timing
+   storage, descriptors and representative PSRAM input. If symbols are
+   unavailable, add diagnostics-only address reporting. Record static
+   SRAM/IRAM and app-size impact. Do not infer 64-byte alignment from
+   a runtime check or a source attribute alone.
+3. If all relevant output bases are already 64-byte aligned, document
+   that fact; do not make a production change merely to add an attribute.
+   Assess whether the linker guarantee is stable across supported builds.
+   If a useful question remains, prepare a minimal diagnostics-only
+   benchmark and host tests, without modifying ordinary allocation or
+   public API. Prefer same-ELF offset views of an over-aligned, bounded
+   internal test arena, with enough slack for the largest offset.
+   Select actual residues representative of 4-, 16-, 32- and 64-byte
+   alignment, e.g. offsets 4, 16, 32, 0 from a verified 64-byte base,
+   only if legal under the verified HAL/hardware contract. Hold lengths,
+   descriptor topology, input alignment, memory region, code layout,
+   clock, PSRAM mapping and waveform bytes constant. Never construct
+   overlapping active DMA views; preserve static ownership, checked
+   stop, barriers, and buffer bounds. Test the arena range and row/slot
+   arithmetic, guards and byte-for-byte encoder output. No intentional
+   invalid descriptor or address tests on hardware.
+
+### Device experiment (deferred until available)
+
+Use #110/HIL where available and the existing panel-off gates. Start
+with CPU-only LUT4 encoding, then detached DMA with identical data and
+the existing routed logic-only path only if authorized by its documented
+gates. Bias, OE and SPV remain inactive. Do not run powered refreshes
+under this investigation. Keep the 240 MHz CPU, Normal single-core
+40 MHz PSRAM and 16 MHz nominal CL baseline; use the current build
+optimization settings unchanged. Keep I2S burst flags fixed initially;
+any burst-control question belongs in a separate experiment.
+
+Alternate/randomize legal alignment variants within the same ELF,
+repeat across fresh boots, include representative normal/inverted and
+high-entropy frames, and distinguish cold and warm cache conditions.
+Record actual addresses/residues, raw serial evidence, exact ELF/source/
+lock hashes, trial count, median/p95/max refill and DMA completion times,
+minimum producer margin, launch lateness, handoff, descriptor errors,
+pulse counts where available, and guard/output equivalence. Report
+CPU-only throughput separately from actual concurrent DMA refill.
+Run the baseline at each session to expose drift; measure enough trials
+to distinguish a small change from noise. Keep watchdog and interrupts
+under the supported policy; no relaxation of the 1,911 us producer
+window, 2,120 us slot cadence, timing checks or cleanup.
+
+### Decision
+
+A stricter alignment may increase refill headroom without changing
+full-frame latency, since scan cadence is fixed. The default outcome is
+documentation only, including a negative or inconclusive result. Adopt
+a stronger production alignment only in a separate reviewed PR if a
+reproducible, material worst-case improvement or a verified hardware
+requirement justifies it, without SRAM/IRAM or reliability regression.
+Do not claim a scan speedup from an isolated benchmark.
+
+References: [Tesserae parallel driver](https://github.com/dmellok/tesserae-device-firmware/blob/main/src/panel/drivers/parallel_epd_gray.c),
+[ESP32 Technical Reference Manual](https://www.espressif.com/sites/default/files/documentation/esp32_technical_reference_manual_en.pdf),
+[esp-hal DMA documentation](https://docs.rs/esp-hal/1.3.0/esp_hal/dma/),
+[prior performance evidence](performance.md) and [testing gates](testing.md).
+
 ## References
 
 - [Espressif ancillary crates](https://docs.espressif.com/projects/rust/book/introduction/ancillary-crates.html)
