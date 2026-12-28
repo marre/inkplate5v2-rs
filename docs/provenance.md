@@ -334,6 +334,28 @@ reads ([PGOOD supervision](pgood-supervision.md)).
 
 The restartable wait machines, refresh operation state machine, bounded worker/client storage and async display API were originally written for this repository under Apache-2.0. They compose and call the existing BSP power/optical/scan code rather than copying third-party code. `embedded_hal::delay::DelayNs` is an already pinned dependency; no new third-party source was copied or mechanically ported, and the Embassy example stays an integration adapter over the pinned runtime crates recorded above.
 
+## Typed PSRAM startup profiles and counted logic diagnostics (issue #138 promotion)
+
+Original Apache-2.0 implementation. The typed `PsramProfile` configuration
+uses the pinned esp-hal 1.3.0 public `PsramConfig`/`PsramCacheSpeed`/`PsramSize`/
+`PsramVaddrMode` interfaces (`PsramCacheF80mS80m` and `PsramCacheF80mS40m`);
+no HAL patch or shared-clock write is added. Readback verification reads the
+pinned PAC `SPI0`/`DPORT` fields reflecting that HAL startup configuration
+and cross-checks the HAL's own mapping semantics; ESP-IDF v5.4.2
+`components/esp_psram/esp32/esp_psram_impl_quad.c` was consulted as an
+Apache-2.0 behavior reference only for the cache-speed mode naming and
+dummy/command settings. The cadence schedules (80 MHz 60 us / 1440 us block /
+1649 us slot; 40 MHz 79.625 us / 1911 us / 2120 us with the same 209 us gap)
+come from this repository's issue #138 experimental evidence on the same
+board and retain the existing waveform, row stream and absolute guards. The
+diagnostics-only `PadCounters`/`PadCountReport` and counted logic mode use
+application-owned esp-hal PCNT units and the HAL's public frozen read-only
+input route; they add no pin ownership, raw register writes outside the PAC
+reads already described, or third-party code. The IRAM launch-target helper
+preserves the existing bounded spin bounds and uses the pinned HAL timer
+helper. No EPDPi, vendor or other restricted source, table or waveform data
+was imported.
+
 ## Explicit optical proof of concept
 
 Original Apache-2.0 composition of the existing BSP modules, MIT-derived

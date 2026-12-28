@@ -1,0 +1,47 @@
+ets Jul 29 2019 12:21:46
+
+rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+configsip: 0, SPIWP:0xee
+clk_drv:0x00,q_drv:0x00,d_drv:0x00,cs0_drv:0x00,hd_drv:0x00,wp_drv:0x00
+mode:DIO, clock div:2
+load:0x3fff0040,len:6072
+load:0x40078000,len:15776
+load:0x40080400,len:3920
+entry 0x40080638
+I (27) boot: ESP-IDF v6.1-829-g9a97f6c54ec 2nd stage bootloader
+I (28) boot: chip revision: v3.1
+I (28) boot.esp32: SPI Speed      : 40MHz
+I (29) boot.esp32: SPI Mode       : DIO
+I (33) boot.esp32: SPI Flash Size : 4MB
+I (37) boot: Partition Table:
+I (39) boot: ## Label            Usage          Type ST Offset   Length
+I (46) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (52) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (59) boot:  2 factory          factory app      00 00 00010000 003ee000
+I (65) boot:  3 ink_cfg          unknown          40 00 003fe000 00002000
+I (72) esp_image: segment 0: paddr=00010020 vaddr=3f400020 size=055c8h ( 21960) map
+I (87) esp_image: segment 1: paddr=000155f0 vaddr=3ffb0000 size=00b78h (  2936) load
+I (88) esp_image: segment 2: paddr=00016170 vaddr=40080000 size=05784h ( 22404) load
+I (103) esp_image: segment 3: paddr=0001b8fc vaddr=00000000 size=0471ch ( 18204) 
+I (110) esp_image: segment 4: paddr=00020020 vaddr=400d0020 size=35f0ch (220940) map
+I (192) boot: Loaded app from partition at offset 0x10000
+Inkplate 5 Gen 2 demo: no automatic panel refresh
+Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 left to HAL cache-livelock workaround
+Select supervision before initialize: INIT POLLED | INIT IRQ | INIT SHADOW (default IRQ after 2000 ms)
+Supervision selected: IRQ
+PSRAM profile: Normal40MHz; HAL request F80mS40m
+PSRAM capacity: 4194304 bytes
+PSRAM mode: Normal (single core only); profile Normal40MHz; HAL request F80mS40m
+PSRAM profile verified: Normal40MHz readback compatible; APP=false
+PSRAM full-capacity probe passed: 4194304 bytes, masks 0x55/0xaa + 4 address-sensitive rounds, APP=false
+Initialize: Ok(()); state=Idle
+Commands: STATUS | RECOVER | ARM REFRESH NORMAL | ARM REFRESH INVERT | ARM PROFILED NORMAL | ARM PROFILED INVERT | ARM LOGIC NORMAL | ARM LOGIC INVERT | ARM PGOOD FIXTURE
+Refresh: Ok(()); 2289637 us; state=Idle
+Digital shutdown verified
+Supervision: SupervisionReport { mode_irq: true, simple_scan: true, arm_successes: 1, disarms: 1, checkpoints: 9, input_checks: 0, line_checks: 44847, events: 0 }
+Transactions: TransactionProfile { total: 1087, power_up: 536, arm: 27, arm_us: 4217, rail_before: 0, setup: 116, spv: 116, rows: 0, settle: 0, rail_after: 24, disarm: 15, disarm_us: 2194, shutdown: 411 }
+Profile (us): total=2289513 power_up=93045 scan=1490073 shutdown=706395 valid=true
+Uniform: FrameProfile { frames: 49, rail_before_us: 0, setup_us: 23574, spv_us: 9479, rows_us: 850562, settle_us: 11478, rail_after_us: 302 }
+Image: FrameProfile { frames: 9, rail_before_us: 0, setup_us: 28631, spv_us: 3517, rows_us: 571807, settle_us: 2456, rail_after_us: 360 }
+Explicit cycle: frames=58 blocks=319 elapsed_us=1490072 max_refill_us=1499 max_late_us=1 min_margin_us=323 max_handoff_us=175 uniform_range_us=[18048, 18638] image_range_us=[66804, 68455]
+Refresh complete; board Idle and ready for another refresh

@@ -1,0 +1,12 @@
+[2026-12-28T08:18:21Z WARN ] Monitor options were provided, but `--monitor/-M` flag isn't set. These options will be ignored.
+[2026-12-28T08:18:21Z INFO ] Serial port: '/dev/ttyUSB0'
+[2026-12-28T08:18:21Z INFO ] Connecting...
+[2026-12-28T08:18:27Z INFO ] Using flash stub
+[2026-12-28T08:18:28Z WARN ] Setting baud rate higher than 115,200 can cause issues
+Chip type:         esp32 (revision v3.1)
+Crystal frequency: 40 MHz
+Flash size:        4MB
+Features:          WiFi, BT, Dual Core, 240MHz, VRef calibration in efuse, Coding Scheme None
+MAC address:       d0:ef:76:05:69:98
+App/part. size:    286,544/4,120,576 bytes, 6.95%
+[2026-12-28T08:18:33Z INFO ] Flashing has completed!

@@ -24,6 +24,18 @@ pub use board::{
     BoardInitError, BoardState, Display, Inkplate5V2, RecoveryOutcome, RefreshFailure,
 };
 
+#[allow(dead_code)]
+mod psram_profile;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub use psram_profile::{PsramProfile, PsramProfileError, VerifiedPsramProfile};
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+mod pad_counters;
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+pub use pad_counters::{PadCountReport, PadCounters};
+
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub use resources::BoardResources;
 
@@ -124,6 +136,9 @@ fn diagnostic_values_implement_defmt_format() {
     assert_format::<RefreshSummary>();
     assert_format::<Completion>();
     assert_format::<explicit_frame::cadence::CycleReport>();
+    assert_format::<psram_profile::PsramProfile>();
+    assert_format::<psram_profile::PsramProfileError>();
+    assert_format::<psram_profile::VerifiedPsramProfile>();
     assert_format::<power::fixture::PgoodFixtureReport>();
     assert_format::<power::supervision::SupervisionReport>();
     assert_format::<power::lifecycle::optical::ExplicitRefreshReport>();

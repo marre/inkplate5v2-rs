@@ -207,3 +207,42 @@ the 500 ms dwell, fault latching and no automatic retry; see
 ### 2026-12-27 — Configuration package separation
 
 Moved the existing storage library and its schema, host tests, revision guard and unchanged partition CSV to `crates/config-storage`; moved the two panel-off test binaries to `apps/config-demo` as consumers of the library. Kept the BSP dependency graph and root lockfile independent. The schema guard compares the old schema path when reviewing the move. No on-flash format, layout, HAL pin or hardware behavior change is intended; old evidence remains tied to its exact historical source/ELF. New build and hardware qualification must be reported separately.
+
+### 2026-12-27 — Issue #138 promotion: typed 80 MHz default / 40 MHz explicit PSRAM profiles (draft PR #140)
+
+Opened a clean production implementation from current main `ee503d4` in
+draft PR #140, preserving the full experiment on tag
+`archive/issue138-compact-native16` (`fa80bf1`) and PR #139. Source
+`7a30495`. Added typed `PsramProfile` (`Normal80MHz` default / `Normal40MHz`
+explicit rollback) using HAL `PsramConfig` (`F80mS80m`/`F80mS40m`, Normal,
+AutoDetect), read-only readback verification returning private
+`VerifiedPsramProfile`, `Inkplate5V2::new_with_profile`, and legacy `new`
+retaining the 40 MHz 79.625 us cadence. Selected measured conservative image
+schedules (80: 60 us, 1440 us block, 1649 us slot; 40: 79.625 us, 1911/2120
+us; unchanged 209 us gap, 16 MHz CL, two DMA slots, waveform, guards, power
+and containment). Added diagnostics-only counted logic checks with
+application-owned PCNT counters and refill distributions, and full-mapped
+4 MiB masks plus four address-sensitive boot rounds in blocking/Embassy
+examples. CI builds both profiles.
+Exact candidate ELFs (fresh builds, lock `53f8fff2…86e66`): blocking
+diagnostics 80 `a8305f59…55d06` / 40 `cf219faf…6cdd0`; ordinary and Embassy
+variants recorded in the evidence identity. Panel-off device results:
+3 cold boots/profile integrity/readback pass; 40/80 counted normal/invert
+logic pass with exact totals `CL=241920 SPH-low=230400 LE=720 D0=17280
+D1=0 mismatches=0`, 80 margin 333–334 us / max refill 1023 us / refill
+p50 1021 p95/p99 1023, 40 margin 324–325 us / max refill 1497 us / p50
+1494 p95/p99 1497; ordinary and Embassy boot integration pass; device
+restored to the 40 MHz rollback ELF. After separate operator authorization,
+powered normal/invert refreshes on exact 40/80 ELFs passed for blocking
+diagnostics (40 total 2,289,635–2,289,640 us / 80 2,157,064–2,157,095 us;
+image rows 571,807 → 444,666 us; margin 323–325 → 333 us; events 0),
+ordinary (2,296,835–2,296,840 → 2,164,530–2,164,541 us), Embassy compatibility
+(2,286,013–2,293,189 → 2,161,017–2,161,022 us) and async Embassy worker
+(2,295,903–2,295,916 → 2,163,239–2,163,242 us), all verified
+shutdown/Idle/Ready; the operator monitored the screen and confirmed all
+normal/inverted grayscale images correct. No scope/LA, analog rail or energy
+measurement is claimed. #91 qualified subset updated; unrelated profile/I2C
+work stays open. Inkpanel (#130) stays explicitly on the legacy 40 MHz path
+pending network-teardown/profile qualification; no settings/Web Serial
+change.
+[Evidence](docs/evidence/psram80-profile/README.md), [performance](docs/performance.md).
