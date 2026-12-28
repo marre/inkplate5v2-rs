@@ -1,0 +1,12 @@
+0.01 rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+0.804 IPTEST PANEL_OFF
+0.812 IP1	OK	Inkpanel	0.1.0	READ,SAVE,UPDATE,RESET,EXIT
+READ non-secret settings received (contents suppressed)
+0.839 IP1	OK
+READ non-secret settings received (contents suppressed)
+Non-secret fields verified, disabled, daily 06:00
+0.855 IP1	OK
+0.86 IPTEST SLEEP 5
+5.829 rst:0x5 (DEEPSLEEP_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+6.625 IPTEST TIMER RTC_OK
+sleep to reinitialization marker 5.766

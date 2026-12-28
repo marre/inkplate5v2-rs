@@ -52,7 +52,7 @@ async fn resolve(stack: Stack<'_>, host: &str) -> Result<IpAddress, Failure> {
         stack.dns_query(host, DnsQueryType::A),
     )
     .await
-    .map_err(|_| Failure::Timeout)?
+    .map_err(|_| Failure::DnsTimeout)?
     .map_err(|_| Failure::Dns)?;
     answer.first().copied().ok_or(Failure::Dns)
 }
@@ -116,7 +116,7 @@ async fn get<'a, 'b>(
     socket.set_timeout(Some(Duration::from_secs(10)));
     with_timeout(Duration::from_secs(6), socket.connect((ip, url.port)))
         .await
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|_| Failure::TcpTimeout)?
         .map_err(|_| Failure::Tcp)?;
     crate::tls::exchange(socket, clock, url, poll, frame, rest).await
 }
@@ -131,10 +131,10 @@ async fn fetch<'a, 'b>(
 ) -> Result<Option<Refresh<'a, 'b>>, Failure> {
     with_timeout(Duration::from_secs(10), stack.wait_config_up())
         .await
-        .map_err(|_| Failure::Timeout)?;
+        .map_err(|_| Failure::DhcpTimeout)?;
     let clock = with_timeout(Duration::from_secs(10), synchronize(stack))
         .await
-        .map_err(|_| Failure::Timeout)??;
+        .map_err(|_| Failure::TimeSyncTimeout)??;
     *time = Some(clock);
     let poll = Poll::new(record, &identity(settings));
     let url = Url::parse(&settings.origin).map_err(|_| Failure::Protocol)?;
@@ -192,7 +192,7 @@ pub async fn download<'a, 'b>(
         .map_err(|_| Failure::Wifi)?;
         let interface = Interface::try_station().ok_or(Failure::Wifi)?;
         let mut resources = StackResources::<4>::new();
-        let rng = Trng::try_new().map_err(|_| Failure::Wifi)?;
+        let rng = Trng::try_new().map_err(|_| Failure::Entropy)?;
         let seed = (u64::from(rng.random()) << 32) | u64::from(rng.random());
         drop(rng);
         let (stack, mut runner) = embassy_net::new(
@@ -203,8 +203,11 @@ pub async fn download<'a, 'b>(
         );
         with_timeout(Duration::from_secs(15), controller.connect_async())
             .await
-            .map_err(|_| Failure::Timeout)?
-            .map_err(|_| Failure::Wifi)?;
+            .map_err(|_| Failure::AssociationTimeout)?
+            .map_err(|error| match error {
+                esp_radio::wifi::ConnectionError::Failed(info) => Failure::Association(info.reason),
+                _ => Failure::Wifi,
+            })?;
         match select(
             fetch(stack, settings, record, frame, scratch, time),
             runner.run(),

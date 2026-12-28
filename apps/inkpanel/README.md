@@ -234,3 +234,35 @@ unchanged result. It cannot verify ESP32 radio behavior.
 ```sh
 INKPANEL_TEST_URL=https://marre.github.io/yesterink/latest.bin cargo test --locked --lib live_conditional_get -- --ignored
 ```
+
+## Panel-off device qualification
+
+Build the diagnostic separately from the production application. Both use
+the same output path, so archive the exact ELF before switching features.
+Run these commands from this directory after setting up the Xtensa environment.
+
+```sh
+cargo +esp build --locked --release --features panel-off --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+cp target/xtensa-esp32-none-elf/release/inkpanel target/panel-off.elf
+espflash save-image --chip esp32 --flash-size 4mb --partition-table ../../crates/config-storage/partitions-4m.csv target/panel-off.elf target/panel-off.bin
+sha256sum Cargo.lock target/panel-off.elf target/panel-off.bin
+```
+
+This build omits the refresh call and disables scheduled downloads even
+with an enabled profile. It runs BSP initialization and containment.
+After authorized app-only installation and reset, expect
+`IPTEST PANEL_OFF`. Use IP1 ENTER and READ within the boot window.
+EXIT or inactivity starts a five-second timer sleep. The device writes an
+IPR1 probe with an empty image identity, a test configuration hash and retry
+count 3 to RTC slow memory. Only an exact byte match on a timer wake after
+BSP initialization produces `IPTEST TIMER RTC_OK`. The next sleep uses
+the 24-hour maintenance timer. Reboot to start a new provisioning session.
+
+Only an explicit UPDATE with valid saved settings can start networking.
+`IPTEST FRAME_OK RADIO_OFF` indicates a fully received frame and the driver
+teardown check. The diagnostic discards the frame and never records it as
+displayed. This does not measure RF activity, physical rails or panel output.
+Stop on unexpected resets, faults or missing markers. A later installation
+of ordinary firmware can activate a saved enabled profile.
+
+See [panel-off hardware evidence](../../docs/evidence/inkpanel/README.md) for the initial IP1 and RTC qualification.

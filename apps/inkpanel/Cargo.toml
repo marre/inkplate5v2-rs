@@ -39,6 +39,7 @@ getrandom = { version="=0.4.4",features=["sys_rng"] }
 
 [features]
 device = []
+panel-off = ["device"]
 
 [[bin]]
 name = "inkpanel"

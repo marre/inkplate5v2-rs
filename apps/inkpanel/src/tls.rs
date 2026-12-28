@@ -21,12 +21,22 @@ use tests::TcpSocket;
 #[derive(Debug, Clone, Copy)]
 pub enum Failure {
     Wifi,
+    #[cfg(target_arch = "xtensa")]
+    Association(esp_radio::wifi::DisconnectReason),
+    Entropy,
     Time,
     Dns,
     Tcp,
     Tls,
     Protocol,
     Timeout,
+    AssociationTimeout,
+    DhcpTimeout,
+    TimeSyncTimeout,
+    DnsTimeout,
+    TcpTimeout,
+    HandshakeTimeout,
+    ReadTimeout,
     Radio,
 }
 
@@ -77,7 +87,7 @@ pub(crate) async fn exchange<'a, 'b>(
     loop {
         #[cfg(target_arch = "xtensa")]
         if !sent && started.elapsed() > Duration::from_secs(15) {
-            return Err(Failure::Timeout);
+            return Err(Failure::HandshakeTimeout);
         }
         let status = tls.process_tls_records(&mut incoming[..buffered]);
         let mut discard = status.discard;
@@ -132,7 +142,7 @@ pub(crate) async fn exchange<'a, 'b>(
                 socket.read(&mut incoming[buffered..]),
             )
             .await
-            .map_err(|_| Failure::Timeout)?
+            .map_err(|_| Failure::ReadTimeout)?
             .map_err(|_| Failure::Tcp)?;
             if n == 0 {
                 // A clean TCP FIN without close_notify is accepted only at

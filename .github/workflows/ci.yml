@@ -83,6 +83,8 @@ jobs:
           elf=target/xtensa-esp32-none-elf/release/inkpanel
           sha256sum Cargo.lock "$elf"
           readelf -W -l -S "$elf"
+          cargo build --locked --release --features panel-off --bin inkpanel --target xtensa-esp32-none-elf -Zbuild-std=core,alloc
+          sha256sum "$elf"
       - name: Check ESP32 library
         run: cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build ordinary demo and record baseline ELF layout
