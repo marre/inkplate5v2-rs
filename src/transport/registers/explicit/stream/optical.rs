@@ -26,8 +26,7 @@ use crate::{
         FusedPhase, PadBlockCounts, Plan, ROW_STREAM_BYTES, STAGED_BYTES,
         cadence::{
             BLOCK_ROWS, LaunchWait, ProgressWatch, TimingFault, UNIFORM_US, completion,
-            completion_with_budget,
-            launch_offsets, launch_wait, paced_count, spin_result,
+            completion_with_budget, launch_offsets, launch_wait, paced_count, spin_result,
         },
         encode_drive, initialize_tail, row_pad_counts,
         word::{WordKernel, WordTables},
