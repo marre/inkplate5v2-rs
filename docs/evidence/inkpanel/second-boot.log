@@ -1,0 +1,10 @@
+0.01 rst:0x1 (POWERON_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+0.804 IPTEST PANEL_OFF
+0.813 IP1	OK	Inkpanel	0.1.0	READ,SAVE,UPDATE,RESET,EXIT
+READ non-secret settings received (contents suppressed)
+Legacy generation 242 verified, disabled, daily 06:00, interval 60
+0.829 IP1	OK
+0.834 IPTEST SLEEP 5
+5.797 rst:0x5 (DEEPSLEEP_RESET),boot:0x12 (SPI_FAST_FLASH_BOOT)
+6.594 IPTEST TIMER RTC_OK
+sleep to reinitialization marker 5.76
