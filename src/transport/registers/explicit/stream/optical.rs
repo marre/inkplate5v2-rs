@@ -21,15 +21,15 @@ use crate::{
     Frame, HEIGHT, ROW_BYTES,
     dma_poll::PollError,
     explicit_frame::{
-        FusedPhase, Plan, ROW_STREAM_BYTES, STAGED_BYTES,
+        FusedPhase, PadBlockCounts, Plan, ROW_STREAM_BYTES, STAGED_BYTES,
         cadence::{
-            BLOCK_ROWS, LaunchWait, ProgressWatch, SLOT_US, completion, launch_offsets,
-            launch_wait, paced_count, spin_result,
+            BLOCK_ROWS, LaunchWait, ProgressWatch, TimingFault, UNIFORM_US, completion,
+            launch_offsets, launch_wait, paced_count, spin_result,
         },
-        encode_drive,
-        word::WordTables,
+        encode_drive, initialize_tail, row_pad_counts,
+        word::{WordKernel, WordTables},
     },
-    power::lifecycle::optical::ExplicitOpticalScan,
+    power::lifecycle::optical::{ExplicitOpticalScan, LogicPadProbe},
     refresh_plan::FrameStep,
     timing::Step,
     transport::{DetachedScan, OpticalStorage, ScanError, ScanSlot},
@@ -44,6 +44,29 @@ use esp_hal::{delay::Delay, dma::DmaDescriptor, peripherals::I2S1};
 const HALF: usize = BLOCK_ROWS / 2 * ROW_STREAM_BYTES;
 const SLOTS_BYTES: usize = 4 * HALF;
 const _: () = assert!(HEIGHT.is_multiple_of(BLOCK_ROWS) && BLOCK_ROWS.is_multiple_of(2));
+
+#[repr(align(4))]
+struct ExpectedRow([u8; ROW_STREAM_BYTES]);
+
+#[cfg_attr(target_arch = "xtensa", esp_hal::ram)]
+fn wait_launch_target(first: u64, target: u64) -> Result<u64, (TimingFault, u64)> {
+    let now = now_us();
+    let since = now.checked_sub(first).ok_or((TimingFault::Clock, 0))?;
+    if launch_wait(since, target).map_err(|why| (why, since))? == LaunchWait::Ready {
+        return Ok(now);
+    }
+    for _ in 0..100_000 {
+        let now = now_us();
+        let since = now.checked_sub(first).ok_or((TimingFault::Clock, 0))?;
+        if since >= target {
+            spin_result(since, target).map_err(|why| (why, since))?;
+            return Ok(now);
+        }
+        core::hint::spin_loop();
+    }
+    let actual = now_us().checked_sub(first).ok_or((TimingFault::Clock, 0))?;
+    Err((TimingFault::Handoff, actual))
+}
 
 #[repr(align(4))]
 struct IdleWord([u8; 4]);
@@ -139,7 +162,7 @@ impl DetachedScan<'_> {
         if arena_len < SLOTS_BYTES || descriptor_count < HEIGHT {
             return Err(explicit(TransferError::ExplicitStorage));
         }
-        prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
+        prepare_optical_timing(self.schedule).ok_or(explicit(TransferError::ExplicitStorage))?;
         self.verify_stopped().map_err(stopped)?;
         reset_stopped_cycles();
         self.optical_session_active = true;
@@ -287,7 +310,7 @@ impl DetachedScan<'_> {
                     )
                     .map_err(explicit)?;
                 }
-                let (timing_ptr, timing_bytes) = optical_timing();
+                let (timing_ptr, timing_bytes) = optical_timing(self.schedule);
                 slots[0]
                     .prepare_paced(BLOCK_ROWS, descriptors, timing_ptr, timing_bytes)
                     .map_err(explicit)?;
@@ -353,6 +376,7 @@ impl DetachedScan<'_> {
         frame_index: usize,
         cycle: &mut crate::explicit_frame::cadence::CycleReport,
         supervision: &mut dyn FnMut() -> bool,
+        mut probe: Option<&mut dyn LogicPadProbe>,
     ) -> Result<(), ScanError> {
         if !self.explicit_routed
             || self.ckv_direct
@@ -399,7 +423,7 @@ impl DetachedScan<'_> {
                         observed,
                     }));
                 }
-                completion(complete, false).map_err(|reason| {
+                completion(complete, UNIFORM_US).map_err(|reason| {
                     explicit(TransferError::CycleTiming {
                         frame: frame_index,
                         block: 0,
@@ -426,12 +450,32 @@ impl DetachedScan<'_> {
                 let (al, ar) = a.split_at_mut(HALF);
                 let (bl, br) = b.split_at_mut(HALF);
                 let mut slots = [Slot::new(al, ar), Slot::new(bl, br)];
-                let (timing_ptr, timing_bytes) = optical_timing();
+                let schedule = self.schedule;
+                let (timing_ptr, timing_bytes) = optical_timing(schedule);
                 let count =
                     paced_count(BLOCK_ROWS).ok_or(explicit(TransferError::ExplicitStorage))?;
                 let blocks = HEIGHT / BLOCK_ROWS;
+                let expected_blocks = if probe.is_some() {
+                    let mut expected = [PadBlockCounts::default(); HEIGHT / BLOCK_ROWS];
+                    let mut row = ExpectedRow([0; ROW_STREAM_BYTES]);
+                    initialize_tail(&mut row.0);
+                    for (block, expected_block) in expected.iter_mut().enumerate() {
+                        let mut counts = PadBlockCounts::default();
+                        for row_index in block * BLOCK_ROWS..(block + 1) * BLOCK_ROWS {
+                            WordKernel::Positioned4
+                                .fill(&phase, tables, &source[row_index], &mut row.0)
+                                .ok_or(explicit(TransferError::ExplicitEncoding))?;
+                            counts.add(row_pad_counts(&row.0));
+                        }
+                        *expected_block = counts;
+                    }
+                    Some(expected)
+                } else {
+                    None
+                };
                 let mut origin = None;
                 let mut last_stop = None;
+                let mut target = 0u64;
                 for block in 0..blocks {
                     if supervision() {
                         return Err(explicit(TransferError::SupervisionEvent));
@@ -459,7 +503,9 @@ impl DetachedScan<'_> {
                             .map_err(explicit)?
                     };
                     let expected = base.wrapping_add(count - 1) as u32;
-                    let target = block as u64 * SLOT_US;
+                    if let Some(probe) = probe.as_deref_mut() {
+                        probe.begin_block();
+                    }
                     let launch = self
                         .start_checked_with(
                             descriptor,
@@ -467,32 +513,8 @@ impl DetachedScan<'_> {
                                 let Some(first) = origin else {
                                     return Ok(now_us());
                                 };
-                                let now = now_us();
-                                let since = now.checked_sub(first).ok_or_else(|| {
-                                    fault(crate::explicit_frame::cadence::TimingFault::Clock, 0)
-                                })?;
-                                if launch_wait(since, target).map_err(|why| fault(why, since))?
-                                    == LaunchWait::Ready
-                                {
-                                    return Ok(now);
-                                }
-                                for _ in 0..100_000 {
-                                    let now = now_us();
-                                    let since = now.checked_sub(first).ok_or_else(|| {
-                                        fault(crate::explicit_frame::cadence::TimingFault::Clock, 0)
-                                    })?;
-                                    if since >= target {
-                                        spin_result(since, target)
-                                            .map_err(|why| fault(why, since))?;
-                                        return Ok(now);
-                                    }
-                                    core::hint::spin_loop();
-                                }
-                                let actual = elapsed(first)?;
-                                Err(fault(
-                                    crate::explicit_frame::cadence::TimingFault::Handoff,
-                                    actual,
-                                ))
+                                wait_launch_target(first, target)
+                                    .map_err(|(why, us)| fault(why, us))
                             },
                             |start| {
                                 if let (Some(first), Some(stop)) = (origin, last_stop) {
@@ -516,10 +538,11 @@ impl DetachedScan<'_> {
                         regs.int_raw().read().bits(),
                         regs.state().read().bits(),
                     );
-                    let mut progress = ProgressWatch::new(launched.current);
+                    let mut progress = ProgressWatch::new(launched.current, schedule.block_us);
                     if block + 1 < blocks {
                         let begin = now_us();
-                        if block != 0 || phase_index != 0 {
+                        let filled = block != 0 || phase_index != 0;
+                        if filled {
                             fill(
                                 inactive,
                                 &source[(block + 1) * BLOCK_ROWS..(block + 2) * BLOCK_ROWS],
@@ -530,6 +553,9 @@ impl DetachedScan<'_> {
                         }
                         let refill_us = elapsed(begin).map_err(explicit)?;
                         cycle.max_refill_us = cycle.max_refill_us.max(refill_us);
+                        if filled && let Some(probe) = probe.as_deref_mut() {
+                            probe.record_refill(refill_us);
+                        }
                         let raw = regs.int_raw().read();
                         if raw.out_dscr_err().bit_is_set() {
                             return Err(explicit(TransferError::Poll(PollError::Descriptor)));
@@ -565,6 +591,16 @@ impl DetachedScan<'_> {
                             supervision,
                         )
                         .map_err(explicit)?;
+                    if let Some(probe) = probe.as_deref_mut() {
+                        let expected_pads = expected_blocks
+                            .as_ref()
+                            .and_then(|blocks| blocks.get(block))
+                            .copied()
+                            .ok_or(explicit(TransferError::PadCounts))?;
+                        if !probe.end_block(expected_pads) {
+                            return Err(explicit(TransferError::PadCounts));
+                        }
+                    }
                     last_stop = Some(now_us());
                     let observed = I2S1::regs().out_eof_des_addr().read().bits();
                     if observed != expected {
@@ -573,9 +609,17 @@ impl DetachedScan<'_> {
                             observed,
                         }));
                     }
-                    completion(complete, true)
+                    completion(complete, schedule.block_us)
                         .map_err(|reason| explicit(fault(reason, complete)))?;
                     cycle.blocks += 1;
+                    target = target.checked_add(schedule.slot_us).ok_or_else(|| {
+                        explicit(TransferError::CycleTiming {
+                            frame: frame_index,
+                            block,
+                            reason: crate::explicit_frame::cadence::TimingFault::Clock,
+                            us: target,
+                        })
+                    })?;
                 }
                 self.state = crate::transport::TransferState::Ready;
                 Ok(())
@@ -625,8 +669,8 @@ impl DetachedScan<'_> {
         for slot in &mut slots {
             slot.initialize().map_err(explicit)?;
         }
-        prepare_optical_timing().ok_or(explicit(TransferError::ExplicitStorage))?;
-        let (timing_ptr, timing_bytes) = optical_timing();
+        prepare_optical_timing(self.schedule).ok_or(explicit(TransferError::ExplicitStorage))?;
+        let (timing_ptr, timing_bytes) = optical_timing(self.schedule);
         let expected = base.wrapping_add(count - 1) as u32;
         self.state = crate::transport::TransferState::Faulted;
         let mut emitted = 0u32;
@@ -694,7 +738,7 @@ impl DetachedScan<'_> {
                             observed,
                         }));
                     }
-                    completion(complete, true).map_err(|reason| {
+                    completion(complete, self.schedule.block_us).map_err(|reason| {
                         explicit(TransferError::CycleTiming {
                             frame: 0,
                             block,
@@ -769,9 +813,18 @@ impl ExplicitOpticalScan for ScanSlot<'_> {
         frame_index: usize,
         cycle: &mut crate::explicit_frame::cadence::CycleReport,
         supervision: &mut dyn FnMut() -> bool,
+        probe: Option<&mut dyn LogicPadProbe>,
     ) -> Result<(), ScanError> {
         self.active()?
-            .optical_run_rows_scan(frame, step, frame_index, cycle, supervision)
+            .optical_run_rows_scan(frame, step, frame_index, cycle, supervision, probe)
+    }
+
+    #[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+    fn optical_attach_pad_counters(
+        &mut self,
+        counters: &mut crate::PadCounters<'_>,
+    ) -> Result<(), ScanError> {
+        self.active()?.attach_pad_counters(counters)
     }
 
     #[cfg(feature = "diagnostics")]

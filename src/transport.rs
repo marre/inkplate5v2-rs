@@ -5,7 +5,10 @@
 //! The HAL keeps responsibility for peripheral and clock guards. Real panel
 //! pins are never handed to its eager parallel-output constructor.
 
-use crate::resources::{BoardResources, PgoodInterruptResources};
+use crate::{
+    explicit_frame::cadence::ImageSchedule,
+    resources::{BoardResources, PgoodInterruptResources},
+};
 use esp_hal::{
     Blocking,
     gpio::{AnyPin, Flex, NoPin, OutputConfig, Pin},
@@ -31,9 +34,13 @@ pub(crate) struct PendingScan<'d> {
     le: GPIO2<'d>,
     ckv: GPIO32<'d>,
     sph: GPIO33<'d>,
+    schedule: ImageSchedule,
 }
 
-pub(crate) fn split<'d>(resources: BoardResources<'d>) -> (BusResources<'d>, PendingScan<'d>) {
+pub(crate) fn split<'d>(
+    resources: BoardResources<'d>,
+    schedule: ImageSchedule,
+) -> (BusResources<'d>, PendingScan<'d>) {
     let bus = BusResources {
         i2c: resources.i2c,
         sda: resources.sda,
@@ -57,6 +64,7 @@ pub(crate) fn split<'d>(resources: BoardResources<'d>) -> (BusResources<'d>, Pen
         le: resources.le,
         ckv: resources.ckv,
         sph: resources.sph,
+        schedule,
     };
     (bus, scan)
 }
@@ -112,6 +120,7 @@ pub(crate) struct DetachedScan<'d> {
     optical_storage: Option<OpticalStorage>,
     optical_session_active: bool,
     ckv_direct: bool,
+    schedule: ImageSchedule,
 }
 
 impl<'d> PendingScan<'d> {
@@ -142,6 +151,7 @@ impl<'d> PendingScan<'d> {
             optical_storage: None,
             optical_session_active: false,
             ckv_direct: false,
+            schedule: self.schedule,
         }
     }
 }
@@ -206,6 +216,26 @@ impl<'d> ScanSlot<'d> {
 
     fn active(&mut self) -> Result<&mut DetachedScan<'d>, ScanError> {
         self.active.as_mut().ok_or(ScanError::NotPrepared)
+    }
+}
+
+#[cfg(all(feature = "diagnostics", target_arch = "xtensa"))]
+impl DetachedScan<'_> {
+    pub(crate) fn attach_pad_counters(
+        &mut self,
+        counters: &mut crate::PadCounters<'_>,
+    ) -> Result<(), ScanError> {
+        if self.state != TransferState::Ready || !self.explicit_routed || self.dma_pending {
+            return Err(ScanError::NotPrepared);
+        }
+        counters.attach_inputs(
+            self.pins.cl.peripheral_input(),
+            self.pins.sph.peripheral_input(),
+            self.pins.le.peripheral_input(),
+            self.pins.data[0].peripheral_input(),
+            self.pins.data[1].peripheral_input(),
+        );
+        Ok(())
     }
 }
 

@@ -39,6 +39,7 @@ cargo test --lib --tests --features diagnostics
 cargo check --lib --features esp32 --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features demo --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+INKPLATE_PSRAM_40MHZ=1 CARGO_TARGET_DIR=target/psram40 cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example embassy_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example embassy_demo --features embassy,diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
 cargo build --release --example embassy_async_demo --features embassy --target xtensa-esp32-none-elf -Zbuild-std=core
@@ -46,8 +47,10 @@ cargo build --release --example embassy_async_demo --features embassy --target x
 
 Host coverage includes exhaustive waveform/encoder mapping, independent
 packer/lane histogram on the native chart, framebuffer layout and drawing,
-53-frame plan, pacing/launch-window/progress-watchdog contracts, DMA poll
-bounds, power inspection/ramp/standby/discharge/recovery failure injection,
+53-frame plan, per-profile image schedule selection (80 MHz 1440/1649 us and
+40 MHz 1911/2120 us, both leaving the 209 us gap), startup PSRAM readback
+decoding/fail-closed mismatch tests, pacing/launch-window/progress-watchdog
+contracts, DMA poll bounds, power inspection/ramp/standby/discharge/recovery failure injection,
 explicit refresh/session/end-session failure paths, SPV transaction order and
 configuration-failure injection, chart coverage/inversion, and the expander
 owner/supervision matrix: desired/confirmed/observed invalidation, masked
@@ -164,20 +167,36 @@ The cancellation-safe async API/Embassy adapter was delivered in #105; see below
 1. Record source commit, clean archive of the release ELF/Cargo.lock and tool
    versions; confirm flash backup and ROM recovery. Diagnose `arm`/panel power
    isolation and stop conditions before flashing.
-2. Flash the diagnostics build for logic checks. At the boot prompt select
-   `INIT IRQ` (normal simple IRQ path), `INIT POLLED` (retained polling), or
-   `INIT SHADOW` (archived shadow comparison); if nothing is received within
-   2,000 ms it defaults to normal IRQ. Selection happens before
-   initialization/refresh and cannot be changed live. Boot must print
-   `Initialize: Ok(()); state=Idle`, 4 MiB PSRAM Normal 40 MHz
-   single-core, and both 460,800-byte PSRAM probes with `APP=false`.
+2. Flash the diagnostics build for logic checks with
+   `--partition-table crates/config-storage/partitions-4m.csv`, after
+   verifying the live layout/fit and backup. Default example builds request
+   `Normal80MHz` (`PsramCacheF80mS80m`); build with
+   `INKPLATE_PSRAM_40MHZ=1 CARGO_TARGET_DIR=target/psram40` for the explicit
+   40 MHz rollback ELF (`Normal40MHz`, `PsramCacheF80mS40m`). At the boot
+   prompt select `INIT IRQ` (normal simple IRQ path), `INIT POLLED` (retained
+   polling), or `INIT SHADOW` (archived shadow comparison); if nothing is
+   received within 2,000 ms it defaults to normal IRQ. Selection happens
+   before initialization/refresh and cannot be changed live. Boot must print
+   the selected `PSRAM profile` and HAL request, `PSRAM capacity: 4194304
+   bytes`, `PSRAM profile verified: ... readback compatible; APP=false`,
+   `PSRAM full-capacity probe passed: 4194304 bytes, masks 0x55/0xaa + 4
+   address-sensitive rounds, APP=false`, and `Initialize: Ok(()); state=Idle`.
 3. From Idle, send `STATUS`, then exactly one `ARM LOGIC NORMAL` on a fresh
    boot. Require `Logic check: Ok(...)`, masks `idle=0x02`, `begin=0x02`,
    `vertical=0x0a`, `handover=0x0a`, `rows=0x02`, `second_begin=0x02`,
-   30 blocks, positive refill/late/margin/handoff values, terminal
-   `state=Faulted`, and no bias/OE/SPV request. Reset for a separate fresh
-   boot and run `ARM LOGIC INVERT` with the same checks. A logic failure is
-   terminal; stop and inspect.
+   30 blocks, positive refill/late/margin/handoff values consistent with the
+   selected cadence (80 MHz default ~1,023 us max refill / ~329-334 us
+   margin; 40 MHz explicit ~1,497 us / ~324 us), terminal `state=Faulted`,
+   and no bias/OE/SPV request. The diagnostics `ARM LOGIC` command uses
+   `explicit_logic_check_counted`, so require `Pad counts:` with
+   `blocks=30`, `rows=720`, exact `cl=241920`, `sph_low=230400`, `le=720`,
+   D0/D1 totals matching `expected_*`, `mismatches=0`, discarded no-fill
+   sample (`refill_samples=28`, 80 MHz p50/p95/p99 ~1021/1023/1023 us,
+   40 MHz ~1494/1497/1497 us), and terminal Faulted. Reset for a separate
+   fresh boot and run `ARM LOGIC INVERT` with the same checks. Repeat the
+   boot/logic check for the explicit 40 MHz rollback ELF and confirm the
+   slower cadence is selected; a 40 MHz caller must never observe the 60 us
+   schedule. A logic failure is terminal; stop and inspect.
 3a. Panel-off P1.7 fixture: fresh boot, select `INIT IRQ`, `STATUS` Idle,
    then `ARM PGOOD FIXTURE`. Require `Ok(PgoodFixtureReport ...)` with
    status before input `[0, 128]`, expected input bit, status after `[0, 0]`,
@@ -185,18 +204,23 @@ The cancellation-safe async API/Embassy adapter was delivered in #105; see below
    restoration and `transport_aborted`/`transport_event_observed`/
    `cleanup_verified` true, terminal `state=Faulted`. This never requests
    panel bias/OE/GMODE/SPV; stop on any failure. Reset before any powered run.
-4. For powered validation, boot fresh, select the mode before initialize
-   (`INIT POLLED` for retained polling or `INIT IRQ` for the normal simple
-   path; diagnostics `INIT SHADOW` is comparison-only), and confirm
-   `STATUS: Idle`. On the diagnostics ELF, send `ARM PROFILED NORMAL`, then
-   `ARM PROFILED INVERT`, then `ARM PROFILED NORMAL` again on the same boot
-   with `STATUS` Idle between commands; repeat with the other mode on a
-   separate fresh boot for a controlled A/B. On the ordinary ELF, send
-   `ARM REFRESH NORMAL` then `ARM REFRESH INVERT`. Require `Refresh: Ok`,
-   `Digital shutdown verified`, `Refresh complete; board Idle`, no
-   reset/fault, and unchanged benign scheduling margins. Check the visible
-   chart and inverse; record timings, frame groups, margins, transactions and
-   shutdown.
+4. For powered validation, obtain separate operator authorization; this
+   document and the profile-verification work do not authorize panel power.
+   Boot fresh, select the mode before initialize (`INIT POLLED` for retained
+   polling or `INIT IRQ` for the normal simple path; diagnostics `INIT
+   SHADOW` is comparison-only), and confirm `STATUS: Idle`. On the
+   diagnostics ELF, send `ARM PROFILED NORMAL`, then `ARM PROFILED INVERT`,
+   then `ARM PROFILED NORMAL` again on the same boot with `STATUS` Idle
+   between commands; repeat with the other mode on a separate fresh boot for
+   a controlled A/B. On the ordinary ELF, send `ARM REFRESH NORMAL` then
+   `ARM REFRESH INVERT`. Require `Refresh: Ok`, `Digital shutdown verified`,
+   `Refresh complete; board Idle`, no reset/fault, and unchanged benign
+   scheduling margins. Check the visible chart and inverse; record timings,
+   frame groups, margins, transactions and shutdown. The 80 MHz default
+   changes CKV-low dwell and requires separate normal/invert and
+   representative grayscale optical qualification (and #91 operating-profile
+   qualification) before promotion; a failed or pending optical gate leaves
+   the profile draft/40 MHz rollback.
 5. On any failure/uncertain shutdown, stop, retain the primary/cleanup log,
    attempt `RECOVER` only if safe, and do not retry the powered command
    without a fresh reset/boot and authorization.
@@ -296,9 +320,16 @@ physical/async/analog gates (#85) are unchanged
 
 ## Limitations and gates
 
-No oscilloscope or logic analyzer is available; digital PGOOD/PMIC and
-expander checks are not analog rail or pulse-width measurements. The ED052TC4
-XSTL hold upper bound remains unresolved ([panel timing](panel-timing.md)).
+No oscilloscope or logic analyzer is available; digital PGOOD/PMIC,
+expander and PCNT-style logic checks are not analog rail or pulse-width
+measurements. The ED052TC4 XSTL hold upper bound remains unresolved
+([panel timing](panel-timing.md)). The 80 MHz default profile changes
+CKV-low dwell and has no powered/optical qualification yet; issue #91 owns
+production profile qualification. Board/module scope is the specified
+WROVER-E (4 MiB mapped Normal window); physical PSRAM ID, voltage/temperature
+limits, long-duration stability and energy per refresh (no suitable
+instrumentation) remain unqualified. The application owns PSRAM startup;
+the BSP verifies readback and never writes shared clocks.
 The 30 s RTC watchdog is not fed inside refresh. Panel-off expiration was
 verified in [RTC watchdog evidence](evidence/rwdt-expiration/README.md):
 feeding for 35 s did not reset, and 30.066 s after feeding stopped the ROM

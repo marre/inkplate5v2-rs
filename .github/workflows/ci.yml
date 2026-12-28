@@ -94,6 +94,11 @@ jobs:
           readelf -W -l -S "$elf"
       - name: Build diagnostics demo
         run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
+      - name: Build explicit 40 MHz rollback diagnostics demo
+        env:
+          INKPLATE_PSRAM_40MHZ: "1"
+          CARGO_TARGET_DIR: target/psram40
+        run: cargo build --release --example demo --features diagnostics --target xtensa-esp32-none-elf -Zbuild-std=core
       - name: Build opt-in HIL diagnostics demo (compile only)
         env:
           INKPLATE_HIL_SOURCE: ${{ github.sha }}

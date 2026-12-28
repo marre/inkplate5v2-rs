@@ -5,6 +5,9 @@
 #[path = "demo/pattern.rs"]
 mod pattern;
 
+#[path = "demo/startup.rs"]
+mod startup;
+
 use core::{
     fmt::Write,
     panic::PanicInfo,
@@ -17,7 +20,7 @@ use esp_hal::{
     clock::CpuClock,
     delay::Delay,
     main,
-    psram::{Psram, PsramConfig, PsramVaddrMode},
+    psram::Psram,
     rtc_cntl::{Rtc, RwdtStage, RwdtStageAction},
     time::Duration,
     timer::timg::TimerGroup,
@@ -144,12 +147,6 @@ fn wait_snapshot() -> ([u32; WAIT_PHASE_COUNT], [u32; WAIT_PHASE_COUNT]) {
     (counts, total)
 }
 
-fn probe(bytes: &mut [u8], mask: u8) -> bool {
-    bytes.fill(mask);
-    core::hint::black_box(&*bytes);
-    bytes.iter().all(|&byte| byte == mask)
-}
-
 fn print_waits(serial: &mut Uart<'_, esp_hal::Blocking>) {
     for index in 0..WAIT_PHASE_COUNT {
         let count = WAIT_COUNTS[index].load(Ordering::Relaxed);
@@ -197,6 +194,70 @@ async fn main(spawner: Spawner) {
         "Watchdog: RTC WDT 30 s stage0 ResetSystem; TIMG1 WDT left to HAL cache-livelock workaround"
     );
 
+    let psram_profile = startup::profile();
+    let _ = writeln!(
+        serial,
+        "PSRAM profile: {:?}; HAL request {}",
+        psram_profile,
+        startup::hal_request(psram_profile)
+    );
+    let psram = Psram::new(p.PSRAM, psram_profile.config());
+    let (ptr, capacity) = psram.raw_parts();
+    let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
+    let _ = writeln!(
+        serial,
+        "PSRAM mode: Normal (single core only); profile {:?}; HAL request {}",
+        psram_profile,
+        startup::hal_request(psram_profile)
+    );
+    const REQUIRED_PSRAM_BYTES: usize = 4 * 1024 * 1024;
+    if ptr.is_null() || capacity != REQUIRED_PSRAM_BYTES {
+        let _ = writeln!(serial, "ERROR: insufficient PSRAM");
+        loop {
+            rtc.rwdt.feed();
+            Timer::after(EmbassyDuration::from_millis(100)).await;
+        }
+    }
+    let verified = match psram_profile.verify() {
+        Ok(verified) => verified,
+        Err(error) => {
+            let _ = writeln!(
+                serial,
+                "ERROR: PSRAM profile verification failed: {error:?}"
+            );
+            loop {
+                rtc.rwdt.feed();
+                Timer::after(EmbassyDuration::from_millis(100)).await;
+            }
+        }
+    };
+    let _ = writeln!(
+        serial,
+        "PSRAM profile verified: {:?} readback compatible; APP=false",
+        psram_profile
+    );
+    {
+        // SAFETY: full mapped capacity checked above. This program exclusively
+        // owns PSRAM, installs no allocator, and the borrow ends before the
+        // framebuffer borrow below.
+        let full_region: &'static mut [u8] =
+            unsafe { core::slice::from_raw_parts_mut(ptr, capacity) };
+        rtc.rwdt.feed();
+        let passed = startup::probe_full(full_region);
+        rtc.rwdt.feed();
+        if !passed {
+            let _ = writeln!(serial, "PSRAM full-capacity probe failed");
+            loop {
+                rtc.rwdt.feed();
+                Timer::after(EmbassyDuration::from_millis(100)).await;
+            }
+        }
+        let _ = writeln!(
+            serial,
+            "PSRAM full-capacity probe passed: {capacity} bytes, masks 0x55/0xaa + 4 address-sensitive rounds, APP=false"
+        );
+    }
+
     let resources = BoardResources {
         i2c: p.I2C0,
         sda: p.GPIO21,
@@ -220,7 +281,7 @@ async fn main(spawner: Spawner) {
             pin: p.GPIO34,
         }),
     };
-    let mut board = Inkplate5V2::new(resources);
+    let mut board = Inkplate5V2::new_with_profile(resources, verified);
     let result = board.initialize();
     let _ = writeln!(serial, "Initialize: {result:?}; state={:?}", board.state());
     rtc.rwdt.feed();
@@ -235,43 +296,9 @@ async fn main(spawner: Spawner) {
         }
     }
 
-    let psram = Psram::new(
-        p.PSRAM,
-        PsramConfig {
-            psram_vaddr_mode: PsramVaddrMode::Normal,
-            ..Default::default()
-        },
-    );
-    let (ptr, capacity) = psram.raw_parts();
-    let _ = writeln!(serial, "PSRAM capacity: {capacity} bytes");
-    let _ = writeln!(
-        serial,
-        "PSRAM mode: Normal (single core only); HAL request F80mS40m"
-    );
-    if ptr.is_null() || capacity < FRAME_BYTES {
-        let _ = writeln!(serial, "ERROR: insufficient PSRAM");
-        loop {
-            rtc.rwdt.feed();
-            Timer::after(EmbassyDuration::from_millis(100)).await;
-        }
-    }
-    // SAFETY: capacity checked above. This program exclusively owns PSRAM,
+    // SAFETY: full capacity checked above. This program exclusively owns PSRAM,
     // installs no allocator and uses only this checked region for the image.
     let region: &'static mut [u8] = unsafe { core::slice::from_raw_parts_mut(ptr, FRAME_BYTES) };
-    for mask in [0x55, 0xaa] {
-        if !probe(region, mask) {
-            let _ = writeln!(serial, "PSRAM probe failed: mask {mask}");
-            loop {
-                rtc.rwdt.feed();
-                Timer::after(EmbassyDuration::from_millis(100)).await;
-            }
-        }
-        let _ = writeln!(
-            serial,
-            "PSRAM probe passed: {} bytes, mask {mask}, APP=false",
-            FRAME_BYTES
-        );
-    }
     let framebuffer = Framebuffer::new(region).unwrap();
 
     let worker = match DisplayWorker::new(board, &DISPLAY_SHARED) {
