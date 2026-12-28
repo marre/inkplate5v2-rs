@@ -1,0 +1,133 @@
+Issue #138 production promotion: typed 80 MHz default / 40 MHz explicit PSRAM profiles
+source_commit=7a30495a7db94a0869b0e4b3caf0edc948d75a1f
+docs_evidence_branch=feature/138-psram80-profile
+base_main=ee503d4e10558ee658af6c18aa7a9b0017f8a41e
+toolchain_xtensa=rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+toolchain_host=rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo_host=cargo 1.100.1 (3acc79c0c 2026-11-05)
+espflash=espflash 4.7.0
+cargo_lock_sha256=53f8fff2259a256fd16c07c9546d4c08cca3f89f232751063a795650cba86e66
+board=ESP32 revision v3.1, 40 MHz crystal, 4 MB flash, 240 MHz CPU, dual-core/WiFi/BT features, MAC d0:ef:76:05:69:98
+module_scope=Inkplate 5 Gen 2 board specification identifies WROVER-E N4R8; pinned HAL AutoDetect mapped/probed 4194304 B Normal window; physical PSRAM ID, voltage/temperature limits and energy-per-refresh are not measured
+pre_change_live_partition=nvs 0x9000/0x6000; phy_init 0xf000/0x1000; factory 0x10000/0x3f0000 (stock layout)
+full_flash_backup_sha256=0db97262b18310f3a027a7121d0611fd10f3edb947677e29378d699db0c25cc6 (scratch copy, not committed; 4194304 B)
+flash_partition_table=crates/config-storage/partitions-4m.csv sha256=aa4f4e59b07bc66a54009d70e68bfbc0c7d04e9fa0a80ec463269414c9581a44
+flash_command=espflash flash --port /dev/ttyUSB0 --baud 460800 --non-interactive --skip-update-check --partition-table crates/config-storage/partitions-4m.csv <ELF>
+build_command_base=. "$HOME/export-esp.sh"; cargo +esp build --release --example <example> --features <features> --target xtensa-esp32-none-elf -Zbuild-std=core
+build_command_40=INKPLATE_PSRAM_40MHZ=1 CARGO_TARGET_DIR=target/psram40-final <base command>
+build_command_80=CARGO_TARGET_DIR=target/psram80-final <base command>
+expected_readback_80=SPI0.date high bits31/30 clear; SPI0.clock=0x80000000; SPI0.cache_sctrl sram_dummy_cyclelen=7; SPI0.sram_drd_cmd bitlen=7/value=0xEB; DPORT pro/app dram_hl/split clear (Normal)
+expected_readback_40=SPI0.date bit31=1 bit30=0; SPI0.clock=0x00001001; SPI0.cache_sctrl sram_dummy_cyclelen=6; DPORT pro/app dram_hl/split clear (Normal)
+raw_readback_crosscheck_source=7a654193c036130481c1e424fe5ac4c8e8af8da2 archived evidence/compact-native16/psram80 logs: 40 date=0x81604270 clock=0x1001 cache_sctrl=0x15c18834; 80 date=0x01604270 clock=0x80000000 cache_sctrl=0x15c1c834; DPORT=0x28/0x20 both; candidate verify() returned readback compatible on every boot
+pr=140 (draft, feature/138-psram80-profile; experimental archive PR #139 / tag archive/issue138-compact-native16)
+flash_app_sizes=blocking diagnostics 286592 B (80) / 286544 B (40); ordinary 277040 B / 277264 B; Embassy diagnostics 296192 B / 296080 B; all fit 4,120,576 B reduced factory
+elf_hashes_see=logs/elf-sha256.txt
+--- prod-demo80 ---
+ 265087	   3192	 193672	 461951	  70c7f	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/prod-demo80.elf
+  [ 2] .rwtext           PROGBITS        40080400 008400 00536c 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb0b78 007b78 016024 00  WA  0   0  4
+  [12] .text             PROGBITS        400d0020 00e020 035f33 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 043f54 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 043f54 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 043f54 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 043f54 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc6b9c 007b78 019464 00  WA  0   0  4
+40084f08 00000082 t _RNvNtNtNtNtCsbeCHJpu7OMe_11inkplate5v29transport9registers8explicit6stream4fill
+400850a4 00000052 t _RNvMs_NtNtCsbeCHJpu7OMe_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085184 000001eb t _RNvNtNtNtNtNtCsbeCHJpu7OMe_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+400853b4 0000010f t _RNvXs_NtCsbeCHJpu7OMe_11inkplate5v212pad_countersNtB4_11PadCountersNtNtNtNtB6_5power9lifecycle7optical13LogicPadProbe9end_block
+--- prod-demo40 ---
+ 265047	   3192	 193672	 461911	  70c57	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/prod-demo40.elf
+  [ 2] .rwtext           PROGBITS        40080400 008400 00536c 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb0b78 007b78 016024 00  WA  0   0  4
+  [12] .text             PROGBITS        400d0020 00e020 035f0b 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 043f2c 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 043f2c 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 043f2c 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 043f2c 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc6b9c 007b78 019464 00  WA  0   0  4
+40084f08 00000082 t _RNvNtNtNtNtCsbeCHJpu7OMe_11inkplate5v29transport9registers8explicit6stream4fill
+400850a4 00000052 t _RNvMs_NtNtCsbeCHJpu7OMe_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085184 000001eb t _RNvNtNtNtNtNtCsbeCHJpu7OMe_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+400853b4 0000010f t _RNvXs_NtCsbeCHJpu7OMe_11inkplate5v212pad_countersNtB4_11PadCountersNtNtNtNtB6_5power9lifecycle7optical13LogicPadProbe9end_block
+--- ordinary-demo80 ---
+ 246895	   2040	 194824	 443759	  6c56f	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/ordinary-demo80.elf
+  [ 2] .rwtext           PROGBITS        40080400 006400 0050f4 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb06f8 0056f8 016020 00  WA  0   0  4
+  [12] .text             PROGBITS        400d0020 00c020 0339eb 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 03fa0c 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 03fa0c 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 03fa0c 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 03fa0c 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc6718 0056f8 0198e8 00  WA  0   0  4
+40084f28 00000052 t _RNvMs_NtNtCsaqvfXU0qdth_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40084f7c 00000082 t _RNvNtNtNtNtCsaqvfXU0qdth_11inkplate5v29transport9registers8explicit6stream4fill
+40085000 000001eb t _RNvNtNtNtNtNtCsaqvfXU0qdth_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+--- ordinary-demo40 ---
+ 247111	   2048	 194816	 443975	  6c647	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/ordinary-demo40.elf
+  [ 2] .rwtext           PROGBITS        40080400 006400 0050f4 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb0700 005700 016020 00  WA  0   0  4
+  [12] .text             PROGBITS        400d0020 00c020 033ac3 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 03fae4 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 03fae4 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 03fae4 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 03fae4 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc6720 005700 0198e0 00  WA  0   0  4
+40084f28 00000052 t _RNvMs_NtNtCsaqvfXU0qdth_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40084f7c 00000082 t _RNvNtNtNtNtCsaqvfXU0qdth_11inkplate5v29transport9registers8explicit6stream4fill
+40085000 000001eb t _RNvNtNtNtNtNtCsaqvfXU0qdth_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+--- embassy-demo80 ---
+ 278623	   4700	 192160	 475483	  7415b	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-demo80.elf
+  [ 2] .rwtext           PROGBITS        40080400 009400 0060c8 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb1160 00815c 017924 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 010020 0384af 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 0484d0 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 0484d0 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 0484d0 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 0484d0 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc8a84 00815c 01757c 00  WA  0   0  4
+40085c58 00000082 t _RNvNtNtNtNtCseOg8cg6NFWI_11inkplate5v29transport9registers8explicit6stream4fill
+40085df4 00000052 t _RNvMs_NtNtCseOg8cg6NFWI_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085ed4 000001eb t _RNvNtNtNtNtNtCseOg8cg6NFWI_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+40086104 0000010f t _RNvXs_NtCseOg8cg6NFWI_11inkplate5v212pad_countersNtB4_11PadCountersNtNtNtNtB6_5power9lifecycle7optical13LogicPadProbe9end_block
+--- embassy-demo40 ---
+ 278523	   4700	 192160	 475383	  740f7	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-demo40.elf
+  [ 2] .rwtext           PROGBITS        40080400 009400 0060c8 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb1160 00815c 017924 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 010020 03844b 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 04846c 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 04846c 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 04846c 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 04846c 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc8a84 00815c 01757c 00  WA  0   0  4
+40085c58 00000082 t _RNvNtNtNtNtCseOg8cg6NFWI_11inkplate5v29transport9registers8explicit6stream4fill
+40085df4 00000052 t _RNvMs_NtNtCseOg8cg6NFWI_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085ed4 000001eb t _RNvNtNtNtNtNtCseOg8cg6NFWI_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+40086104 0000010f t _RNvXs_NtCseOg8cg6NFWI_11inkplate5v212pad_countersNtB4_11PadCountersNtNtNtNtB6_5power9lifecycle7optical13LogicPadProbe9end_block
+--- embassy-async-demo80 ---
+ 313899	   5996	 190864	 510759	  7cb27	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-async-demo80.elf
+  [ 2] .rwtext           PROGBITS        40080400 008400 005e50 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb1670 00766c 017ce4 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 00f020 041e7b 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 050e9c 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 050e9c 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 050e9c 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 050e9c 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc9354 00766c 016cac 00  WA  0   0  4
+40085c78 00000052 t _RNvMs_NtNtCsBQ2obgd68k_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085ccc 00000082 t _RNvNtNtNtNtCsBQ2obgd68k_11inkplate5v29transport9registers8explicit6stream4fill
+40085d50 000001eb t _RNvNtNtNtNtNtCsBQ2obgd68k_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+--- embassy-async-demo40 ---
+ 313895	   5996	 190864	 510755	  7cb23	/tmp/commandcode-1000/-home-marre-github-marre-inkplate5v2-rs/58414f1a-27cc-463e-bba0-9e8be4a8fae9/scratchpad/prod-pr/embassy-async-demo40.elf
+  [ 2] .rwtext           PROGBITS        40080400 008400 005e50 00  AX  0   0  4
+  [ 6] .bss              NOBITS          3ffb1670 00766c 017ce4 00  WA  0   0 16
+  [12] .text             PROGBITS        400d0020 00f020 041e77 00  AX  0   0  4
+  [13] .rtc_fast.text    PROGBITS        400c0000 050e98 000000 00   W  0   0  1
+  [17] .rtc_fast.bss     PROGBITS        3ff80000 050e98 000000 00   W  0   0  1
+  [19] .rtc_slow.text    PROGBITS        50000000 050e98 000000 00   W  0   0  1
+  [21] .rtc_slow.bss     PROGBITS        50000000 050e98 000000 00   W  0   0  1
+  [23] .stack            NOBITS          3ffc9354 00766c 016cac 00  WA  0   0  4
+40085c78 00000052 t _RNvMs_NtNtCsBQ2obgd68k_11inkplate5v214explicit_frame4wordNtB4_10WordKernel4fill
+40085ccc 00000082 t _RNvNtNtNtNtCsBQ2obgd68k_11inkplate5v29transport9registers8explicit6stream4fill
+40085d50 000001eb t _RNvNtNtNtNtNtCsBQ2obgd68k_11inkplate5v29transport9registers8explicit6stream7optical18wait_launch_target
+host_checks=183 library + 25 integration/feature tests per configuration; cargo fmt --check clean; clippy -D warnings clean default and diagnostics; target library/builds pass all blocking/Embassy profiles

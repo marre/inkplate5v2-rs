@@ -227,6 +227,19 @@ The cancellation-safe async API/Embassy adapter was delivered in #105; see below
 
 ## Current evidence
 
+Typed startup-profile candidate (draft PR #140, source `7a30495`): exact
+blocking diagnostics ELFs 80 MHz `a8305f59…55d06` / 40 MHz
+`cf219faf…6cdd0`, lock `53f8fff2…86e66`; 3 cold boots per profile passed
+profile readback verification, 4,194,304 B full-mapped masks 0x55/0xaa plus
+4 address-sensitive rounds; repeated normal/invert counted logic passed
+exact `CL=241920, SPH-low=230400, LE=720, D0-high=17280, D1-high=0,
+mismatches=0` with 80 margin 333–334 us / max refill 1023 us and 40 margin
+324–325 us / max refill 1497 us; ordinary/Embassy boot integration passed.
+Powered/optical qualification of the 80 MHz CKV-low dwell and #91 profile
+promotion remain pending (separate operator authorization); device was
+restored to the 40 MHz rollback ELF. See
+[profile evidence](evidence/psram80-profile/README.md).
+
 Exact consolidated source `a7e70e3`, diagnostics ELF `c8abecdb…`, ordinary
 ELF `65903e4e…`: fresh-boot normal/invert logic checks passed (Ok/Faulted,
 all masks, 30 blocks, max refill 1,609 us, min margin 251/252 us, max late
