@@ -45,10 +45,18 @@ accepted. A missing, extra or out-of-order pixel prevents successful finish.
 
 Dimensions: each source axis is 1..4096 (at most 16,777,216 pixels);
 destination is even width 2..1280 and height 1..720. Contain uses centered
-white padding, cover uses centered integer source crop, stretch uses full
-source and target. Fit dimensions are rounded to nearest, ties upward; odd
-padding/crop puts the extra pixel at the right/bottom. Extreme ratios retain
-at least one pixel. This discrete crop is not a fractional viewport.
+white padding; contain rounds the destination fit dimensions to nearest,
+ties upward, with at least one pixel and any odd padding biased to the
+right/bottom. Stretch uses full source and target. Cover uses an exactly
+centered fractional source viewport and the same rational scale on both axes,
+even for a viewport narrower than a source pixel. For a cropped axis of
+source length S and destination length D, with the other axis lengths A
+(source) and B (destination), source cell width is 2B, viewport origin is
+S*B - D*A, and each output interval has width 2A in those integer units.
+Area averaging includes partial edge cells; linear sampling interpolates
+across the viewport boundary when necessary and clamps to the source image,
+not the rounded crop. No floating point or extra scanline storage is needed.
+Identity geometry bypasses resampling entirely, retaining final quantization.
 
 RGB luma uses (299R + 587G + 114B)/1000 and alpha is composited on white
 in sample space, with one nearest rounding. Resampling is separable:
@@ -78,7 +86,9 @@ decoder integration gate, not evidence claimed by this PR.
 
 All scratch is caller-owned; the u32 sum slice must be aligned. No image
 heap allocation or full decoded source buffer. Weighted sums are bounded by
-255*4096; coordinate products fit 32-bit usize. Decoder-specific scanline,
+255*8192; coordinates and linear interpolation products fit 32-bit usize
+(the largest source-cell width is 2560, the largest step is 8192, and
+twice the full source extent is at most 20,971,520 units). Decoder-specific scanline,
 DEFLATE window and compressed JPEG staging/MCU storage are additional and
 must be budgeted separately. No production PSRAM allocation changes in this
 foundation. Target runtime/stack/heap measurements and physical qualification

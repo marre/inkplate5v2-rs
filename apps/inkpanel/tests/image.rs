@@ -143,3 +143,64 @@ fn bayer_is_deterministic_and_preserves_endpoints() {
     assert_eq!(counts[6], 8);
     assert_eq!(counts[9], 8);
 }
+
+#[test]
+fn fractional_cover_linear_on_both_axes() {
+    // Crop [0.5, 2.5] from three pixels. Output centers 1 and 2
+    // lie halfway between pixel centers: both samples round to 128.
+    assert_eq!(
+        render((3, 2), (2, 2), Fit::Cover, &[0, 255, 0, 0, 255, 0]),
+        [0x99, 0x99]
+    );
+    assert_eq!(
+        render((2, 3), (2, 2), Fit::Cover, &[0, 0, 255, 255, 0, 0]),
+        [0x99, 0x99]
+    );
+    // A subpixel viewport is centered between two rows, not forced
+    // to a single whole source pixel.
+    assert_eq!(
+        render((1, 4), (4, 1), Fit::Cover, &[0, 0, 255, 255]),
+        [0x99, 0x99]
+    );
+}
+
+#[test]
+fn fractional_cover_area_on_both_axes() {
+    // Crop [0.5, 3.5] from four pixels, each output interval 1.5 wide.
+    // Half a white cell and one black cell average to 85 (native level 4).
+    assert_eq!(
+        render(
+            (4, 3),
+            (2, 2),
+            Fit::Cover,
+            &[255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]
+        ),
+        [0x44, 0x44]
+    );
+    assert_eq!(
+        render(
+            (3, 4),
+            (2, 2),
+            Fit::Cover,
+            &[255, 255, 255, 0, 0, 0, 0, 0, 0, 255, 255, 255]
+        ),
+        [0x44, 0x44]
+    );
+}
+
+#[test]
+fn cover_extreme_aspect_ratio_and_native_identity() {
+    let mut tall = vec![0; MAX_SOURCE];
+    tall[MAX_SOURCE / 2..].fill(255);
+    assert_eq!(
+        render((1, MAX_SOURCE), (4, 1), Fit::Cover, &tall),
+        [0x99, 0x99]
+    );
+    let pixels = [0, 36, 73, 109, 146, 182, 219, 255];
+    for fit in [Fit::Cover, Fit::Contain, Fit::Stretch] {
+        assert_eq!(
+            render((4, 2), (4, 2), fit, &pixels),
+            [0x02, 0x46, 0x9b, 0xdf]
+        );
+    }
+}

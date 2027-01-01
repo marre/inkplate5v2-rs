@@ -72,11 +72,8 @@ fn staged_transport_rejects_bad_lengths_and_dropped_decode() {
     transport
         .push(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nETag: \"new\"\r\n\r\nabc")
         .unwrap();
-    let Received::Image(_pending, _) = transport.finish().unwrap() else {
-        panic!()
-    };
-    // Decode failed; release the pending token without completing a frame.
-    drop(_pending);
+    // Decode failed; discard the pending token without completing a frame.
+    assert!(matches!(transport.finish().unwrap(), Received::Image(_, _)));
     assert_eq!(record, before);
 }
 

@@ -268,6 +268,8 @@ pub struct Ingestion<'a, S> {
     failed: bool,
 }
 
+// Keep the bounded pending record inline; boxing would require an allocator.
+#[allow(clippy::large_enum_variant)]
 pub enum Received<'a, T> {
     NotModified,
     Image(Pending<'a>, T),

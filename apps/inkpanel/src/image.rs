@@ -44,30 +44,74 @@ pub fn quantize(value: u8, x: usize, y: usize, dither: Dither) -> u8 {
 #[derive(Clone, Copy)]
 struct Axis {
     src: usize,
-    dst: usize,
+    // Source cells, viewport origin and output pixel spacing expressed in
+    // one common integer unit. No rounded source crop or accumulated drift.
+    cell: usize,
+    origin: usize,
+    step: usize,
 }
 
 impl Axis {
-    // All coordinates are bounded by MAX_SOURCE and WIDTH/HEIGHT.
-    // Area: destination interval [i*src,(i+1)*src), source cells of width dst.
-    fn area(self, i: usize, s: usize) -> usize {
-        let left = (i * self.src).max(s * self.dst);
-        let right = ((i + 1) * self.src).min((s + 1) * self.dst);
-        right.saturating_sub(left)
+    fn full(src: usize, dst: usize) -> Self {
+        Self {
+            src,
+            cell: dst,
+            origin: 0,
+            step: src,
+        }
+    }
+
+    /// The other axis fills the destination. Use its exact scale on this
+    /// axis too, centering the viewport in source pixel-edge coordinates.
+    fn cover(src: usize, dst: usize, other_src: usize, other_dst: usize) -> Self {
+        Self {
+            src,
+            cell: 2 * other_dst,
+            origin: src * other_dst - dst * other_src,
+            step: 2 * other_src,
+        }
+    }
+
+    fn identity(self) -> bool {
+        self.origin == 0 && self.step == self.cell
+    }
+
+    fn shrinking(self) -> bool {
+        self.step > self.cell
+    }
+
+    fn area_start(self, i: usize) -> usize {
+        (self.origin + i * self.step) / self.cell
     }
 
     fn area_end(self, i: usize) -> usize {
-        ((i + 1) * self.src).div_ceil(self.dst) - 1
+        (self.origin + (i + 1) * self.step).div_ceil(self.cell) - 1
     }
 
-    // Center-aligned linear sampling with clamped edge pixels.
+    fn area(self, i: usize, s: usize) -> usize {
+        let start = self.origin + i * self.step;
+        let left = start.max(s * self.cell);
+        let right = (start + self.step).min((s + 1) * self.cell);
+        right.saturating_sub(left)
+    }
+
+    // Center-aligned linear sampling with clamped source-image edges.
+    // Fractional viewport boundaries may interpolate neighboring pixels.
     fn linear(self, i: usize) -> (usize, usize, usize, usize) {
-        let den = 2 * self.dst;
-        let pos = ((2 * i + 1) * self.src)
-            .saturating_sub(self.dst)
+        let den = 2 * self.cell;
+        let pos = (2 * self.origin + (2 * i + 1) * self.step)
+            .saturating_sub(self.cell)
             .min((self.src - 1) * den);
         let low = pos / den;
         (low, (low + 1).min(self.src - 1), pos % den, den)
+    }
+
+    fn first_required(self) -> usize {
+        if self.shrinking() {
+            self.area_start(0)
+        } else {
+            self.linear(0).0
+        }
     }
 }
 
@@ -77,10 +121,8 @@ fn round_div(n: usize, d: usize) -> usize {
 
 #[derive(Clone, Copy)]
 struct Geometry {
-    sx: usize,
-    sy: usize,
-    sw: usize,
-    sh: usize,
+    horizontal: Axis,
+    vertical: Axis,
     dx: usize,
     dy: usize,
     dw: usize,
@@ -90,10 +132,8 @@ struct Geometry {
 impl Geometry {
     fn new(sw: usize, sh: usize, dw: usize, dh: usize, fit: Fit) -> Self {
         let mut g = Self {
-            sx: 0,
-            sy: 0,
-            sw,
-            sh,
+            horizontal: Axis::full(sw, dw),
+            vertical: Axis::full(sh, dh),
             dx: 0,
             dy: 0,
             dw,
@@ -105,18 +145,18 @@ impl Geometry {
                 if sw * dh > sh * dw {
                     g.dh = round_div(sh * dw, sw).max(1);
                     g.dy = (dh - g.dh) / 2;
+                    g.vertical = Axis::full(sh, g.dh);
                 } else {
                     g.dw = round_div(sw * dh, sh).max(1);
                     g.dx = (dw - g.dw) / 2;
+                    g.horizontal = Axis::full(sw, g.dw);
                 }
             }
             Fit::Cover => {
                 if sw * dh > sh * dw {
-                    g.sw = round_div(sh * dw, dh).max(1);
-                    g.sx = (sw - g.sw) / 2;
+                    g.horizontal = Axis::cover(sw, dw, sh, dh);
                 } else {
-                    g.sh = round_div(sw * dh, dw).max(1);
-                    g.sy = (sh - g.sh) / 2;
+                    g.vertical = Axis::cover(sh, dh, sw, dw);
                 }
             }
         }
@@ -226,8 +266,8 @@ impl<'a> Renderer<'a> {
         self.x += len;
         if self.x == self.source_width {
             let g = self.geometry;
-            if (g.sy..g.sy + g.sh).contains(&self.y) {
-                self.scale_row(self.y - g.sy);
+            if self.output_y < g.dh && self.y >= g.vertical.first_required() {
+                self.scale_row(self.y);
             }
             self.x = 0;
             self.y += 1;
@@ -236,20 +276,26 @@ impl<'a> Renderer<'a> {
 
     fn scale_row(&mut self, sy: usize) {
         let g = self.geometry;
-        let axis = Axis {
-            src: g.sw,
-            dst: g.dw,
-        };
-        let row = &self.work.input[g.sx..g.sx + g.sw];
-        for i in 0..g.dw {
-            let sample = if axis.src > axis.dst {
-                let first = i * axis.src / axis.dst;
+        let axis = g.horizontal;
+        let vertical = g.vertical;
+        if axis.identity() && vertical.identity() {
+            for i in 0..g.dw {
+                self.write(i, self.work.input[i]);
+            }
+            self.output_y += 1;
+            return;
+        }
+
+        let row = &self.work.input[..self.source_width];
+        for (i, out) in self.work.current[..g.dw].iter_mut().enumerate() {
+            let sample = if axis.shrinking() {
+                let first = axis.area_start(i);
                 let last = axis.area_end(i);
                 let mut sum = 0;
                 for (offset, &sample) in row[first..=last].iter().enumerate() {
                     sum += usize::from(sample) * axis.area(i, first + offset);
                 }
-                round_div(sum, axis.src)
+                round_div(sum, axis.step)
             } else {
                 let (lo, hi, f, den) = axis.linear(i);
                 round_div(
@@ -257,14 +303,10 @@ impl<'a> Renderer<'a> {
                     den,
                 )
             };
-            self.work.current[i] = sample as u8;
+            *out = sample as u8;
         }
 
-        let vertical = Axis {
-            src: g.sh,
-            dst: g.dh,
-        };
-        if vertical.src > vertical.dst {
+        if vertical.shrinking() {
             while self.output_y < g.dh {
                 let weight = vertical.area(self.output_y, sy);
                 if weight == 0 {
@@ -277,7 +319,7 @@ impl<'a> Renderer<'a> {
                     break;
                 }
                 for i in 0..g.dw {
-                    let value = round_div(self.work.sums[i] as usize, vertical.src) as u8;
+                    let value = round_div(self.work.sums[i] as usize, vertical.step) as u8;
                     self.work.sums[i] = 0;
                     self.write(i, value);
                 }
