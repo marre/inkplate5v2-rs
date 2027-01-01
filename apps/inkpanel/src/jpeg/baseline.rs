@@ -6,8 +6,8 @@
 use super::{Band, MAX_COMPRESSED};
 use crate::{Error, image::{MAX_SOURCE, Renderer}};
 
-const BLOCKS: usize = 10;
-const TILE_BYTES: usize = 32 * 16 * 3;
+pub const BLOCKS: usize = 10;
+pub const TILE_BYTES: usize = 32 * 16 * 3;
 
 #[derive(Clone, Copy, Default)]
 struct Component {
