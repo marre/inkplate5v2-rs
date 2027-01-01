@@ -1,63 +1,72 @@
 # PNG and JPEG decoder implementation (#148 / #149)
 
-This branch is deliberately incomplete until the exact published packages and
-all incorporated source terms have been reviewed. The production application
-remains BIN-only; the following Apache-2.0 code is independently implemented
-from PNG/JPEG format requirements and #145/#147, without copying Yesterink or
-decoder source.
+This draft keeps both tickets in one PR. Production format selection remains
+BIN-only until the device integration is complete and verified. No panel
+operation is authorized.
 
-## Landed foundation on this branch
+## Implemented on the branch
 
-- PNG incremental signature/chunk framing, CRC-32, IHDR bounds and legal sample
+- Incremental PNG signature/chunk framing, CRC-32, dimensions and legal sample
   formats, palette/tRNS ordering and range checks, contiguous IDAT, IEND,
-  rejection of unknown critical chunks, Adam7 and APNG. The callback receiving
-  IDAT bytes must keep them provisional until CRC, zlib, exact row count and
-  HTTP completion are all verified.
-- PNG incremental *inflated* row reconstruction, all five filter predictors,
-  packed 1/2/4-bit samples, 8/16-bit samples, palette and tRNS handling,
-  conversion through the shared renderer. Caller-owned current/previous rows.
-- JPEG bounded raster-order RGB MCU-band adapter: convert into a grayscale
-  band and submit complete rows to the same renderer; reject missing/extra or
-  out-of-order rectangles. This is not a JPEG entropy decoder.
-- Host fixtures for these components. No new production dependencies or
-  lockfile changes and no changes to provisioning, BSP or radio lifecycle.
+  rejection of unknown critical chunks, Adam7 and APNG.
+- The pinned miniz_oxide inflater uses a caller-owned 32 KiB history ring
+  and state, validates zlib header, Adler-32/end and exact row count, and
+  supplies incremental rows to the common renderer. No complete encoded or
+  decoded PNG is staged.
+- PNG row reconstruction covers all five predictors, packed 1/2/4-bit
+  samples, 8/16-bit samples and palette/transparency handling.
+- JPEG has an independent, deliberately narrow, safe-Rust T.81 baseline
+  decoder prototype and a caller-owned raster MCU-band adapter. It checks
+  quantization and Huffman tables, scan selectors, entropy byte stuffing,
+  restart intervals/order, exact EOI and trailing bytes. It uses mathematically
+  generated Q12 inverse-DCT coefficients, with no copied decoder implementation,
+  unsafe code, FFI or allocator. Grayscale and conventional 3-component
+  interleaved YCbCr/RGB are supported by the prototype; unsupported progressive,
+  arithmetic, multi-scan, CMYK, sampling layouts and nontrivial EXIF orientation
+  are rejected. Chroma uses nearest sampling. Reduced IDCT is not implemented.
+- TLS and network transport accept format-specific sinks and return an
+  uncommitted pending token after verified radio teardown. Native image
+  hashing and validator completion are deferred until teardown as well.
+- Host fixtures exercise framing, row reconstruction, independent stored zlib
+  streams, history-ring wrap, exact native preview levels and minimal baseline
+  JPEG entropy completion. These are not yet a comprehensive corpus.
 
-## Mandatory dependency gate
+## Dependency and provenance decision
 
-The candidate audit workflow fetches exact crates.io archives, resolved
-standalone candidate lockfile, manifests, license files and source-header
-inventory, with default features disabled. Inspect its log and archives;
-metadata alone does not grant authorization. Proposed candidates:
+GitHub Actions candidate audit run 53153061750 successfully fetched the exact
+published archives, manifests, license texts and header inventories.
+miniz_oxide 0.9.1 and adler2 2.0.1 are pinned in the application lockfile.
+Apache-2.0 terms are selected and the original notices retained in
+LICENSES/inkpanel-png-decoder-notices.txt. Default features are disabled.
+Audit the final locked host/target/build/dev graphs and advisories before merge.
 
-- miniz_oxide =0.9.1, Apache-2.0 choice; adler2 =2.0.1, compatible choice.
-- tjpgdec-rs =0.4.0, MIT plus original ChaN notices; candidate features
-  fast-decode-1 and use-scale, no std. Inspect incorporated source and all
-  transitive packages (including heapless 0.8 if resolved).
+tjpgdec-rs 0.4.0 was evaluated but is **not** a production dependency.
+Its published MIT and original ChaN notices are permissive, but source review
+identified issues beyond licensing: the public memory pool can reset while
+returned mutable allocations remain live; typed allocation alignment needs
+review; SOS table selection and exact EOI consumption are not established by
+successful decode. It is not appropriate to enable it for untrusted HTTP
+images without resolving these concerns. The independent JPEG prototype is
+an alternative to assess, not a claim that a new decoder is already safe or
+fast enough for production. References: ITU-T T.81 (JPEG interchange and
+entropy coding), JFIF color conversion, and the mathematical inverse DCT.
 
-The standalone resolution is NOT the final application graph. After source
-review, pin actual app Cargo.lock, audit exact host/target/build/dev graphs,
-select SPDX terms, retain notices, check advisories and automate regression
-checks. If provenance is unclear, stop and select a compatible alternative.
+## Remaining work in this PR
 
-## Remaining work in this same PR
-
-1. Integrate audited DEFLATE core with caller-owned 32 KiB ring and state,
-   handling fragmented IDAT with exact consumed/output counts, zlib header,
-   Adler-32/end, excess/truncated output and trailing compressed bytes.
-   Use bounded encoded HTTP length and avoid blocking the network executor
-   for an unbounded interval. Do not retain complete compressed PNG.
-2. Integrate audited JPEG baseline decoder with bounded 1 MiB compressed staging,
-   explicit SOF/SOS/EOI and unsupported variant checks, EXIF orientation
-   handling or rejection, MCU band and validated completion. Decode only after
-   verified Wi-Fi teardown. Keep full-resolution reference path; evaluate
-   reduced IDCT only with evidence.
-3. Connect format detection and MIME/signature checks to the generic transport
-   and Pending completion; preserve explicit legacy BIN, redirects, ETag/304,
-   final decoded SHA-256, RTC commit/failure and radio teardown semantics.
-   Include rendering algorithm identity as required by #145/#150; leave
-   settings UI changes to #150. No panel activity before verified completion.
-4. Add malformed actual PNG/JPEG fixtures, fragmented streams, real Yesterink
-   PNG/BIN comparison, locked host and Xtensa checks and independent Codex review.
+1. Complete MIME/signature detection, explicit native compatibility, encoded
+   bounds, production workspace reservation and format-specific sink routing.
+   Preserve redirects, conditional GET/304, decoded SHA-256, RTC commit/failure
+   and radio teardown semantics. JPEG must be decoded from bounded staged
+   data only after verified shutdown. Leave settings UI to #150.
+2. Validate real dynamic/fixed Huffman PNGs, malformed input, fragmented
+   transport and real Yesterink PNG/BIN equivalence. Test the JPEG decoder
+   against independent reference outputs, including color, subsampling, odd
+   dimensions, restarts, invalid tables, truncation and orientation.
+3. Measure decoder runtime, including worst-case PNG burst processing and
+   JPEG inverse DCT, prove watchdog/deadline behavior and exact memory
+   placement, and evaluate whether optimized/reduced IDCT is necessary.
+4. Green locked host and Xtensa checks, final dependency audit, and independent
+   Codex review on the exact head. Do not merge on a partial CI result.
 
 ## Workspace accounting (upper-bound arithmetic, not measured)
 
@@ -65,9 +74,9 @@ Existing frame 460800 + network 40960 + shared renderer 11776 = 513536 B.
 PNG adds 65536 B for two maximum RGBA16 scanlines, 32768 B ring, 768 B
 metadata scratch, 768 B palette, 256 B transparency, inflater state and
 alignment; subtotal 613632 B before inflater state/alignment. JPEG adds
-1048576 B staged compressed data + up to 65536 B grayscale band + decoder
-pool/state/alignment; subtotal 1627648 B before pool/state/alignment.
+1048576 B staged compressed data, up to 65536 B grayscale band and 2688 B
+MCU/transform scratch; subtotal 1630336 B before small parser state/alignment.
 Actual target measurements and optimized scratch reuse remain outstanding.
 
-No hardware work is authorized in this PR. No successful decoding, production
-format support, license clearance, or CI result is claimed by this document.
+No hardware verification, successful final CI, production format support or
+complete decoder security audit is claimed by this document.
