@@ -1,0 +1,82 @@
+name: Inkpanel decoder candidate audit
+
+on:
+  pull_request:
+    paths:
+      - 'apps/inkpanel/**'
+      - '.github/workflows/inkpanel-decoder-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - name: Fetch and inventory exact published decoder candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/decoder-audit"
+          cd "$RUNNER_TEMP/decoder-audit"
+          mkdir src
+          printf '%s\n' 'fn main() {}' > src/main.rs
+          cat > Cargo.toml <<'EOF'
+          [package]
+          name = "inkpanel-decoder-audit"
+          version = "0.0.0"
+          edition = "2024"
+          [dependencies]
+          miniz_oxide = { version = "=0.9.1", default-features = false }
+          adler2 = { version = "=2.0.1", default-features = false }
+          tjpgdec-rs = { version = "=0.4.0", default-features = false, features = ["fast-decode-1", "use-scale"] }
+          EOF
+          cargo +stable generate-lockfile
+          cargo +stable fetch --locked
+          cargo +stable metadata --locked --format-version 1 > metadata.json
+          cargo +stable tree --locked --target all -e all > tree.txt
+          cat tree.txt
+          cat Cargo.lock
+          python3 - <<'PY'
+          import hashlib, json, pathlib, shutil, tarfile
+          metadata = json.loads(pathlib.Path("metadata.json").read_text())
+          archives = pathlib.Path("archives")
+          archives.mkdir()
+          cache = pathlib.Path.home() / ".cargo" / "registry" / "cache"
+          for package in metadata["packages"]:
+              if not package["source"]:
+                  continue
+              filename = f'{package["name"]}-{package["version"]}.crate'
+              matches = sorted(cache.glob(f"*/{filename}"))
+              if not matches:
+                  raise RuntimeError(f"missing published archive: {filename}")
+              archive = matches[0]
+              shutil.copyfile(archive, archives / filename)
+              print(f'PACKAGE {filename} SHA256={hashlib.sha256(archive.read_bytes()).hexdigest()} LICENSE={package["license"]}')
+              with tarfile.open(archive, "r:gz") as tar:
+                  for member in tar.getmembers():
+                      if not member.isfile():
+                          continue
+                      print("FILE", member.name, member.size)
+                      name = pathlib.PurePosixPath(member.name).name.lower()
+                      if name.startswith(("license", "copying", "notice", "copyright")) or name in ("cargo.toml", "cargo.toml.orig"):
+                          stream = tar.extractfile(member)
+                          print(stream.read().decode("utf-8", errors="replace"))
+                      elif member.name.endswith((".rs", ".c", ".h")):
+                          stream = tar.extractfile(member)
+                          source = stream.read().decode("utf-8", errors="replace")
+                          for i, line in enumerate(source.splitlines(), 1):
+                              if any(word in line.lower() for word in ("copyright", "license", "spdx", "redistribut", "chan", "derived from", "based on")):
+                                  print(f"{i}: {line}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkpanel-decoder-candidate-sources
+          path: |
+            ${{ runner.temp }}/decoder-audit/archives
+            ${{ runner.temp }}/decoder-audit/Cargo.lock
+            ${{ runner.temp }}/decoder-audit/metadata.json
+            ${{ runner.temp }}/decoder-audit/tree.txt

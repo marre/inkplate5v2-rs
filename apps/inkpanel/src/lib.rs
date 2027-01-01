@@ -6,8 +6,10 @@ use sha2::{Digest, Sha256};
 pub mod config;
 pub mod http;
 pub mod image;
+pub mod jpeg;
 #[cfg(target_arch = "xtensa")]
 pub mod network;
+pub mod png;
 pub mod retained;
 pub mod schedule;
 pub mod serial;
@@ -172,6 +174,8 @@ impl<'a> Poll<'a> {
 /// or returns bounded staged data for decoding after radio shutdown.
 pub trait ImageSink {
     type Output;
+    /// Maximum encoded bytes per transport call before yielding to the network runner.
+    const PUSH_LIMIT: usize = 16_384;
     fn check_length(&self, length: usize) -> Result<(), Error>;
     fn push(&mut self, data: &[u8]) -> Result<(), Error>;
     fn finish(self) -> Result<Self::Output, Error>;

@@ -3,9 +3,9 @@
 //! are confined to this module and gone before the caller can refresh.
 
 use crate::{
-    FRAME, Poll, Record, Refresh,
+    FRAME, ImageSink, Poll, RawSink, Received, Record, Refresh,
     config::{Url, identity},
-    http::Outcome,
+    tls::Transfer,
 };
 
 pub use crate::tls::Failure;
@@ -100,14 +100,14 @@ async fn synchronize(stack: Stack<'_>) -> Result<Clock, Failure> {
     })
 }
 
-async fn get<'a, 'b>(
+async fn get<'a, S: ImageSink>(
     stack: Stack<'_>,
     clock: Clock,
     url: Url<'_>,
     poll: Poll<'a>,
-    frame: &'b mut [u8; FRAME],
+    sink: S,
     scratch: &mut [u8; SCRATCH],
-) -> Result<Outcome<'a, 'b>, Failure> {
+) -> Result<Transfer<'a, S>, Failure> {
     let ip = resolve(stack, url.host).await?;
     let (rx, rest) = scratch.split_at_mut(8192);
     let (tx, rest) = rest.split_at_mut(2048);
@@ -118,17 +118,17 @@ async fn get<'a, 'b>(
         .await
         .map_err(|_| Failure::TcpTimeout)?
         .map_err(|_| Failure::Tcp)?;
-    crate::tls::exchange(socket, clock, url, poll, frame, rest).await
+    crate::tls::exchange_sink(socket, clock, url, poll, sink, rest).await
 }
 
-async fn fetch<'a, 'b>(
+async fn fetch<'a, S: ImageSink>(
     stack: Stack<'_>,
     settings: &Settings,
-    record: &'a mut Record,
-    frame: &'b mut [u8; FRAME],
+    poll: Poll<'a>,
+    sink: S,
     scratch: &mut [u8; SCRATCH],
     time: &mut Option<Clock>,
-) -> Result<Option<Refresh<'a, 'b>>, Failure> {
+) -> Result<Received<'a, S::Output>, Failure> {
     // smoltcp retries DHCP discovery after 10 s. Allow a second discover
     // and time for its request/ack within the overall 75 s budget.
     with_timeout(Duration::from_secs(20), stack.wait_config_up())
@@ -138,28 +138,29 @@ async fn fetch<'a, 'b>(
         .await
         .map_err(|_| Failure::TimeSyncTimeout)??;
     *time = Some(clock);
-    let poll = Poll::new(record, &identity(settings));
     let url = Url::parse(&settings.origin).map_err(|_| Failure::Protocol)?;
-    match get(stack, clock, url, poll, frame, scratch).await? {
-        Outcome::Image(image) => Ok(image),
-        Outcome::Redirect(target, poll, frame) => {
+    match get(stack, clock, url, poll, sink, scratch).await? {
+        Transfer::Received(image) => Ok(image),
+        Transfer::Redirect((target, poll, sink)) => {
             let next = Url::parse(&target).map_err(|_| Failure::Protocol)?;
-            match get(stack, clock, next, poll, frame, scratch).await? {
-                Outcome::Image(image) => Ok(image),
+            match get(stack, clock, next, poll, sink, scratch).await? {
+                Transfer::Received(image) => Ok(image),
                 _ => Err(Failure::Protocol),
             }
         }
     }
 }
 
-pub async fn download<'a, 'b>(
+/// Transfer complete validated or staged data only after verified radio teardown.
+/// The caller constructs Poll with the complete format/rendering identity.
+pub async fn download_with_sink<'a, S: ImageSink>(
     wifi: WIFI<'_>,
     settings: &Settings,
-    record: &'a mut Record,
-    frame: &'b mut [u8; FRAME],
+    poll: Poll<'a>,
+    sink: S,
     scratch: &mut [u8; SCRATCH],
     time: &mut Option<Clock>,
-) -> Result<Option<Refresh<'a, 'b>>, Failure> {
+) -> Result<Received<'a, S::Output>, Failure> {
     let phase = async {
         let auth = match settings.security {
             WifiSecurity::Wpa3 => return Err(Failure::Wifi),
@@ -211,7 +212,7 @@ pub async fn download<'a, 'b>(
                 _ => Failure::Wifi,
             })?;
         match select(
-            fetch(stack, settings, record, frame, scratch, time),
+            fetch(stack, settings, poll, sink, scratch, time),
             runner.run(),
         )
         .await
@@ -231,4 +232,21 @@ pub async fn download<'a, 'b>(
         return Err(Failure::Radio);
     }
     result.map_err(|_| Failure::Timeout)?
+}
+
+/// Preserve the existing raw download interface and delay even same-frame
+/// validator updates until radio teardown has succeeded.
+pub async fn download<'a, 'b>(
+    wifi: WIFI<'_>,
+    settings: &Settings,
+    record: &'a mut Record,
+    frame: &'b mut [u8; FRAME],
+    scratch: &mut [u8; SCRATCH],
+    time: &mut Option<Clock>,
+) -> Result<Option<Refresh<'a, 'b>>, Failure> {
+    let poll = Poll::new(record, &identity(settings));
+    match download_with_sink(wifi, settings, poll, RawSink::new(frame), scratch, time).await? {
+        Received::NotModified => Ok(None),
+        Received::Image(pending, frame) => Ok(pending.complete(frame)),
+    }
 }
