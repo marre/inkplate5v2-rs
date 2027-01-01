@@ -542,3 +542,235 @@ fn crc(mut value: u32, bytes: &[u8]) -> u32 {
     }
     value
 }
+
+/// Maximum compressed HTTP body for the first PNG integration. The exact
+/// decoded byte count is separately bounded by IHDR and the row consumer.
+pub const MAX_ENCODED: usize = 16 * 1024 * 1024;
+pub const WINDOW: usize = 32 * 1024;
+
+pub use miniz_oxide::inflate::core::DecompressorOxide;
+use miniz_oxide::inflate::{
+    TINFLStatus,
+    core::{
+        decompress,
+        inflate_flags::{TINFL_FLAG_HAS_MORE_INPUT, TINFL_FLAG_PARSE_ZLIB_HEADER},
+    },
+};
+
+/// Wrap the low-level zlib decoder with a caller-owned history ring. Never
+/// retain a complete encoded or decoded image. All output is provisional.
+struct Inflate<'a> {
+    state: &'a mut DecompressorOxide,
+    window: &'a mut [u8; WINDOW],
+    offset: usize,
+    done: bool,
+}
+
+impl<'a> Inflate<'a> {
+    fn new(state: &'a mut DecompressorOxide, window: &'a mut [u8; WINDOW]) -> Self {
+        state.init();
+        window.fill(0);
+        Self {
+            state,
+            window,
+            offset: 0,
+            done: false,
+        }
+    }
+
+    fn feed(
+        &mut self,
+        mut input: &[u8],
+        more: bool,
+        mut emit: impl FnMut(&[u8]) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if self.done {
+            return if input.is_empty() { Ok(()) } else { Err(Error::Image) };
+        }
+        let flags = TINFL_FLAG_PARSE_ZLIB_HEADER
+            | if more { TINFL_FLAG_HAS_MORE_INPUT } else { 0 };
+        loop {
+            let (status, used, written) =
+                decompress(self.state, input, self.window, self.offset, flags);
+            input = input.get(used..).ok_or(Error::Image)?;
+            let end = self.offset.checked_add(written).ok_or(Error::Image)?;
+            let output = self.window.get(self.offset..end).ok_or(Error::Image)?;
+            if !output.is_empty() {
+                emit(output)?;
+            }
+            self.offset = end % WINDOW;
+            match status {
+                TINFLStatus::Done => {
+                    if !input.is_empty()
+                        || self.state.adler32().is_none()
+                        || self.state.adler32() != self.state.adler32_header()
+                    {
+                        return Err(Error::Image);
+                    }
+                    self.done = true;
+                    return Ok(());
+                }
+                TINFLStatus::NeedsMoreInput if more && input.is_empty() => return Ok(()),
+                TINFLStatus::HasMoreOutput if used != 0 || written != 0 => (),
+                _ => return Err(Error::Image),
+            }
+        }
+    }
+}
+
+use crate::{
+    FRAME, ImageSink,
+    image::{Dither, Fit, HEIGHT, WIDTH, Workspace},
+};
+
+/// All large PNG work areas are supplied by the caller. The state must be
+/// initialized before lending it; on device it belongs in aligned PSRAM.
+pub struct DecodeWorkspace<'a> {
+    pub state: &'a mut DecompressorOxide,
+    pub window: &'a mut [u8; WINDOW],
+    pub current: &'a mut [u8],
+    pub previous: &'a mut [u8],
+    pub metadata: &'a mut [u8; 768],
+    pub palette: &'a mut [u8; 768],
+    pub transparency: &'a mut [u8; 256],
+    pub render: Workspace<'a>,
+}
+
+struct Target<'a> {
+    frame: &'a mut [u8; FRAME],
+    workspace: Workspace<'a>,
+    fit: Fit,
+    dither: Dither,
+}
+
+struct RowBuffers<'a> {
+    current: &'a mut [u8],
+    previous: &'a mut [u8],
+    palette: &'a mut [u8; 768],
+    transparency: &'a mut [u8; 256],
+    palette_len: usize,
+    transparency_len: usize,
+}
+
+struct Decode<'a> {
+    target: Option<Target<'a>>,
+    buffers: Option<RowBuffers<'a>>,
+    header: Option<Header>,
+    renderer: Option<Renderer<'a>>,
+    rows: Option<Rows<'a>>,
+    inflate: Inflate<'a>,
+}
+
+impl<'a> Chunks for Decode<'a> {
+    fn header(&mut self, h: Header) -> Result<(), Error> {
+        let target = self.target.take().ok_or(Error::Image)?;
+        self.renderer = Some(Renderer::new(
+            h.dimensions(),
+            (WIDTH, HEIGHT),
+            target.fit,
+            target.dither,
+            target.frame,
+            target.workspace,
+        )?);
+        self.header = Some(h);
+        Ok(())
+    }
+
+    fn palette(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let b = self.buffers.as_mut().ok_or(Error::Image)?;
+        b.palette.get_mut(..bytes.len()).ok_or(Error::Image)?.copy_from_slice(bytes);
+        b.palette_len = bytes.len();
+        Ok(())
+    }
+
+    fn transparency(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let b = self.buffers.as_mut().ok_or(Error::Image)?;
+        b.transparency.get_mut(..bytes.len()).ok_or(Error::Image)?.copy_from_slice(bytes);
+        b.transparency_len = bytes.len();
+        Ok(())
+    }
+
+    fn idat(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if let Some(b) = self.buffers.take() {
+            self.rows = Some(Rows::new(
+                self.header.ok_or(Error::Image)?,
+                b.current,
+                b.previous,
+                &b.palette[..b.palette_len],
+                &b.transparency[..b.transparency_len],
+            )?);
+        }
+        let rows = self.rows.as_mut().ok_or(Error::Image)?;
+        let renderer = self.renderer.as_mut().ok_or(Error::Image)?;
+        self.inflate.feed(bytes, true, |data| rows.push(data, renderer))
+    }
+}
+
+impl<'a> Decode<'a> {
+    fn finish(mut self) -> Result<&'a mut [u8; FRAME], Error> {
+        let mut rows = self.rows.take().ok_or(Error::Image)?;
+        let mut renderer = self.renderer.take().ok_or(Error::Image)?;
+        self.inflate.feed(&[], false, |data| rows.push(data, &mut renderer))?;
+        if !self.inflate.done {
+            return Err(Error::Image);
+        }
+        rows.finish()?;
+        renderer.finish()?.try_into().map_err(|_| Error::Image)
+    }
+}
+
+/// A complete incremental PNG sink for the shared HTTP Transport. Only
+/// returns a frame after signature, chunks, CRCs, zlib and rows all validate.
+/// The outer ingestion must still verify the exact HTTP message length.
+pub struct Sink<'a>(Parser<'a, Decode<'a>>);
+
+impl<'a> Sink<'a> {
+    pub fn new(
+        frame: &'a mut [u8; FRAME],
+        work: DecodeWorkspace<'a>,
+        fit: Fit,
+        dither: Dither,
+    ) -> Self {
+        let consumer = Decode {
+            target: Some(Target {
+                frame,
+                workspace: work.render,
+                fit,
+                dither,
+            }),
+            buffers: Some(RowBuffers {
+                current: work.current,
+                previous: work.previous,
+                palette: work.palette,
+                transparency: work.transparency,
+                palette_len: 0,
+                transparency_len: 0,
+            }),
+            header: None,
+            renderer: None,
+            rows: None,
+            inflate: Inflate::new(work.state, work.window),
+        };
+        Self(Parser::new(consumer, work.metadata))
+    }
+}
+
+impl<'a> ImageSink for Sink<'a> {
+    type Output = &'a mut [u8; FRAME];
+
+    fn check_length(&self, length: usize) -> Result<(), Error> {
+        if (45..=MAX_ENCODED).contains(&length) {
+            Ok(())
+        } else {
+            Err(Error::Length)
+        }
+    }
+
+    fn push(&mut self, data: &[u8]) -> Result<(), Error> {
+        self.0.push(data)
+    }
+
+    fn finish(self) -> Result<Self::Output, Error> {
+        self.0.finish()?.finish()
+    }
+}
