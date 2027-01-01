@@ -30,12 +30,7 @@ pub fn gray(r: u8, g: u8, b: u8, a: u8) -> u8 {
 }
 
 const LEVELS: [u8; 8] = [0, 2, 4, 6, 9, 11, 13, 15];
-const BAYER: [[u32; 4]; 4] = [
-    [0, 8, 2, 10],
-    [12, 4, 14, 6],
-    [3, 11, 1, 9],
-    [15, 7, 13, 5],
-];
+const BAYER: [[u32; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 pub fn quantize(value: u8, x: usize, y: usize, dither: Dither) -> u8 {
     let scaled = u32::from(value) * 7;
@@ -94,7 +89,16 @@ struct Geometry {
 
 impl Geometry {
     fn new(sw: usize, sh: usize, dw: usize, dh: usize, fit: Fit) -> Self {
-        let mut g = Self { sx: 0, sy: 0, sw, sh, dx: 0, dy: 0, dw, dh };
+        let mut g = Self {
+            sx: 0,
+            sy: 0,
+            sw,
+            sh,
+            dx: 0,
+            dy: 0,
+            dw,
+            dh,
+        };
         match fit {
             Fit::Stretch => (),
             Fit::Contain => {
@@ -172,9 +176,17 @@ impl<'a> Renderer<'a> {
         target.fill(0xff);
         work.sums[..dw].fill(0);
         Ok(Self {
-            target, work, geometry: Geometry::new(sw, sh, dw, dh, fit),
-            source_width: sw, source_height: sh, target_width: dw,
-            dither, x: 0, y: 0, output_y: 0, failed: false,
+            target,
+            work,
+            geometry: Geometry::new(sw, sh, dw, dh, fit),
+            source_width: sw,
+            source_height: sh,
+            target_width: dw,
+            dither,
+            x: 0,
+            y: 0,
+            output_y: 0,
+            failed: false,
         })
     }
 
@@ -197,8 +209,12 @@ impl<'a> Renderer<'a> {
     }
 
     fn check_fragment(&mut self, x: usize, y: usize, len: usize) -> Result<(), Error> {
-        if self.failed || x != self.x || y != self.y || y >= self.source_height
-            || len == 0 || len > self.source_width - self.x
+        if self.failed
+            || x != self.x
+            || y != self.y
+            || y >= self.source_height
+            || len == 0
+            || len > self.source_width - self.x
         {
             self.failed = true;
             return Err(Error::Image);
@@ -220,7 +236,10 @@ impl<'a> Renderer<'a> {
 
     fn scale_row(&mut self, sy: usize) {
         let g = self.geometry;
-        let axis = Axis { src: g.sw, dst: g.dw };
+        let axis = Axis {
+            src: g.sw,
+            dst: g.dw,
+        };
         let row = &self.work.input[g.sx..g.sx + g.sw];
         for i in 0..g.dw {
             let sample = if axis.src > axis.dst {
@@ -233,12 +252,18 @@ impl<'a> Renderer<'a> {
                 round_div(sum, axis.src)
             } else {
                 let (lo, hi, f, den) = axis.linear(i);
-                round_div(usize::from(row[lo]) * (den - f) + usize::from(row[hi]) * f, den)
+                round_div(
+                    usize::from(row[lo]) * (den - f) + usize::from(row[hi]) * f,
+                    den,
+                )
             };
             self.work.current[i] = sample as u8;
         }
 
-        let vertical = Axis { src: g.sh, dst: g.dh };
+        let vertical = Axis {
+            src: g.sh,
+            dst: g.dh,
+        };
         if vertical.src > vertical.dst {
             while self.output_y < g.dh {
                 let weight = vertical.area(self.output_y, sy);
@@ -271,7 +296,10 @@ impl<'a> Renderer<'a> {
                     let value = if f == 0 || lo == hi {
                         current
                     } else {
-                        round_div(usize::from(self.work.previous[i]) * (den - f) + current * f, den)
+                        round_div(
+                            usize::from(self.work.previous[i]) * (den - f) + current * f,
+                            den,
+                        )
                     };
                     self.write(i, value as u8);
                 }
@@ -288,12 +316,18 @@ impl<'a> Renderer<'a> {
         let index = (y * self.target_width + x) / 2;
         let level = quantize(value, x, y, self.dither);
         let byte = &mut self.target[index];
-        *byte = if x % 2 == 0 { (*byte & 15) | (level << 4) } else { (*byte & 240) | level };
+        *byte = if x % 2 == 0 {
+            (*byte & 15) | (level << 4)
+        } else {
+            (*byte & 240) | level
+        };
     }
 
     /// No partial image is eligible for final hashing or display.
     pub fn finish(self) -> Result<&'a mut [u8], Error> {
-        if self.failed || self.x != 0 || self.y != self.source_height
+        if self.failed
+            || self.x != 0
+            || self.y != self.source_height
             || self.output_y != self.geometry.dh
         {
             return Err(Error::Image);

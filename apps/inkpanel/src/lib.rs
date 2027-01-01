@@ -151,9 +151,16 @@ impl<'a> Poll<'a> {
             candidate[69..69 + t.len()].copy_from_slice(t);
         }
         Ok(Ingestion {
-            pending: Pending { poll: self, candidate },
+            pending: Pending {
+                poll: self,
+                candidate,
+            },
             sink,
-            remaining: if status == 304 { 0 } else { length.ok_or(Error::Length)? },
+            remaining: if status == 304 {
+                0
+            } else {
+                length.ok_or(Error::Length)?
+            },
             unchanged: status == 304,
             failed: false,
         })
@@ -189,12 +196,19 @@ impl<'b> ImageSink for RawSink<'b> {
     type Output = &'b mut [u8; FRAME];
 
     fn check_length(&self, length: usize) -> Result<(), Error> {
-        if length == FRAME { Ok(()) } else { Err(Error::Length) }
+        if length == FRAME {
+            Ok(())
+        } else {
+            Err(Error::Length)
+        }
     }
 
     fn push(&mut self, data: &[u8]) -> Result<(), Error> {
         let end = self.count.checked_add(data.len()).ok_or(Error::Length)?;
-        self.frame.get_mut(self.count..end).ok_or(Error::Length)?.copy_from_slice(data);
+        self.frame
+            .get_mut(self.count..end)
+            .ok_or(Error::Length)?
+            .copy_from_slice(data);
         self.count = end;
         Ok(())
     }
@@ -222,12 +236,19 @@ impl<'b> ImageSink for StagedSink<'b> {
     type Output = &'b [u8];
 
     fn check_length(&self, length: usize) -> Result<(), Error> {
-        if length != 0 && length <= self.bytes.len() { Ok(()) } else { Err(Error::Length) }
+        if length != 0 && length <= self.bytes.len() {
+            Ok(())
+        } else {
+            Err(Error::Length)
+        }
     }
 
     fn push(&mut self, data: &[u8]) -> Result<(), Error> {
         let end = self.used.checked_add(data.len()).ok_or(Error::Length)?;
-        self.bytes.get_mut(self.used..end).ok_or(Error::Length)?.copy_from_slice(data);
+        self.bytes
+            .get_mut(self.used..end)
+            .ok_or(Error::Length)?
+            .copy_from_slice(data);
         self.used = end;
         Ok(())
     }

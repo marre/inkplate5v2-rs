@@ -131,9 +131,10 @@ impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
     }
 
     pub fn push(&mut self, data: &[u8]) -> Result<Option<Outcome<'a, 'b>>, Error> {
-        Ok(self.0.push(data)?.map(|(target, poll, sink)| {
-            Outcome::Redirect(target, poll, sink.into_frame())
-        }))
+        Ok(self
+            .0
+            .push(data)?
+            .map(|(target, poll, sink)| Outcome::Redirect(target, poll, sink.into_frame())))
     }
 
     pub fn finish(self) -> Result<Outcome<'a, 'b>, Error> {
