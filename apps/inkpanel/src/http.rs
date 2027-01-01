@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{Body, Error, FRAME, Poll, Refresh, config::Url};
+use crate::{Error, FRAME, ImageSink, Ingestion, Poll, RawSink, Received, Refresh, config::Url};
 use core::fmt::Write;
 use heapless::{String, Vec};
 
@@ -27,27 +27,42 @@ pub enum Outcome<'a, 'b> {
     Redirect(String<160>, Poll<'a>, &'b mut [u8; FRAME]),
 }
 
-/// Bounded HTTP/1 response parser. The scratch buffer belongs to the
-/// transport and can be reused after a redirect.
-pub struct Response<'a, 'b, 'c> {
+/// A redirect carries the unused sink to the next connection.
+pub type Redirect<'a, S> = (String<160>, Poll<'a>, S);
+
+/// Bounded HTTP/1 response parser independent of the source image format.
+pub struct Transport<'a, 'c, S: ImageSink> {
     scratch: &'c mut [u8; 4096],
     used: usize,
-    pending: Option<(Poll<'a>, &'b mut [u8; FRAME])>,
-    body: Option<Body<'a, 'b>>,
+    pending: Option<(Poll<'a>, S)>,
+    body: Option<Ingestion<'a, S>>,
+    failed: bool,
 }
 
-impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
-    pub fn new(poll: Poll<'a>, frame: &'b mut [u8; FRAME], scratch: &'c mut [u8; 4096]) -> Self {
+impl<'a, 'c, S: ImageSink> Transport<'a, 'c, S> {
+    pub fn new(poll: Poll<'a>, sink: S, scratch: &'c mut [u8; 4096]) -> Self {
         Self {
             scratch,
             used: 0,
-            pending: Some((poll, frame)),
+            pending: Some((poll, sink)),
             body: None,
+            failed: false,
         }
     }
 
-    /// Drop on error. A redirect ends this connection immediately.
-    pub fn push(&mut self, mut data: &[u8]) -> Result<Option<Outcome<'a, 'b>>, Error> {
+    /// Errors are sticky; redirects terminate this connection immediately.
+    pub fn push(&mut self, data: &[u8]) -> Result<Option<Redirect<'a, S>>, Error> {
+        if self.failed || (self.pending.is_none() && self.body.is_none()) {
+            return Err(Error::Status);
+        }
+        let result = self.push_inner(data);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn push_inner(&mut self, mut data: &[u8]) -> Result<Option<Redirect<'a, S>>, Error> {
         if self.body.is_none() {
             while let Some((&byte, rest)) = data.split_first() {
                 data = rest;
@@ -68,7 +83,7 @@ impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
                     return Err(Error::Header);
                 }
                 let status = response.code.ok_or(Error::Status)?;
-                let (poll, frame) = self.pending.take().ok_or(Error::Status)?;
+                let (poll, sink) = self.pending.take().ok_or(Error::Status)?;
                 let mut fields = Vec::<_, 40>::new();
                 let mut location = None;
                 for h in response.headers {
@@ -83,13 +98,13 @@ impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
                     let target = core::str::from_utf8(location.ok_or(Error::Redirect)?)
                         .map_err(|_| Error::Redirect)?;
                     Url::parse(target).map_err(|_| Error::Redirect)?;
-                    return Ok(Some(Outcome::Redirect(
+                    return Ok(Some((
                         target.try_into().map_err(|_| Error::Redirect)?,
                         poll.redirect(status, "https")?,
-                        frame,
+                        sink,
                     )));
                 }
-                self.body = Some(poll.response(status, &fields, frame)?);
+                self.body = Some(poll.begin(status, &fields, sink)?);
                 break;
             }
         }
@@ -99,7 +114,33 @@ impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
         Ok(None)
     }
 
+    pub fn finish(self) -> Result<Received<'a, S::Output>, Error> {
+        if self.failed {
+            return Err(Error::Header);
+        }
+        self.body.ok_or(Error::Header)?.finish()
+    }
+}
+
+/// Native BIN adapter preserving the existing network and TLS interface.
+pub struct Response<'a, 'b, 'c>(Transport<'a, 'c, RawSink<'b>>);
+
+impl<'a, 'b, 'c> Response<'a, 'b, 'c> {
+    pub fn new(poll: Poll<'a>, frame: &'b mut [u8; FRAME], scratch: &'c mut [u8; 4096]) -> Self {
+        Self(Transport::new(poll, RawSink::new(frame), scratch))
+    }
+
+    pub fn push(&mut self, data: &[u8]) -> Result<Option<Outcome<'a, 'b>>, Error> {
+        Ok(self
+            .0
+            .push(data)?
+            .map(|(target, poll, sink)| Outcome::Redirect(target, poll, sink.into_frame())))
+    }
+
     pub fn finish(self) -> Result<Outcome<'a, 'b>, Error> {
-        Ok(Outcome::Image(self.body.ok_or(Error::Header)?.finish()?))
+        Ok(Outcome::Image(match self.0.finish()? {
+            Received::NotModified => None,
+            Received::Image(pending, frame) => pending.complete(frame),
+        }))
     }
 }
