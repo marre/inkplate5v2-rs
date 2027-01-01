@@ -585,10 +585,13 @@ impl<'a> Inflate<'a> {
         mut emit: impl FnMut(&[u8]) -> Result<(), Error>,
     ) -> Result<(), Error> {
         if self.done {
-            return if input.is_empty() { Ok(()) } else { Err(Error::Image) };
+            return if input.is_empty() {
+                Ok(())
+            } else {
+                Err(Error::Image)
+            };
         }
-        let flags = TINFL_FLAG_PARSE_ZLIB_HEADER
-            | if more { TINFL_FLAG_HAS_MORE_INPUT } else { 0 };
+        let flags = TINFL_FLAG_PARSE_ZLIB_HEADER | if more { TINFL_FLAG_HAS_MORE_INPUT } else { 0 };
         loop {
             let (status, used, written) =
                 decompress(self.state, input, self.window, self.offset, flags);
@@ -678,14 +681,20 @@ impl<'a> Chunks for Decode<'a> {
 
     fn palette(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let b = self.buffers.as_mut().ok_or(Error::Image)?;
-        b.palette.get_mut(..bytes.len()).ok_or(Error::Image)?.copy_from_slice(bytes);
+        b.palette
+            .get_mut(..bytes.len())
+            .ok_or(Error::Image)?
+            .copy_from_slice(bytes);
         b.palette_len = bytes.len();
         Ok(())
     }
 
     fn transparency(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let b = self.buffers.as_mut().ok_or(Error::Image)?;
-        b.transparency.get_mut(..bytes.len()).ok_or(Error::Image)?.copy_from_slice(bytes);
+        b.transparency
+            .get_mut(..bytes.len())
+            .ok_or(Error::Image)?
+            .copy_from_slice(bytes);
         b.transparency_len = bytes.len();
         Ok(())
     }
@@ -702,7 +711,8 @@ impl<'a> Chunks for Decode<'a> {
         }
         let rows = self.rows.as_mut().ok_or(Error::Image)?;
         let renderer = self.renderer.as_mut().ok_or(Error::Image)?;
-        self.inflate.feed(bytes, true, |data| rows.push(data, renderer))
+        self.inflate
+            .feed(bytes, true, |data| rows.push(data, renderer))
     }
 }
 
@@ -710,7 +720,8 @@ impl<'a> Decode<'a> {
     fn finish(mut self) -> Result<&'a mut [u8; FRAME], Error> {
         let mut rows = self.rows.take().ok_or(Error::Image)?;
         let mut renderer = self.renderer.take().ok_or(Error::Image)?;
-        self.inflate.feed(&[], false, |data| rows.push(data, &mut renderer))?;
+        self.inflate
+            .feed(&[], false, |data| rows.push(data, &mut renderer))?;
         if !self.inflate.done {
             return Err(Error::Image);
         }
