@@ -80,7 +80,10 @@ impl<'a> Band<'a> {
         }
         for (dy, row) in rgb.chunks_exact(w * 3).enumerate() {
             let start = dy * self.width + x;
-            for (out, pixel) in self.bytes[start..start + w].iter_mut().zip(row.chunks_exact(3)) {
+            for (out, pixel) in self.bytes[start..start + w]
+                .iter_mut()
+                .zip(row.chunks_exact(3))
+            {
                 *out = gray(pixel[0], pixel[1], pixel[2], 255);
             }
         }
