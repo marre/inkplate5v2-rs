@@ -174,6 +174,8 @@ impl<'a> Poll<'a> {
 /// or returns bounded staged data for decoding after radio shutdown.
 pub trait ImageSink {
     type Output;
+    /// Maximum encoded bytes per transport call before yielding to the network runner.
+    const PUSH_LIMIT: usize = 16_384;
     fn check_length(&self, length: usize) -> Result<(), Error>;
     fn push(&mut self, data: &[u8]) -> Result<(), Error>;
     fn finish(self) -> Result<Self::Output, Error>;
