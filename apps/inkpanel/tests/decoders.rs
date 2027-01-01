@@ -226,9 +226,11 @@ fn decode_png(data: &[u8], fragment: usize) -> Result<Vec<u8>, Error> {
         image::{HEIGHT, WIDTH, MAX_SOURCE},
         png::{DecodeWorkspace, DecompressorOxide, Sink, WINDOW},
     };
-    let frame: &mut [u8; FRAME] = (&mut vec![0; FRAME][..]).try_into().unwrap();
+    let mut frame_storage = vec![0; FRAME];
+    let frame: &mut [u8; FRAME] = frame_storage.as_mut_slice().try_into().unwrap();
     let mut state = DecompressorOxide::new();
-    let window: &mut [u8; WINDOW] = (&mut vec![0; WINDOW][..]).try_into().unwrap();
+    let mut window_storage = vec![0; WINDOW];
+    let window: &mut [u8; WINDOW] = window_storage.as_mut_slice().try_into().unwrap();
     let mut row = vec![0; MAX_SOURCE * 8];
     let mut prev = vec![0; MAX_SOURCE * 8];
     let mut metadata = [0; 768];
