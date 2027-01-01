@@ -156,11 +156,11 @@ async fn fetch<'a, S: ImageSink>(
 pub async fn download_with_sink<'a, S: ImageSink>(
     wifi: WIFI<'_>,
     settings: &Settings,
-    record: &'a mut Record,
-    frame: &'b mut [u8; FRAME],
+    poll: Poll<'a>,
+    sink: S,
     scratch: &mut [u8; SCRATCH],
     time: &mut Option<Clock>,
-) -> Result<Option<Refresh<'a, 'b>>, Failure> {
+) -> Result<Received<'a, S::Output>, Failure> {
     let phase = async {
         let auth = match settings.security {
             WifiSecurity::Wpa3 => return Err(Failure::Wifi),
