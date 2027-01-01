@@ -82,9 +82,9 @@ impl Header {
             0 | 2 => {
                 let size = if self.color == 0 { 2 } else { 6 };
                 trns.len() == size
-                    && trns.chunks_exact(2).all(|s| {
-                        u32::from(u16::from_be_bytes([s[0], s[1]])) <= max
-                    })
+                    && trns
+                        .chunks_exact(2)
+                        .all(|s| u32::from(u16::from_be_bytes([s[0], s[1]])) <= max)
             }
             3 => trns.len() <= entries,
             _ => false,
@@ -178,13 +178,23 @@ fn render_row(
             3 => {
                 let i = usize::from(s(0));
                 let rgb = palette.get(i * 3..i * 3 + 3).ok_or(Error::Image)?;
-                [rgb[0], rgb[1], rgb[2], transparency.get(i).copied().unwrap_or(255)]
+                [
+                    rgb[0],
+                    rgb[1],
+                    rgb[2],
+                    transparency.get(i).copied().unwrap_or(255),
+                ]
             }
             4 => {
                 let g = normalize(s(0));
                 [g, g, g, normalize(s(1))]
             }
-            6 => [normalize(s(0)), normalize(s(1)), normalize(s(2)), normalize(s(3))],
+            6 => [
+                normalize(s(0)),
+                normalize(s(1)),
+                normalize(s(2)),
+                normalize(s(3)),
+            ],
             _ => return Err(Error::Image),
         };
         renderer.push_rgba(x, y, &[rgba])?;
@@ -427,8 +437,12 @@ impl<'a, C: Chunks> Parser<'a, C> {
         match &self.kind {
             b"IHDR" if self.header.is_none() && n == 13 => (),
             b"PLTE"
-                if !self.seen_idat && !self.transparency && self.palette == 0
-                    && n > 0 && n <= 768 && n % 3 == 0 =>
+                if !self.seen_idat
+                    && !self.transparency
+                    && self.palette == 0
+                    && n > 0
+                    && n <= 768
+                    && n % 3 == 0 =>
             {
                 let h = self.header.ok_or(Error::Image)?;
                 if matches!(h.color, 0 | 4) || (h.color == 3 && n / 3 > 1usize << h.depth) {
@@ -491,7 +505,10 @@ impl<'a, C: Chunks> Parser<'a, C> {
                 let h = self.header.ok_or(Error::Image)?;
                 if h.color != 3 {
                     let max = (1u32 << h.depth) - 1;
-                    if data.chunks_exact(2).any(|s| u32::from(u16::from_be_bytes([s[0], s[1]])) > max) {
+                    if data
+                        .chunks_exact(2)
+                        .any(|s| u32::from(u16::from_be_bytes([s[0], s[1]])) > max)
+                    {
                         return Err(Error::Image);
                     }
                 }
