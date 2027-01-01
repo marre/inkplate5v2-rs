@@ -757,6 +757,7 @@ impl<'a> Sink<'a> {
 
 impl<'a> ImageSink for Sink<'a> {
     type Output = &'a mut [u8; FRAME];
+    const PUSH_LIMIT: usize = 256;
 
     fn check_length(&self, length: usize) -> Result<(), Error> {
         if (45..=MAX_ENCODED).contains(&length) {
