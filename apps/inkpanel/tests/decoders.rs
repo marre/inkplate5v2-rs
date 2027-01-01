@@ -131,7 +131,9 @@ impl Chunks for Capture {
 // not zlib: this test is for framing only, not for successful image decode.
 fn fixture() -> Vec<u8> {
     let mut png = SIGNATURE.to_vec();
-    png.extend_from_slice(&[0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 0, 0, 0, 0, 0xd1, 0x49, 0x20, 0x56]);
+    png.extend_from_slice(&[
+        0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 0, 0, 0, 0, 0xd1, 0x49, 0x20, 0x56,
+    ]);
     png.extend_from_slice(&[0, 0, 0, 3, 73, 68, 65, 84, 1, 2, 3, 0x53, 0x37, 0x17, 0xad]);
     png.extend_from_slice(&[0, 0, 0, 0, 73, 69, 78, 68, 0xae, 0x42, 0x60, 0x82]);
     png
