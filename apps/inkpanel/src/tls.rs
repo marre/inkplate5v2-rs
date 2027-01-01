@@ -2,10 +2,12 @@
 //! TLS 1.3 exchange shared with the host's in-memory TLS fixture.
 extern crate alloc;
 use crate::{
-    FRAME, Poll,
+    ImageSink, Poll, Received,
     config::Url,
-    http::{Outcome, Response, request},
+    http::{Redirect, Transport, request},
 };
+#[cfg(test)]
+use crate::{FRAME, RawSink, http::Outcome};
 use alloc::sync::Arc;
 #[cfg(target_arch = "xtensa")]
 use embassy_net::tcp::TcpSocket;
@@ -51,15 +53,22 @@ async fn send(socket: &mut TcpSocket<'_>, mut bytes: &[u8]) -> Result<(), Failur
     Ok(())
 }
 
-pub(crate) async fn exchange<'a, 'b>(
+// Preserve inline, caller-owned state instead of introducing heap indirection.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum Transfer<'a, S: ImageSink> {
+    Received(Received<'a, S::Output>),
+    Redirect(Redirect<'a, S>),
+}
+
+pub(crate) async fn exchange_sink<'a, S: ImageSink>(
     mut socket: TcpSocket<'_>,
     clock: impl TimeProvider + 'static,
     url: Url<'_>,
     poll: Poll<'a>,
-    frame: &'b mut [u8; FRAME],
+    sink: S,
     scratch: &mut [u8],
     #[cfg(test)] roots: RootCertStore,
-) -> Result<Outcome<'a, 'b>, Failure> {
+) -> Result<Transfer<'a, S>, Failure> {
     let (incoming, rest) = scratch.split_at_mut(20480);
     let (outgoing, head) = rest.split_at_mut(6144);
     let name = ServerName::try_from(url.host)
@@ -78,7 +87,7 @@ pub(crate) async fn exchange<'a, 'b>(
     let mut tls =
         UnbufferedClientConnection::new(Arc::new(config), name).map_err(|_| Failure::Tls)?;
     let message = request(&url, &poll).map_err(|_| Failure::Protocol)?;
-    let mut response = Response::new(poll, frame, head.try_into().map_err(|_| Failure::Protocol)?);
+    let mut response = Transport::new(poll, sink, head.try_into().map_err(|_| Failure::Protocol)?);
     let mut sent = false;
     let mut buffered = 0;
     let mut queued = 0;
@@ -114,17 +123,19 @@ pub(crate) async fn exchange<'a, 'b>(
                 while let Some(record) = reader.next_record() {
                     let record = record.map_err(|_| Failure::Tls)?;
                     discard += record.discard;
-                    if let Some(redirect) = response
-                        .push(record.payload)
-                        .map_err(|_| Failure::Protocol)?
-                    {
-                        return Ok(redirect);
+                    for part in record.payload.chunks(S::PUSH_LIMIT.max(1)) {
+                        if let Some(redirect) = response.push(part).map_err(|_| Failure::Protocol)? {
+                            return Ok(Transfer::Redirect(redirect));
+                        }
+                        if S::PUSH_LIMIT < 16_384 {
+                            embassy_futures::yield_now().await;
+                        }
                     }
                 }
             }
             ConnectionState::BlockedHandshake | ConnectionState::WriteTraffic(_) => read = true,
             ConnectionState::PeerClosed if sent => {
-                return response.finish().map_err(|_| Failure::Protocol);
+                return response.finish().map(Transfer::Received).map_err(|_| Failure::Protocol);
             }
             _ => return Err(Failure::Tls),
         }
@@ -150,10 +161,28 @@ pub(crate) async fn exchange<'a, 'b>(
                 if !sent || buffered != 0 {
                     return Err(Failure::Tls);
                 }
-                return response.finish().map_err(|_| Failure::Protocol);
+                return response.finish().map(Transfer::Received).map_err(|_| Failure::Protocol);
             }
             buffered += n;
         }
+    }
+}
+
+/// Keep the existing raw TLS fixtures on the same generic exchange path.
+#[cfg(test)]
+pub(crate) async fn exchange<'a, 'b>(
+    socket: TcpSocket<'_>,
+    clock: impl TimeProvider + 'static,
+    url: Url<'_>,
+    poll: Poll<'a>,
+    frame: &'b mut [u8; FRAME],
+    scratch: &mut [u8],
+    roots: RootCertStore,
+) -> Result<Outcome<'a, 'b>, Failure> {
+    match exchange_sink(socket, clock, url, poll, RawSink::new(frame), scratch, roots).await? {
+        Transfer::Received(Received::NotModified) => Ok(Outcome::Image(None)),
+        Transfer::Received(Received::Image(pending, frame)) => Ok(Outcome::Image(pending.complete(frame))),
+        Transfer::Redirect((target, poll, sink)) => Ok(Outcome::Redirect(target, poll, sink.into_frame())),
     }
 }
 
