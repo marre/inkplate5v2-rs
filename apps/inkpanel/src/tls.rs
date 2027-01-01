@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! TLS 1.3 exchange shared with the host's in-memory TLS fixture.
 extern crate alloc;
+#[cfg(test)]
+use crate::{FRAME, RawSink, http::Outcome};
 use crate::{
     ImageSink, Poll, Received,
     config::Url,
     http::{Redirect, Transport, request},
 };
-#[cfg(test)]
-use crate::{FRAME, RawSink, http::Outcome};
 use alloc::sync::Arc;
 #[cfg(target_arch = "xtensa")]
 use embassy_net::tcp::TcpSocket;
@@ -124,7 +124,9 @@ pub(crate) async fn exchange_sink<'a, S: ImageSink>(
                     let record = record.map_err(|_| Failure::Tls)?;
                     discard += record.discard;
                     for part in record.payload.chunks(S::PUSH_LIMIT.max(1)) {
-                        if let Some(redirect) = response.push(part).map_err(|_| Failure::Protocol)? {
+                        if let Some(redirect) =
+                            response.push(part).map_err(|_| Failure::Protocol)?
+                        {
                             return Ok(Transfer::Redirect(redirect));
                         }
                         if S::PUSH_LIMIT < 16_384 {
@@ -135,7 +137,10 @@ pub(crate) async fn exchange_sink<'a, S: ImageSink>(
             }
             ConnectionState::BlockedHandshake | ConnectionState::WriteTraffic(_) => read = true,
             ConnectionState::PeerClosed if sent => {
-                return response.finish().map(Transfer::Received).map_err(|_| Failure::Protocol);
+                return response
+                    .finish()
+                    .map(Transfer::Received)
+                    .map_err(|_| Failure::Protocol);
             }
             _ => return Err(Failure::Tls),
         }
@@ -161,7 +166,10 @@ pub(crate) async fn exchange_sink<'a, S: ImageSink>(
                 if !sent || buffered != 0 {
                     return Err(Failure::Tls);
                 }
-                return response.finish().map(Transfer::Received).map_err(|_| Failure::Protocol);
+                return response
+                    .finish()
+                    .map(Transfer::Received)
+                    .map_err(|_| Failure::Protocol);
             }
             buffered += n;
         }
@@ -179,10 +187,24 @@ pub(crate) async fn exchange<'a, 'b>(
     scratch: &mut [u8],
     roots: RootCertStore,
 ) -> Result<Outcome<'a, 'b>, Failure> {
-    match exchange_sink(socket, clock, url, poll, RawSink::new(frame), scratch, roots).await? {
+    match exchange_sink(
+        socket,
+        clock,
+        url,
+        poll,
+        RawSink::new(frame),
+        scratch,
+        roots,
+    )
+    .await?
+    {
         Transfer::Received(Received::NotModified) => Ok(Outcome::Image(None)),
-        Transfer::Received(Received::Image(pending, frame)) => Ok(Outcome::Image(pending.complete(frame))),
-        Transfer::Redirect((target, poll, sink)) => Ok(Outcome::Redirect(target, poll, sink.into_frame())),
+        Transfer::Received(Received::Image(pending, frame)) => {
+            Ok(Outcome::Image(pending.complete(frame)))
+        }
+        Transfer::Redirect((target, poll, sink)) => {
+            Ok(Outcome::Redirect(target, poll, sink.into_frame()))
+        }
     }
 }
 
