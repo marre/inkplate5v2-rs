@@ -286,3 +286,242 @@ impl<'a> Rows<'a> {
         Ok(())
     }
 }
+
+/// Metadata callbacks occur after CRC validation. IDAT bytes are provisional
+/// until the entire PNG, zlib stream, and exact row count have been checked.
+pub trait Chunks {
+    fn header(&mut self, header: Header) -> Result<(), Error>;
+    fn palette(&mut self, bytes: &[u8]) -> Result<(), Error>;
+    fn transparency(&mut self, bytes: &[u8]) -> Result<(), Error>;
+    fn idat(&mut self, bytes: &[u8]) -> Result<(), Error>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Signature,
+    Head,
+    Data,
+    Crc,
+    Done,
+}
+
+/// Bounded incremental chunk framing; HTTP ingestion supplies the total
+/// encoded-length bound. No complete IDAT or ancillary chunk is buffered.
+pub struct Parser<'a, C> {
+    consumer: C,
+    metadata: &'a mut [u8; 768],
+    state: State,
+    small: [u8; 8],
+    used: usize,
+    remaining: usize,
+    kind: [u8; 4],
+    crc: u32,
+    header: Option<Header>,
+    palette: usize,
+    transparency: bool,
+    seen_idat: bool,
+    ended_idat: bool,
+    failed: bool,
+}
+
+impl<'a, C: Chunks> Parser<'a, C> {
+    pub fn new(consumer: C, metadata: &'a mut [u8; 768]) -> Self {
+        Self {
+            consumer,
+            metadata,
+            state: State::Signature,
+            small: [0; 8],
+            used: 0,
+            remaining: 0,
+            kind: [0; 4],
+            crc: 0,
+            header: None,
+            palette: 0,
+            transparency: false,
+            seen_idat: false,
+            ended_idat: false,
+            failed: false,
+        }
+    }
+
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        if self.failed {
+            return Err(Error::Image);
+        }
+        let result = self.feed(bytes);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
+    fn feed(&mut self, mut bytes: &[u8]) -> Result<(), Error> {
+        while !bytes.is_empty() {
+            if self.state == State::Done {
+                return Err(Error::Image);
+            }
+            if self.state == State::Data {
+                let n = self.remaining.min(bytes.len());
+                let (part, rest) = bytes.split_at(n);
+                if &self.kind == b"IDAT" {
+                    self.consumer.idat(part)?;
+                } else if matches!(&self.kind, b"IHDR" | b"PLTE" | b"tRNS") {
+                    self.metadata[self.used..self.used + n].copy_from_slice(part);
+                }
+                self.crc = crc(self.crc, part);
+                self.used += n;
+                self.remaining -= n;
+                bytes = rest;
+                if self.remaining == 0 {
+                    self.end_data();
+                }
+                continue;
+            }
+            let need = if self.state == State::Crc { 4 } else { 8 };
+            let n = (need - self.used).min(bytes.len());
+            self.small[self.used..self.used + n].copy_from_slice(&bytes[..n]);
+            self.used += n;
+            bytes = &bytes[n..];
+            if self.used != need {
+                continue;
+            }
+            self.used = 0;
+            match self.state {
+                State::Signature => {
+                    if self.small != SIGNATURE {
+                        return Err(Error::Image);
+                    }
+                    self.state = State::Head;
+                }
+                State::Head => self.start_chunk()?,
+                State::Crc => {
+                    let expected =
+                        u32::from_be_bytes(self.small[..4].try_into().map_err(|_| Error::Image)?);
+                    if expected != !self.crc {
+                        return Err(Error::Image);
+                    }
+                    self.accept_chunk()?;
+                }
+                _ => return Err(Error::Image),
+            }
+        }
+        Ok(())
+    }
+
+    fn start_chunk(&mut self) -> Result<(), Error> {
+        let n = u32::from_be_bytes(self.small[..4].try_into().map_err(|_| Error::Image)?);
+        if n > 0x7fff_ffff {
+            return Err(Error::Image);
+        }
+        self.kind.copy_from_slice(&self.small[4..]);
+        if !self.kind.iter().all(u8::is_ascii_alphabetic) || !self.kind[2].is_ascii_uppercase() {
+            return Err(Error::Image);
+        }
+        let n = n as usize;
+        if self.header.is_none() && &self.kind != b"IHDR" {
+            return Err(Error::Image);
+        }
+        if self.seen_idat && &self.kind != b"IDAT" {
+            self.ended_idat = true;
+        }
+        match &self.kind {
+            b"IHDR" if self.header.is_none() && n == 13 => (),
+            b"PLTE"
+                if !self.seen_idat && !self.transparency && self.palette == 0
+                    && n > 0 && n <= 768 && n % 3 == 0 =>
+            {
+                let h = self.header.ok_or(Error::Image)?;
+                if matches!(h.color, 0 | 4) || (h.color == 3 && n / 3 > 1usize << h.depth) {
+                    return Err(Error::Image);
+                }
+            }
+            b"tRNS" if !self.seen_idat && !self.transparency => {
+                let h = self.header.ok_or(Error::Image)?;
+                let valid = match h.color {
+                    0 => n == 2,
+                    2 => n == 6,
+                    3 => n > 0 && n <= self.palette,
+                    _ => false,
+                };
+                if !valid {
+                    return Err(Error::Image);
+                }
+            }
+            b"IDAT" if !self.ended_idat => {
+                if self.header.ok_or(Error::Image)?.color == 3 && self.palette == 0 {
+                    return Err(Error::Image);
+                }
+                self.seen_idat = true;
+            }
+            b"IEND" if self.seen_idat && n == 0 => (),
+            b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND" | b"acTL" | b"fcTL" | b"fdAT" => {
+                return Err(Error::Image);
+            }
+            _ if self.kind[0].is_ascii_lowercase() => (),
+            _ => return Err(Error::Image),
+        }
+        self.remaining = n;
+        self.crc = crc(!0, &self.kind);
+        self.state = State::Data;
+        if n == 0 {
+            self.end_data();
+        }
+        Ok(())
+    }
+
+    fn end_data(&mut self) {
+        self.remaining = self.used;
+        self.used = 0;
+        self.state = State::Crc;
+    }
+
+    fn accept_chunk(&mut self) -> Result<(), Error> {
+        let data = &self.metadata[..self.remaining.min(self.metadata.len())];
+        match &self.kind {
+            b"IHDR" => {
+                let h = Header::parse(data)?;
+                self.consumer.header(h)?;
+                self.header = Some(h);
+            }
+            b"PLTE" => {
+                self.consumer.palette(data)?;
+                self.palette = data.len() / 3;
+            }
+            b"tRNS" => {
+                let h = self.header.ok_or(Error::Image)?;
+                if h.color != 3 {
+                    let max = (1u32 << h.depth) - 1;
+                    if data.chunks_exact(2).any(|s| u32::from(u16::from_be_bytes([s[0], s[1]])) > max) {
+                        return Err(Error::Image);
+                    }
+                }
+                self.consumer.transparency(data)?;
+                self.transparency = true;
+            }
+            b"IEND" => {
+                self.state = State::Done;
+                return Ok(());
+            }
+            _ => (),
+        }
+        self.state = State::Head;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<C, Error> {
+        if self.failed || self.state != State::Done {
+            return Err(Error::Image);
+        }
+        Ok(self.consumer)
+    }
+}
+
+fn crc(mut value: u32, bytes: &[u8]) -> u32 {
+    for &b in bytes {
+        value ^= u32::from(b);
+        for _ in 0..8 {
+            value = (value >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(value & 1));
+        }
+    }
+    value
+}
