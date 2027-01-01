@@ -5,6 +5,8 @@ use crate::{
     image::{MAX_SOURCE, Renderer, gray},
 };
 
+pub mod baseline;
+
 pub const MAX_COMPRESSED: usize = 1024 * 1024;
 pub const MAX_BAND_HEIGHT: usize = 16;
 pub const MAX_BAND_BYTES: usize = MAX_SOURCE * MAX_BAND_HEIGHT;
